@@ -9,6 +9,11 @@ import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold } from '@expo-google
 import { useStore } from '../src/store/useStore';
 import { colors, scheme } from '../src/ui/theme';
 
+// Development only: lets scripts/store-screenshots.mjs choose the screen (see
+// src/dev). `__DEV__` is false in release builds, so this and the module it
+// loads are left out of them.
+const ScreenshotDriver: (() => null) | null = __DEV__ ? require('../src/dev/ScreenshotDriver').default : null;
+
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
     BricolageGrotesque_600SemiBold,
@@ -43,6 +48,7 @@ export default function RootLayout() {
         <Stack.Screen name="edit/[id]" options={{ presentation: 'modal' }} />
         <Stack.Screen name="cook/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
       </Stack>
+      {ScreenshotDriver ? <ScreenshotDriver /> : null}
     </SafeAreaProvider>
   );
 }

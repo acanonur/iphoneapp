@@ -87,7 +87,7 @@ requires. Both can go when the Expo SDK is upgraded.
 dependency set with *Cannot read properties of null (reading 'edgesOut')*.
 
 ```bash
-npm test          # 190 tests over the logic: quantities, parsing, import, search, pantry
+npm test          # 197 tests over the logic: quantities, parsing, import, search, pantry, the screenshot hook
 npm run typecheck
 ```
 
@@ -115,6 +115,7 @@ tutam/
     i18n/              en, tr, de — one table each, same keys enforced by the type
     store/             everything remembered, in local storage
     ui/                theme, components, icons
+    dev/               development-only hook for store-screenshots.mjs; not in release builds
   scripts/make-icons.py  draws the logo and every icon size
   scripts/store-screenshots.mjs  App Store screenshots from the Simulator, no tapping
 ```

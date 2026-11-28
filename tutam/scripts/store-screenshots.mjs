@@ -6,25 +6,27 @@
  *   1. closes the app and writes a ready-made saved state into its storage -
  *      language, favourites, a ticked pantry, a shopping list - so that the
  *      "What can I make?" and Shopping screens have something to show;
- *   2. launches the app and opens each screen through its tutam:// link;
+ *   2. launches the app and tells it, one screen at a time, which screen to show;
  *   3. saves a screenshot at the simulator's exact pixel size.
  *
- * Needs a Mac with Xcode, and a simulator build of Tutam made by running it from
- * Xcode once, on any simulator. If a simulator it needs does not have Tutam yet,
- * the script installs it there from that build. A debug build loads its
- * JavaScript from the dev server, so `npx expo start` must be running in another
- * Terminal window.
+ * Step 2 goes through a small development-only hook in the app (src/dev): the app
+ * asks a server run by this script which screen to show. Links such as
+ * tutam://make cannot do it, because iOS asks "Open in Tutam?" every time one is
+ * followed from outside the app. The hook is left out of release builds. Where it
+ * is missing (an old copy of the code, or a release build) use --manual: you open
+ * each screen yourself and press Enter, and the script still sets up the data and
+ * takes the screenshot at the exact size.
+ *
+ * Needs a Mac with Xcode, and a debug build of Tutam made by running it from Xcode
+ * once, on any simulator. If a simulator it needs does not have Tutam yet, the
+ * script installs it there from that build. A debug build loads its JavaScript
+ * from the dev server, so `npx expo start` must be running in another Terminal
+ * window.
  *
  *   node scripts/store-screenshots.mjs                  English, Turkish, German
  *   node scripts/store-screenshots.mjs --langs en       English only (quicker)
  *   node scripts/store-screenshots.mjs --only iphone    one device
  *   node scripts/store-screenshots.mjs --help
- *
- * Some iOS versions ask "Open in Tutam?" before following a link from outside the
- * app. The first run therefore checks, by asking you once, that the links work on
- * their own; if they do not, it carries on in --manual mode, where you open each
- * screen yourself and press Enter, and it still sets the data up and takes the
- * screenshot at the exact size.
  *
  * Shots land in ~/Desktop/tutam-screenshots/<lang>/<iphone|ipad>/, with an
  * index.html there to look through them all at once. This replaces Tutam's saved
@@ -34,6 +36,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { argv, exit, stdin, stdout } from 'node:process';
@@ -41,6 +44,7 @@ import { createInterface } from 'node:readline/promises';
 
 const BUNDLE_ID = 'com.canonur.tutam';
 const STORAGE_KEY = 'tutam:state:v1';
+const DRIVER_KEY = 'tutam:screenshots'; // where the app finds this script's server (src/dev/ScreenshotDriver.tsx)
 const METRO_STATUS = 'http://localhost:8081/status';
 
 const LANGS = ['en', 'tr', 'de'];
@@ -59,7 +63,7 @@ const DEVICES = {
   },
 };
 
-/** The screens, in the order they are saved. Each is reached through a tutam:// link. */
+/** The screens, in the order they are saved. `path` is the route the app is asked to show; `hint` is for --manual. */
 const SCREENS = [
   { name: '01-home', path: '/', hint: 'go to the Recipes tab (the recipe box)' },
   { name: '02-recipe', path: '/recipe/starter-mercimek-corbasi', hint: 'open the red lentil soup recipe' },
@@ -69,10 +73,12 @@ const SCREENS = [
   { name: '06-shopping', path: '/shopping', hint: 'go to the Shopping tab' },
 ];
 
-// How long to wait, in milliseconds, before the next step (multiplied by --wait).
-const LAUNCH_MS = 18000; // a debug build fetches its JavaScript from the dev server
-const HOME_MS = 1500;
-const LINK_MS = 3500;
+// Pauses and limits, in milliseconds. Pauses are multiplied by --wait; limits only when it is above 1.
+const SETTLE_MS = 900; // after the app says a screen is up: animations and images finish
+const FIRST_SETTLE_MS = 1500; // after the app first connects
+const MANUAL_LAUNCH_MS = 3000; // --manual: a moment before the first prompt
+const APP_WAIT_MS = 60000; // for the app to start and connect: a debug build fetches its JavaScript
+const SCREEN_WAIT_MS = 20000; // for the app to show one screen
 
 // ---------------------------------------------------------------------------
 // The saved state each language starts from. Same shape as `Persisted` in
@@ -178,7 +184,6 @@ const HELP = `Takes App Store screenshots of Tutam from the iOS Simulator.
   --wait <factor>     multiply every pause; try 2 on a slow Mac (default 1)
   --no-metro          do not check for the dev server (for a release build)
   --manual            you open each screen yourself and press Enter; it takes the shot
-  --no-probe          do not ask whether the links work on their own
   --verbose           print every simulator command
 `;
 
@@ -192,7 +197,6 @@ function parseArgs(list) {
     wait: 1,
     metro: true,
     manual: false,
-    probe: true,
     verbose: false,
   };
   for (let i = 0; i < list.length; i += 1) {
@@ -213,7 +217,6 @@ function parseArgs(list) {
     else if (arg === '--wait') opts.wait = Number(value());
     else if (arg === '--no-metro') opts.metro = false;
     else if (arg === '--manual') opts.manual = true;
-    else if (arg === '--no-probe') opts.probe = false;
     else if (arg === '--verbose') opts.verbose = true;
     else fail(`Unknown option ${arg}. Try --help.`);
   }
@@ -254,6 +257,80 @@ let reader = null;
 async function ask(question) {
   if (!reader) fail('Internal error: no input reader.');
   return (await reader.question(question)).trim();
+}
+
+/**
+ * The small server the app asks, every 400 ms, which screen to show (see
+ * src/dev/screenshotDriver.ts). `go` names a screen and resolves when the app
+ * says it is up.
+ */
+function createDriver() {
+  let current = { n: 0, path: '' };
+  let counter = 0;
+  let lastPoll = 0;
+  let waiting = null;
+
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    response.setHeader('Content-Type', 'application/json');
+    if (url.pathname === '/command') {
+      lastPoll = Date.now();
+      response.end(JSON.stringify(current));
+    } else if (url.pathname === '/ack') {
+      if (waiting && waiting.n === Number(url.searchParams.get('n'))) waiting.done();
+      response.end('{}');
+    } else {
+      response.statusCode = 404;
+      response.end('{}');
+    }
+  });
+
+  return {
+    /** Starts on any free port and returns it. */
+    start: () =>
+      new Promise((resolveStart, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => resolveStart(server.address().port));
+      }),
+    /** Forget everything, before an app is launched, so that it cannot act on an old request. */
+    reset() {
+      current = { n: 0, path: '' };
+      lastPoll = 0;
+      waiting = null;
+    },
+    /** True once the app has asked for its instructions, within `timeoutMs`. */
+    async waitForApp(timeoutMs) {
+      const end = Date.now() + timeoutMs;
+      while (Date.now() < end) {
+        if (lastPoll > 0 && Date.now() - lastPoll < 2000) return true;
+        await sleep(250);
+      }
+      return false;
+    },
+    go(path, timeoutMs) {
+      counter += 1;
+      const n = counter;
+      current = { n, path };
+      return new Promise((resolveGo, reject) => {
+        const timer = setTimeout(() => {
+          waiting = null;
+          reject(Object.assign(new Error(`the app did not show ${path}`), { code: 'TIMEOUT' }));
+        }, timeoutMs);
+        waiting = {
+          n,
+          done: () => {
+            clearTimeout(timer);
+            waiting = null;
+            resolveGo();
+          },
+        };
+      });
+    },
+    stop() {
+      server.closeAllConnections?.();
+      server.close();
+    },
+  };
 }
 
 async function metroIsRunning() {
@@ -422,12 +499,14 @@ function storageDirectory(udid) {
   return join(data, 'Library', 'Application Support', BUNDLE_ID, 'RCTAsyncLocalStorage_V1');
 }
 
-function writeState(udid, lang) {
+function writeState(udid, lang, serverUrl) {
   const directory = storageDirectory(udid);
   mkdirSync(directory, { recursive: true });
   // A value over 1 KB may also sit in a file named after the key's MD5; the manifest wins, but tidy up.
   rmSync(join(directory, createHash('md5').update(STORAGE_KEY).digest('hex')), { force: true });
-  writeFileSync(join(directory, 'manifest.json'), JSON.stringify({ [STORAGE_KEY]: JSON.stringify(stateFor(lang)) }));
+  const manifest = { [STORAGE_KEY]: JSON.stringify(stateFor(lang)) };
+  if (serverUrl) manifest[DRIVER_KEY] = serverUrl; // switches the app's screenshot hook on
+  writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest));
 }
 
 function clearState(udid) {
@@ -458,43 +537,30 @@ function inspect(kind, file, previousHash) {
   return { hash, size, kb: Math.round(bytes.length / 1024), notes };
 }
 
-/** Asks once whether following a link works unattended; if not, falls back to manual mode. */
-async function probeLinks(kind, device, mode, pause) {
-  simctl('openurl', device.udid, 'tutam:///make');
-  await pause(LINK_MS);
-  const answer = await ask(
-    `\n  Look at the ${DEVICES[kind].label} simulator. Did it jump to the "What can I make?" tab\n` +
-      '  by itself, without asking "Open in Tutam?" and without an error screen?\n' +
-      '  (No window? Open the Simulator app: Xcode menu > Open Developer Tool > Simulator.) [y/n] ',
-  );
-  if (/^y/i.test(answer)) {
-    console.log('  Good: the links work, so the rest is automatic.');
-    return;
-  }
-  mode.manual = true;
-  console.log(
-    '\n  No problem: switching to manual mode. For each screen it says what to open;\n' +
-      '  open it in the simulator, press Enter here, and it takes the screenshot.\n' +
-      '  Tip: Ctrl+C, then add --langs en to do English only, which is quicker.\n' +
-      '  (A red error screen instead? Ctrl+C and check that "npx expo start" is still running.)\n',
-  );
-}
+const NOT_CONNECTED =
+  'The app did not connect to this script, so it cannot be moved between screens. Check that:\n' +
+  '  - you ran "git pull" (the screenshot hook is new code, which the dev server hands to the app),\n' +
+  '  - the dev server is still running in its Terminal window (npx expo start),\n' +
+  '  - the app on the simulator is a debug build, and not showing a red error screen.\n' +
+  'Or run this again with --manual, and open each screen yourself.';
 
 async function captureSet(kind, device, lang, opts, mode) {
   const pause = (ms) => sleep(ms * opts.wait);
+  const limit = (ms) => ms * Math.max(1, opts.wait);
   const folder = join(opts.out, lang, kind);
   mkdirSync(folder, { recursive: true });
   console.log(`\n${DEVICES[kind].label} / ${lang}  (${describe(device)})`);
 
+  mode.driver?.reset();
   simctlTry('terminate', device.udid, BUNDLE_ID);
-  writeState(device.udid, lang);
+  writeState(device.udid, lang, mode.server);
   simctl('launch', device.udid, BUNDLE_ID);
-  console.log('  launched; waiting for the app to load ...');
-  await pause(LAUNCH_MS);
-
-  if (mode.needsProbe) {
-    mode.needsProbe = false;
-    await probeLinks(kind, device, mode, pause);
+  if (mode.driver) {
+    console.log('  launched; waiting for the app to connect ...');
+    if (!(await mode.driver.waitForApp(limit(APP_WAIT_MS)))) fail(NOT_CONNECTED);
+    await pause(FIRST_SETTLE_MS);
+  } else {
+    await pause(MANUAL_LAUNCH_MS);
   }
 
   const results = [];
@@ -506,13 +572,8 @@ async function captureSet(kind, device, lang, opts, mode) {
       if (mode.manual) {
         await ask(`  ${screen.name}: ${screen.hint}, then press Enter ... `);
       } else {
-        // Back to the first tab first: that also closes a recipe or cook mode left on top.
-        simctl('openurl', device.udid, 'tutam:///');
-        await pause(HOME_MS);
-        if (screen.path !== '/') {
-          simctl('openurl', device.udid, `tutam://${screen.path}`);
-          await pause(LINK_MS);
-        }
+        await mode.driver.go(screen.path, limit(SCREEN_WAIT_MS));
+        await pause(SETTLE_MS);
       }
       simctl('io', device.udid, 'screenshot', '--type=png', file);
       const check = inspect(kind, file, previousHash);
@@ -521,6 +582,12 @@ async function captureSet(kind, device, lang, opts, mode) {
       console.log(`  ${check.notes.length ? '!' : 'ok'}  ${screen.name}  ${dims}  ${check.kb} KB${check.notes.length ? `  <- ${check.notes.join('; ')}` : ''}`);
       results.push({ label, file, notes: check.notes });
     } catch (error) {
+      if (error.code === 'TIMEOUT') {
+        fail(
+          `The app stopped answering at ${screen.name} (${screen.path}). Look at the simulator: is there a red error screen?\n` +
+            'If so, press Ctrl+C here, fix or reload the app, and run this again.',
+        );
+      }
       console.log(`  !!  ${screen.name}  failed: ${String(error.message).split('\n')[0]}`);
       results.push({ label, file, notes: ['failed'] });
     }
@@ -608,8 +675,13 @@ async function main() {
   openSimulatorApp();
 
   mkdirSync(opts.out, { recursive: true });
-  const mode = { manual: opts.manual, needsProbe: opts.probe && !opts.manual && stdin.isTTY };
-  if (mode.needsProbe || mode.manual) reader ??= createInterface({ input: stdin, output: stdout }).on('SIGINT', () => process.emit('SIGINT'));
+  const mode = { manual: opts.manual, driver: null, server: null };
+  if (opts.manual) {
+    reader = createInterface({ input: stdin, output: stdout }).on('SIGINT', () => process.emit('SIGINT'));
+  } else {
+    mode.driver = createDriver();
+    mode.server = `http://127.0.0.1:${await mode.driver.start()}`;
+  }
 
   const results = [];
   try {
@@ -626,6 +698,7 @@ async function main() {
     }
   } finally {
     reader?.close();
+    mode.driver?.stop();
   }
 
   const index = writeIndex(opts.out);
