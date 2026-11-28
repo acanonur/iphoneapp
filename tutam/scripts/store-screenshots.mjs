@@ -2,7 +2,7 @@
 /**
  * App Store screenshots of Tutam, taken from the iOS Simulator without tapping.
  *
- * For the biggest iPhone and the 13-inch iPad, and for each language, it:
+ * For a 6.3-inch iPhone and the 13-inch iPad, and for each language, it:
  *   1. closes the app and writes a ready-made saved state into its storage -
  *      language, favourites, a ticked pantry, a shopping list - so that the
  *      "What can I make?" and Shopping screens have something to show;
@@ -29,8 +29,12 @@
  *   node scripts/store-screenshots.mjs --help
  *
  * Shots land in ~/Desktop/tutam-screenshots/<lang>/<iphone|ipad>/, with an
- * index.html there to look through them all at once. This replaces Tutam's saved
- * data on those simulators (it is test data) and clears it again at the end.
+ * index.html there to look through them all at once. The iphone folders go in App
+ * Store Connect's "iPhone with Dynamic Island (medium display)" slot, the one it
+ * requires (1206 x 2622 or 1179 x 2556), and the ipad folders in "iPad 13-inch
+ * display" (2064 x 2752). Alpha channels, which it rejects, are removed. This
+ * replaces Tutam's saved data on those simulators (it is test data) and clears it
+ * again at the end.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -41,6 +45,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { argv, exit, stdin, stdout } from 'node:process';
 import { createInterface } from 'node:readline/promises';
+import { pngInfo, removeAlpha } from './png.mjs';
 
 const BUNDLE_ID = 'com.canonur.tutam';
 const STORAGE_KEY = 'tutam:state:v1';
@@ -49,17 +54,26 @@ const METRO_STATUS = 'http://localhost:8081/status';
 
 const LANGS = ['en', 'tr', 'de'];
 
-/** Which simulators to use, and the pixel sizes App Store Connect accepts for them. */
+/**
+ * Which simulators to use, and the pixel sizes App Store Connect accepts for the slot
+ * they fill. The required iPhone slot is the "medium display" one: a 6.1 or 6.3-inch
+ * iPhone with Dynamic Island, such as the iPhone 18 Pro. The Pro Max sizes belong to
+ * the optional "large display" slot, and a picture of that size is refused here.
+ */
 const DEVICES = {
   iphone: {
     label: 'iPhone',
-    pattern: /^iPhone \d+ Pro Max$/, // the 6.9-inch size
-    accepted: [[1320, 2868], [1290, 2796], [1260, 2736]],
+    slot: 'iPhone with Dynamic Island (medium display)',
+    pattern: /^iPhone \d+( Pro)?$/,
+    accepted: [[1206, 2622], [1179, 2556]],
+    elsewhere: [{ slot: 'iPhone with Dynamic Island (large display)', sizes: [[1320, 2868], [1290, 2796], [1260, 2736]] }],
   },
   ipad: {
     label: 'iPad',
-    pattern: /^iPad Pro 13-inch/, // the 13-inch size
+    slot: 'iPad 13-inch display',
+    pattern: /^iPad Pro 13-inch/,
     accepted: [[2064, 2752], [2048, 2732]],
+    elsewhere: [],
   },
 };
 
@@ -179,7 +193,7 @@ const HELP = `Takes App Store screenshots of Tutam from the iOS Simulator.
   --langs en,tr,de    which languages (default: all three)
   --only iphone|ipad  one device instead of both
   --out <folder>      where to save (default: ~/Desktop/tutam-screenshots)
-  --iphone <name>     use this simulator (name or UDID) instead of the biggest iPhone
+  --iphone <name>     use this simulator (name or UDID) instead of a 6.3-inch iPhone such as the 18 Pro
   --ipad <name>       use this simulator (name or UDID) instead of the 13-inch iPad
   --wait <factor>     multiply every pause; try 2 on a slow Mac (default 1)
   --no-metro          do not check for the dev server (for a release build)
@@ -353,7 +367,7 @@ function listDevices() {
   return devices;
 }
 
-/** "iPhone 18 Pro Max" -> 18, "iPad Pro 13-inch (M5)" -> 5: a bigger number is newer. */
+/** "iPhone 18 Pro" -> 18, "iPad Pro 13-inch (M5)" -> 5: a bigger number is newer. */
 function generation(name) {
   const match = name.match(/iPhone (\d+)/) ?? name.match(/\(M(\d+)\)/);
   return match ? Number(match[1]) : 0;
@@ -370,7 +384,7 @@ function newestFirst(a, b) {
 
 const appIsInstalled = (udid) => simctlTry('get_app_container', udid, BUNDLE_ID) !== null;
 
-/** "iPhone 18 Pro Max, iOS 27.2": the same model can exist on several iOS versions. */
+/** "iPhone 18 Pro, iOS 27.2": the same model can exist on several iOS versions. */
 const describe = (d) => `${d.name}, iOS ${Math.floor(d.version / 1000)}.${d.version % 1000}`;
 
 const listDir = (dir) => {
@@ -433,7 +447,7 @@ async function pickDevice(kind, all, wanted, wait) {
     if (candidates.length === 0) {
       fail(
         kind === 'iphone'
-          ? 'No "iPhone ... Pro Max" simulator found. Add one in Xcode (Window > Devices and Simulators), or pass --iphone <name>.'
+          ? 'No 6.3-inch iPhone simulator (such as "iPhone 18 Pro") found. Add one in Xcode (Window > Devices and Simulators), or pass --iphone <name>.'
           : 'No "iPad Pro 13-inch" simulator found. Add one in Xcode (Window > Devices and Simulators), or pass --ipad <name>.',
       );
     }
@@ -524,16 +538,32 @@ function pixelSize(file) {
   return width && height ? { width: Number(width), height: Number(height) } : null;
 }
 
+/** Takes the alpha channel out of a saved screenshot, in place. Returns whether it changed the file. */
+function flattenScreenshot(file) {
+  const flat = removeAlpha(readFileSync(file));
+  if (!flat) return false;
+  writeFileSync(file, flat);
+  return true;
+}
+
 function inspect(kind, file, previousHash) {
   const bytes = readFileSync(file);
   const hash = createHash('md5').update(bytes).digest('hex');
   const size = pixelSize(file);
   const notes = [];
-  if (size && !DEVICES[kind].accepted.some(([w, h]) => w === size.width && h === size.height)) {
-    notes.push(`${size.width} x ${size.height} is not an accepted ${DEVICES[kind].label} size`);
+  const device = DEVICES[kind];
+  if (size && !device.accepted.some(([w, h]) => w === size.width && h === size.height)) {
+    const other = device.elsewhere.find((e) => e.sizes.some(([w, h]) => w === size.width && h === size.height));
+    notes.push(
+      other
+        ? `${size.width} x ${size.height} belongs to "${other.slot}", not the required "${device.slot}"`
+        : `${size.width} x ${size.height} is not an accepted size for "${device.slot}"`,
+    );
   }
+  const info = pngInfo(bytes);
+  if (info && (info.colorType === 4 || info.colorType === 6)) notes.push('still has an alpha channel, which App Store Connect refuses');
   if (bytes.length < 40000) notes.push('very small file: it may be blank or still loading');
-  if (hash === previousHash) notes.push('identical to the previous screen: the link may not have opened');
+  if (hash === previousHash) notes.push('identical to the previous screen: the app may not have changed screen');
   return { hash, size, kb: Math.round(bytes.length / 1024), notes };
 }
 
@@ -576,6 +606,7 @@ async function captureSet(kind, device, lang, opts, mode) {
         await pause(SETTLE_MS);
       }
       simctl('io', device.udid, 'screenshot', '--type=png', file);
+      flattenScreenshot(file);
       const check = inspect(kind, file, previousHash);
       previousHash = check.hash;
       const dims = check.size ? `${check.size.width}x${check.size.height}` : 'size unknown';
@@ -612,13 +643,14 @@ function writeIndex(out) {
       const figures = files
         .map((f) => `<figure><img src="${lang}/${kind}/${f}" alt="${f}"><figcaption>${f.replace('.png', '')}</figcaption></figure>`)
         .join('');
-      sections.push(`<h2>${lang.toUpperCase()} &middot; ${DEVICES[kind].label}</h2><div class="row ${kind}">${figures}</div>`);
+      sections.push(`<h2>${lang.toUpperCase()} &middot; ${DEVICES[kind].label} <small>for the "${DEVICES[kind].slot}" slot</small></h2><div class="row ${kind}">${figures}</div>`);
     }
   }
   const html = `<!doctype html><meta charset="utf-8"><title>Tutam screenshots</title>
 <style>
   body{font:15px -apple-system,system-ui,sans-serif;margin:24px;background:#f4f1ea;color:#1f3d2f}
   h2{margin:32px 0 10px}
+  h2 small{font-weight:400;font-size:13px;opacity:.7}
   .row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
   figure{margin:0}
   img{display:block;border:1px solid #cfc8b8;border-radius:8px;background:#fff}
@@ -706,6 +738,7 @@ async function main() {
   console.log(`\nDone: ${results.length - problems.length} of ${results.length} look fine.`);
   for (const p of problems) console.log(`  check ${p.label}: ${p.notes.join('; ')}`);
   console.log(`\nSaved in ${opts.out}`);
+  console.log(`  iphone folders -> "${DEVICES.iphone.slot}"   ipad folders -> "${DEVICES.ipad.slot}"`);
   run('open', [index], { allowFail: true });
 }
 

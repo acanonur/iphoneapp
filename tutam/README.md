@@ -87,7 +87,7 @@ requires. Both can go when the Expo SDK is upgraded.
 dependency set with *Cannot read properties of null (reading 'edgesOut')*.
 
 ```bash
-npm test          # 197 tests over the logic: quantities, parsing, import, search, pantry, the screenshot hook
+npm test          # 205 tests over the logic: quantities, parsing, import, search, pantry, the screenshot tooling
 npm run typecheck
 ```
 
@@ -118,6 +118,7 @@ tutam/
     dev/               development-only hook for store-screenshots.mjs; not in release builds
   scripts/make-icons.py  draws the logo and every icon size
   scripts/store-screenshots.mjs  App Store screenshots from the Simulator, no tapping
+  scripts/png.mjs        takes the alpha channel out of a PNG, which App Store Connect refuses
 ```
 
 A recipe's text is either a plain string (one you wrote) or an
