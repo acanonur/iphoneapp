@@ -116,6 +116,7 @@ tutam/
     store/             everything remembered, in local storage
     ui/                theme, components, icons
   scripts/make-icons.py  draws the logo and every icon size
+  scripts/store-screenshots.mjs  App Store screenshots from the Simulator, no tapping
 ```
 
 A recipe's text is either a plain string (one you wrote) or an
