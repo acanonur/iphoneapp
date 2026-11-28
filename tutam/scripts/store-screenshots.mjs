@@ -9,10 +9,11 @@
  *   2. launches the app and opens each screen through its tutam:// link;
  *   3. saves a screenshot at the simulator's exact pixel size.
  *
- * Needs a Mac with Xcode, and Tutam already installed on those simulators (run
- * it once from Xcode on each). The installed app is a debug build, which loads
- * its JavaScript from the dev server, so `npx expo start` must be running in
- * another Terminal window.
+ * Needs a Mac with Xcode, and a simulator build of Tutam made by running it from
+ * Xcode once, on any simulator. If a simulator it needs does not have Tutam yet,
+ * the script installs it there from that build. A debug build loads its
+ * JavaScript from the dev server, so `npx expo start` must be running in another
+ * Terminal window.
  *
  *   node scripts/store-screenshots.mjs                  English, Turkish, German
  *   node scripts/store-screenshots.mjs --langs en       English only (quicker)
@@ -32,7 +33,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { argv, exit, stdin, stdout } from 'node:process';
@@ -292,15 +293,59 @@ function newestFirst(a, b) {
 
 const appIsInstalled = (udid) => simctlTry('get_app_container', udid, BUNDLE_ID) !== null;
 
+/** "iPhone 18 Pro Max, iOS 27.2": the same model can exist on several iOS versions. */
+const describe = (d) => `${d.name}, iOS ${Math.floor(d.version / 1000)}.${d.version % 1000}`;
+
+const listDir = (dir) => {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+};
+
+/** Somewhere to copy Tutam from: a booted simulator that has it, else Xcode's newest simulator build. */
+function findAppToInstall(all, target) {
+  for (const device of all) {
+    if (device.state !== 'Booted' || device.udid === target.udid) continue;
+    const path = simctlTry('get_app_container', device.udid, BUNDLE_ID)?.trim();
+    if (path) return { path, from: describe(device) };
+  }
+  const root = join(homedir(), 'Library', 'Developer', 'Xcode', 'DerivedData');
+  let best = null;
+  for (const project of listDir(root).filter((name) => name.startsWith('Tutam-'))) {
+    const products = join(root, project, 'Build', 'Products');
+    for (const config of listDir(products).filter((name) => name.endsWith('-iphonesimulator'))) {
+      const path = join(products, config, 'Tutam.app');
+      try {
+        const time = statSync(path).mtimeMs;
+        if (!best || time > best.time) best = { path, time, from: `Xcode's last ${config.replace('-iphonesimulator', '')} build` };
+      } catch {
+        // Not built in this configuration.
+      }
+    }
+  }
+  return best;
+}
+
+async function installApp(device, source, wait) {
+  console.log(`Installing Tutam on ${describe(device)} from ${source.from} ...`);
+  simctl('install', device.udid, source.path);
+  // The first launch creates the app's data folder, which is where the saved state goes.
+  simctlTry('launch', device.udid, BUNDLE_ID);
+  await sleep(4000 * wait);
+  simctlTry('terminate', device.udid, BUNDLE_ID);
+}
+
 function ensureBooted(device) {
   if (device.state === 'Booted') return;
-  console.log(`Starting ${device.name} ...`);
+  console.log(`Starting ${describe(device)} ...`);
   simctlTry('boot', device.udid);
   simctl('bootstatus', device.udid); // returns once the device has finished booting
   device.state = 'Booted';
 }
 
-function pickDevice(kind, all, wanted) {
+async function pickDevice(kind, all, wanted, wait) {
   const { label, pattern } = DEVICES[kind];
   let candidates;
   if (wanted) {
@@ -317,12 +362,49 @@ function pickDevice(kind, all, wanted) {
     }
   }
   candidates.sort(newestFirst);
+
+  // Use a simulator that already has Tutam; boot at most two to find out.
+  const probed = [];
+  let chosen = null;
   for (const device of candidates.slice(0, 2)) {
+    const startedBooted = device.state === 'Booted';
     ensureBooted(device);
-    if (appIsInstalled(device.udid)) return device;
-    console.log(`Tutam is not installed on ${device.name}; trying the next one.`);
+    probed.push({ device, startedBooted });
+    if (appIsInstalled(device.udid)) {
+      chosen = device;
+      break;
+    }
   }
-  fail(`Tutam is not installed on the ${label} simulator ${candidates[0].name}. In Xcode choose it as the device and press Cmd+R once, then run this again.`);
+
+  // None has it: copy it onto the first one.
+  if (!chosen) {
+    const target = probed[0].device;
+    const source = findAppToInstall(all, target);
+    if (source) {
+      await installApp(target, source, wait);
+      if (appIsInstalled(target.udid)) chosen = target;
+    }
+  }
+
+  // Put back any simulator that was only started to look.
+  for (const { device, startedBooted } of probed) {
+    if (device !== chosen && !startedBooted) simctlTry('shutdown', device.udid);
+  }
+
+  if (!chosen) {
+    fail(
+      `Tutam is not on the ${label} simulators I checked (${probed.map((p) => describe(p.device)).join(', ')}), and I found no build to install.\n` +
+        `In Xcode choose "${candidates[0].name}" as the device and press Cmd+R once, then run this again.`,
+    );
+  }
+  return chosen;
+}
+
+/** Makes sure the Simulator app is open, so the devices have windows to look at. Opened by path: Expo's name lookup fails on some Macs. */
+function openSimulatorApp() {
+  const developer = run('xcode-select', ['-p'], { allowFail: true })?.trim();
+  if (developer && run('open', [join(developer, 'Applications', 'Simulator.app')], { allowFail: true }) !== null) return;
+  run('open', ['-a', 'Simulator'], { allowFail: true });
 }
 
 function cleanStatusBar(udid) {
@@ -382,7 +464,8 @@ async function probeLinks(kind, device, mode, pause) {
   await pause(LINK_MS);
   const answer = await ask(
     `\n  Look at the ${DEVICES[kind].label} simulator. Did it jump to the "What can I make?" tab\n` +
-      '  by itself, without asking "Open in Tutam?" and without an error screen? [y/n] ',
+      '  by itself, without asking "Open in Tutam?" and without an error screen?\n' +
+      '  (No window? Open the Simulator app: Xcode menu > Open Developer Tool > Simulator.) [y/n] ',
   );
   if (/^y/i.test(answer)) {
     console.log('  Good: the links work, so the rest is automatic.');
@@ -401,7 +484,7 @@ async function captureSet(kind, device, lang, opts, mode) {
   const pause = (ms) => sleep(ms * opts.wait);
   const folder = join(opts.out, lang, kind);
   mkdirSync(folder, { recursive: true });
-  console.log(`\n${DEVICES[kind].label} / ${lang}  (${device.name})`);
+  console.log(`\n${DEVICES[kind].label} / ${lang}  (${describe(device)})`);
 
   simctlTry('terminate', device.udid, BUNDLE_ID);
   writeState(device.udid, lang);
@@ -519,8 +602,10 @@ async function main() {
   }
 
   const all = listDevices();
-  const targets = opts.kinds.map((kind) => ({ kind, device: pickDevice(kind, all, opts[kind]) }));
-  console.log('Using: ' + targets.map(({ kind, device }) => `${DEVICES[kind].label}: ${device.name}`).join('   '));
+  const targets = [];
+  for (const kind of opts.kinds) targets.push({ kind, device: await pickDevice(kind, all, opts[kind], opts.wait) });
+  console.log('Using: ' + targets.map(({ device }) => describe(device)).join('   '));
+  openSimulatorApp();
 
   mkdirSync(opts.out, { recursive: true });
   const mode = { manual: opts.manual, needsProbe: opts.probe && !opts.manual && stdin.isTTY };
