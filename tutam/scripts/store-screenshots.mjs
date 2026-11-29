@@ -39,7 +39,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -196,7 +196,7 @@ const HELP = `Takes App Store screenshots of Tutam from the iOS Simulator.
   --iphone <name>     use this simulator (name or UDID) instead of a 6.3-inch iPhone such as the 18 Pro
   --ipad <name>       use this simulator (name or UDID) instead of the 13-inch iPad
   --wait <factor>     multiply every pause; try 2 on a slow Mac (default 1)
-  --no-metro          do not check for the dev server (for a release build)
+  --no-metro          do not check for the dev server (only useful with --manual and a release build)
   --manual            you open each screen yourself and press Enter; it takes the shot
   --verbose           print every simulator command
 `;
@@ -382,7 +382,16 @@ function newestFirst(a, b) {
   );
 }
 
-const appIsInstalled = (udid) => simctlTry('get_app_container', udid, BUNDLE_ID) !== null;
+/**
+ * What kind of Tutam a running simulator has: "debug" (it loads its JavaScript from the
+ * dev server, and so has the screenshot hook), "release" (JavaScript baked in, as in the
+ * App Store build: it ignores the dev server and cannot be driven), or null (none).
+ */
+function installedBuild(udid) {
+  const path = simctlTry('get_app_container', udid, BUNDLE_ID)?.trim();
+  if (!path) return null;
+  return existsSync(join(path, 'main.jsbundle')) ? 'release' : 'debug';
+}
 
 /** "iPhone 18 Pro, iOS 27.2": the same model can exist on several iOS versions. */
 const describe = (d) => `${d.name}, iOS ${Math.floor(d.version / 1000)}.${d.version % 1000}`;
@@ -395,22 +404,22 @@ const listDir = (dir) => {
   }
 };
 
-/** Somewhere to copy Tutam from: a booted simulator that has it, else Xcode's newest simulator build. */
-function findAppToInstall(all, target) {
+/** Somewhere to copy a debug Tutam from: a booted simulator that has one, else Xcode's newest debug simulator build. */
+function findDebugApp(all, target) {
   for (const device of all) {
     if (device.state !== 'Booted' || device.udid === target.udid) continue;
     const path = simctlTry('get_app_container', device.udid, BUNDLE_ID)?.trim();
-    if (path) return { path, from: describe(device) };
+    if (path && !existsSync(join(path, 'main.jsbundle'))) return { path, from: describe(device) };
   }
   const root = join(homedir(), 'Library', 'Developer', 'Xcode', 'DerivedData');
   let best = null;
   for (const project of listDir(root).filter((name) => name.startsWith('Tutam-'))) {
     const products = join(root, project, 'Build', 'Products');
-    for (const config of listDir(products).filter((name) => name.endsWith('-iphonesimulator'))) {
+    for (const config of listDir(products).filter((name) => /^Debug.*-iphonesimulator$/.test(name))) {
       const path = join(products, config, 'Tutam.app');
       try {
         const time = statSync(path).mtimeMs;
-        if (!best || time > best.time) best = { path, time, from: `Xcode's last ${config.replace('-iphonesimulator', '')} build` };
+        if (!best || time > best.time) best = { path, time, from: "Xcode's last debug build" };
       } catch {
         // Not built in this configuration.
       }
@@ -436,7 +445,7 @@ function ensureBooted(device) {
   device.state = 'Booted';
 }
 
-async function pickDevice(kind, all, wanted, wait) {
+async function pickDevice(kind, all, wanted, wait, manual) {
   const { label, pattern } = DEVICES[kind];
   let candidates;
   if (wanted) {
@@ -454,26 +463,32 @@ async function pickDevice(kind, all, wanted, wait) {
   }
   candidates.sort(newestFirst);
 
-  // Use a simulator that already has Tutam; boot at most two to find out.
+  // Use a simulator that already has a usable Tutam; boot at most two to find out. --manual
+  // can use a release build too, since it only takes the pictures.
+  const usable = (build) => build === 'debug' || (manual && build === 'release');
   const probed = [];
   let chosen = null;
   for (const device of candidates.slice(0, 2)) {
     const startedBooted = device.state === 'Booted';
     ensureBooted(device);
     probed.push({ device, startedBooted });
-    if (appIsInstalled(device.udid)) {
+    const build = installedBuild(device.udid);
+    if (usable(build)) {
       chosen = device;
       break;
     }
+    if (build === 'release') {
+      console.log(`Tutam on ${describe(device)} is a release build: it loads nothing from the dev server and cannot be driven.`);
+    }
   }
 
-  // None has it: copy it onto the first one.
+  // None has one: put a debug build on the first (this replaces a release build there).
   if (!chosen) {
     const target = probed[0].device;
-    const source = findAppToInstall(all, target);
+    const source = findDebugApp(all, target);
     if (source) {
       await installApp(target, source, wait);
-      if (appIsInstalled(target.udid)) chosen = target;
+      if (usable(installedBuild(target.udid))) chosen = target;
     }
   }
 
@@ -484,8 +499,8 @@ async function pickDevice(kind, all, wanted, wait) {
 
   if (!chosen) {
     fail(
-      `Tutam is not on the ${label} simulators I checked (${probed.map((p) => describe(p.device)).join(', ')}), and I found no build to install.\n` +
-        `In Xcode choose "${candidates[0].name}" as the device and press Cmd+R once, then run this again.`,
+      `There is no debug build of Tutam on the ${label} simulators I checked (${probed.map((p) => describe(p.device)).join(', ')}), and I found none to install.\n` +
+        `In Xcode choose "${candidates[0].name}" as the device and press Cmd+R once (a debug build is Xcode's default), then run this again.`,
     );
   }
   return chosen;
@@ -587,7 +602,16 @@ async function captureSet(kind, device, lang, opts, mode) {
   simctl('launch', device.udid, BUNDLE_ID);
   if (mode.driver) {
     console.log('  launched; waiting for the app to connect ...');
-    if (!(await mode.driver.waitForApp(limit(APP_WAIT_MS)))) fail(NOT_CONNECTED);
+    if (!(await mode.driver.waitForApp(limit(APP_WAIT_MS)))) {
+      const picture = join(opts.out, `not-connected-${kind}.png`);
+      const saved = simctlTry('io', device.udid, 'screenshot', '--type=png', picture) !== null;
+      const release = installedBuild(device.udid) === 'release';
+      fail(
+        (release ? `Tutam on ${describe(device)} is a release build, with its JavaScript baked in, so it never asks this script anything.\n\n` : '') +
+          NOT_CONNECTED +
+          (saved ? `\n\nWhat the simulator was showing is saved in ${picture}` : ''),
+      );
+    }
     await pause(FIRST_SETTLE_MS);
   } else {
     await pause(MANUAL_LAUNCH_MS);
@@ -702,7 +726,7 @@ async function main() {
 
   const all = listDevices();
   const targets = [];
-  for (const kind of opts.kinds) targets.push({ kind, device: await pickDevice(kind, all, opts[kind], opts.wait) });
+  for (const kind of opts.kinds) targets.push({ kind, device: await pickDevice(kind, all, opts[kind], opts.wait, opts.manual) });
   console.log('Using: ' + targets.map(({ device }) => describe(device)).join('   '));
   openSimulatorApp();
 
