@@ -13,7 +13,9 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.canonur.ortak",
+      "buildNumber": "1",
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "NSCalendarsFullAccessUsageDescription": "Hane writes your shared plans into the calendar you choose, so they show up in Apple Calendar and any Google account on this phone.",
         "NSCalendarsUsageDescription": "Hane writes your shared plans into the calendar you choose.",
         "NSRemindersFullAccessUsageDescription": "Hane can add shared to-dos to Reminders.",
