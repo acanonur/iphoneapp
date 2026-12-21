@@ -12,6 +12,7 @@
  * pure and works on epoch milliseconds.
  */
 
+import { dayStart, fromWallClock, wallClock, type UtcOffset } from './localTime.js';
 import type { BusyBlock } from './types.js';
 import { stableHash } from './whatsapp.js';
 
@@ -28,7 +29,6 @@ export interface BusyInterval extends Interval {
 }
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
 
 /**
  * Collapse overlapping and touching intervals into the fewest that cover the
@@ -82,7 +82,7 @@ export interface SlotSearch {
   /** How long the thing you want to schedule takes. */
   durationMinutes: number;
   /** Minutes east of UTC, so "evenings" means evenings where the users are. */
-  utcOffsetMinutes: number;
+  utcOffsetMinutes: UtcOffset;
   /** Earliest local minute-of-day to consider, e.g. 9 * 60 for 09:00. */
   dayStartMinutes?: number;
   dayEndMinutes?: number;
@@ -93,26 +93,13 @@ export interface SlotSearch {
   /** Round proposed start times to this many minutes. */
   granularityMinutes?: number;
   maxResults?: number;
+  /** At most this many on one day, so that the answer is a choice of days. */
+  maxPerDay?: number;
 }
 
 export interface FreeSlot extends Interval {
   /** Which people are free for the whole slot. */
   availableTo: string[];
-}
-
-function localMinuteOfDay(ms: number, offsetMinutes: number): number {
-  const shifted = new Date(ms + offsetMinutes * MINUTE);
-  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
-}
-
-function localDayStart(ms: number, offsetMinutes: number): number {
-  const shifted = new Date(ms + offsetMinutes * MINUTE);
-  shifted.setUTCHours(0, 0, 0, 0);
-  return shifted.getTime() - offsetMinutes * MINUTE;
-}
-
-function localWeekday(ms: number, offsetMinutes: number): number {
-  return new Date(ms + offsetMinutes * MINUTE).getUTCDay();
 }
 
 /**
@@ -141,6 +128,7 @@ export function findFreeSlots(
     bufferMinutes = 0,
     granularityMinutes = 15,
     maxResults = 10,
+    maxPerDay = maxResults,
   } = search;
 
   if (to <= from || durationMinutes <= 0 || participants.length === 0) return [];
@@ -158,16 +146,18 @@ export function findFreeSlots(
   const results: FreeSlot[] = [];
 
   // Walk day by day so the allowed-hours window can be applied in local time.
-  for (
-    let day = localDayStart(from, utcOffsetMinutes);
-    day < to && results.length < maxResults;
-    day += DAY
-  ) {
-    if (weekdays && !weekdays.includes(localWeekday(day, utcOffsetMinutes))) continue;
+  for (let days = 0; results.length < maxResults; days++) {
+    const day = dayStart(from, utcOffsetMinutes, days);
+    if (day >= to) break;
+    const midnight = wallClock(day, utcOffsetMinutes);
+    if (weekdays && !weekdays.includes(midnight.getUTCDay())) continue;
 
-    const windowStart = Math.max(day + dayStartMinutes * MINUTE, from);
-    const windowEnd = Math.min(day + dayEndMinutes * MINUTE, to);
+    const clockAt = (minutes: number): number =>
+      fromWallClock(midnight.getTime() + minutes * MINUTE, utcOffsetMinutes);
+    const windowStart = Math.max(clockAt(dayStartMinutes), from);
+    const windowEnd = Math.min(clockAt(dayEndMinutes), to);
     if (windowEnd - windowStart < durationMs) continue;
+    const enough = Math.min(maxResults, results.length + maxPerDay);
 
     for (const gap of freeIntervals(relevant, windowStart, windowEnd)) {
       // Round the start up to the next clean time, measured from local midnight
@@ -176,16 +166,12 @@ export function findFreeSlots(
       const rounded = day + Math.ceil(sinceMidnight / granularityMs) * granularityMs;
       let cursor = Math.max(rounded, gap.startsAt);
 
-      while (cursor + durationMs <= gap.endsAt && results.length < maxResults) {
-        // Guard against a rounded start slipping outside the allowed hours.
-        const startMinute = localMinuteOfDay(cursor, utcOffsetMinutes);
-        if (startMinute >= dayStartMinutes && startMinute + durationMinutes <= dayEndMinutes) {
-          results.push({
-            startsAt: cursor,
-            endsAt: cursor + durationMs,
-            availableTo: [...participants],
-          });
-        }
+      while (cursor + durationMs <= gap.endsAt && results.length < enough) {
+        results.push({
+          startsAt: cursor,
+          endsAt: cursor + durationMs,
+          availableTo: [...participants],
+        });
         cursor += granularityMs;
       }
     }

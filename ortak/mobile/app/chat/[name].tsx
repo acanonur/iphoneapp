@@ -6,11 +6,13 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
-import { useLocalSearchParams, useNavigation } from 'expo-router';
-import { useStore } from '../../src/store/useStore.js';
-import type { ArchiveMessageRow } from '../../src/api/client.js';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import type { ArchiveMessageRow } from '../../../shared/src/chatArchive.js';
+import { explain } from '../../src/projects/words.js';
+import { projects, useStore } from '../../src/store/useStore.js';
 import { Button, Card, Muted, Row } from '../../src/ui/components.js';
+import { TrashIcon } from '../../src/ui/icons.js';
 import { clockTime, colors, fonts, relativeDay, spacing, typography } from '../../src/ui/theme.js';
 
 const PAGE_SIZE = 80;
@@ -19,40 +21,64 @@ export default function ChatScreen() {
   // expo-router has already percent-decoded the segment. Decoding it a second
   // time throws URIError on any name containing a literal '%' — and mangles a
   // name that legitimately contains something like '%20'.
-  const { name } = useLocalSearchParams<{ name: string }>();
+  const { name, project } = useLocalSearchParams<{ name: string; project?: string }>();
   const chatName = typeof name === 'string' ? name : '';
   const navigation = useNavigation();
-  const api = useStore((s) => s.api());
+  const router = useRouter();
+  const archive = useStore((s) => projects.archive(project ?? s.project.id));
 
   const [messages, setMessages] = useState<ArchiveMessageRow[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
-    navigation.setOptions({ title: chatName || 'Chat' });
-  }, [navigation, chatName]);
+    const remove = () =>
+      Alert.alert(`Delete ${chatName}?`, 'It goes from this phone for good. WhatsApp keeps its own copy.', [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => void archive.remove?.(chatName).then(() => router.back()),
+        },
+      ]);
+
+    navigation.setOptions({
+      title: chatName || 'Chat',
+      headerRight: archive.remove
+        ? () => (
+            <Pressable
+              onPress={remove}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Delete this chat"
+            >
+              <TrashIcon size={20} color={colors.textMuted} />
+            </Pressable>
+          )
+        : undefined,
+    });
+  }, [navigation, router, archive, chatName]);
 
   const load = useCallback(
     async (before?: number) => {
       if (!chatName) return;
       setLoading(true);
       try {
-        const result = await api.archiveMessages({
-          chat: chatName,
-          limit: PAGE_SIZE,
-          before,
-        });
+        const result = await archive.messages({ chat: chatName, limit: PAGE_SIZE, before });
         setMessages((current) =>
           before ? [...result.messages, ...current] : result.messages,
         );
         setHasMore(result.hasMore);
-      } catch {
-        // Leaves whatever is already on screen in place.
+        setProblem(null);
+      } catch (error) {
+        // Whatever is already on screen stays there.
+        setProblem(explain(error));
       } finally {
         setLoading(false);
       }
     },
-    [chatName, api],
+    [chatName, archive],
   );
 
   useEffect(() => {
@@ -78,9 +104,8 @@ export default function ChatScreen() {
 
       {loading && messages.length === 0 ? <ActivityIndicator color={colors.accent} /> : null}
 
-      {!loading && messages.length === 0 ? (
-        <Muted>Nothing here. The archive may need a connection to load.</Muted>
-      ) : null}
+      {problem ? <Muted>{problem}</Muted> : null}
+      {!loading && !problem && messages.length === 0 ? <Muted>Nothing here.</Muted> : null}
 
       {messages.map((message) => {
         const day = relativeDay(message.sentAt);

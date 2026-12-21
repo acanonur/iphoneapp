@@ -60,41 +60,54 @@ export function Screen({
   );
 }
 
-/**
- * The screen title bar: the serif title with the household's avatars at the
- * right, overlapping the way people in one photo do.
- */
-export function ScreenHeader({
-  title,
-  members,
-  right,
-}: {
-  title: string;
-  members?: { id: string; name: string; color: string }[];
-  right?: ReactNode;
-}) {
+/** The screen title bar: the serif title, and whatever belongs at the right. */
+export function ScreenHeader({ title, right }: { title: string; right?: ReactNode }) {
   return (
     <View style={styles.header}>
       <Text style={[typography.title, { flex: 1 }]} numberOfLines={1}>
         {title}
       </Text>
       {right}
-      {members && members.length > 0 ? (
-        <View style={{ flexDirection: 'row', paddingBottom: 3 }}>
-          {members.map((m, index) => (
-            <View
-              key={m.id}
-              style={{
-                marginLeft: index === 0 ? 0 : -8,
-                borderWidth: 2,
-                borderColor: colors.bg,
-                borderRadius: radius.pill,
-              }}
-            >
-              <MemberSquare name={m.name} color={m.color} size={28} />
-            </View>
-          ))}
+    </View>
+  );
+}
+
+/**
+ * Several people at once, overlapping the way they do in a photo. More than
+ * `max` are summed up in a number.
+ */
+export function Avatars({
+  members,
+  size = 28,
+  max = 4,
+  ground = colors.bg,
+}: {
+  members: readonly { id: string; name: string; color: string }[];
+  size?: number;
+  max?: number;
+  /** The colour behind them, which separates one from the next. */
+  ground?: string;
+}) {
+  const shown = members.length > max ? members.slice(0, max - 1) : members;
+  const hidden = members.length - shown.length;
+
+  return (
+    <View style={{ flexDirection: 'row' }}>
+      {shown.map((member, index) => (
+        <View
+          key={member.id}
+          style={{
+            marginLeft: index === 0 ? 0 : -size * 0.3,
+            borderWidth: 2,
+            borderColor: ground,
+            borderRadius: radius.pill,
+          }}
+        >
+          <MemberSquare name={member.name} color={member.color} size={size} />
         </View>
+      ))}
+      {hidden > 0 ? (
+        <Text style={[typography.tiny, { alignSelf: 'center', marginLeft: 4 }]}>+{hidden}</Text>
       ) : null}
     </View>
   );
@@ -113,9 +126,17 @@ export function Kicker({ children, style }: { children: ReactNode; style?: TextS
   return <Text style={[typography.kicker, style]}>{children}</Text>;
 }
 
-export function Muted({ children, numberOfLines }: { children: ReactNode; numberOfLines?: number }) {
+export function Muted({
+  children,
+  numberOfLines,
+  style,
+}: {
+  children: ReactNode;
+  numberOfLines?: number;
+  style?: TextStyle;
+}) {
   return (
-    <Text style={typography.small} numberOfLines={numberOfLines}>
+    <Text style={[typography.small, style]} numberOfLines={numberOfLines}>
       {children}
     </Text>
   );
@@ -143,6 +164,7 @@ export function Card({
     return (
       <Pressable
         onPress={onPress}
+        accessibilityRole="button"
         style={({ pressed }) => [styles.card, pressed && styles.cardPressed, style, marked]}
       >
         {children}
@@ -200,6 +222,8 @@ export function Button({
     <Pressable
       onPress={onPress}
       disabled={disabled || busy}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled || busy, busy }}
       style={({ pressed }) => [
         styles.button,
         {
@@ -246,6 +270,7 @@ export function Field({
       {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
       <TextInput
         placeholderTextColor={colors.neutral500}
+        accessibilityLabel={label}
         {...props}
         style={[styles.input, props.multiline && { minHeight: 96, textAlignVertical: 'top' }, props.style]}
       />
@@ -525,8 +550,8 @@ export function Rule({ weight = 'section', style }: { weight?: 'section' | 'row'
 }
 
 /** A row hairline with breathing room either side. */
-export function Divider() {
-  return <Rule weight="row" style={{ marginVertical: spacing.md }} />;
+export function Divider({ style }: { style?: ViewStyle }) {
+  return <Rule weight="row" style={{ marginVertical: spacing.md, ...style }} />;
 }
 
 export function EmptyState({ title, body, action }: { title: string; body: string; action?: ReactNode }) {

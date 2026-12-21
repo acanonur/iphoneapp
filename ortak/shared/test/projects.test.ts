@@ -287,6 +287,13 @@ describe('coming from the version with one project', () => {
     expect((await open()).all).toHaveLength(2);
   });
 
+  it('keeps plans out of the calendar for somebody who had switched that off', async () => {
+    folder = new Folder();
+    phone = await open({ ...legacy, settings: { calendarId: 'home', autoMirror: false } });
+    expect(phone.active.phone.settings.calendarId).toBeNull();
+    expect(phone.active.phone.settings).not.toHaveProperty('autoMirror');
+  });
+
   it('happens once, even if the old copy is still there the next time', async () => {
     folder = new Folder();
     await open(legacy);

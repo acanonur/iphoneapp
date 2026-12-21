@@ -8,7 +8,6 @@ import {
   describeDue,
   describeInterval,
   groupChores,
-  localDayStart,
   nextInRotation,
   undoLastCompletion,
   type ChoreLike,
@@ -34,17 +33,6 @@ function chore(over: Partial<ChoreLike> = {}): ChoreLike {
     ...over,
   };
 }
-
-describe('localDayStart', () => {
-  it('is midnight UTC with no offset', () => {
-    expect(localDayStart(NOW, 0)).toBe(TODAY);
-  });
-
-  it('follows the local day, not the UTC one', () => {
-    // 23:30 UTC is already 01:30 on the 17th in UTC+2; that day began at 22:00 UTC.
-    expect(localDayStart(Date.UTC(2025, 7, 16, 23, 30), 120)).toBe(Date.UTC(2025, 7, 16, 22, 0));
-  });
-});
 
 describe('daysUntilDue and choreStatus', () => {
   it('is 0 and "today" for a chore due today', () => {

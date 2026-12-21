@@ -8,10 +8,13 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, Platform, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
-import { useStore } from '../src/store/useStore.js';
+import { explain } from '../src/projects/words.js';
+import { newTodo } from '../src/store/create.js';
+import { saveLink } from '../src/store/links.js';
+import { projects, useStore } from '../src/store/useStore.js';
 import { newId } from '../src/util/id.js';
 import { chatExportFile, classifyShare, extractUrl, useSharedPayload } from '../src/share/incoming.js';
 import { Button, Card, Tag, Field, Muted, Row, Screen } from '../src/ui/components.js';
@@ -19,14 +22,24 @@ import { spacing, typography } from '../src/ui/theme.js';
 
 type Destination = 'note' | 'link' | 'task' | 'shopping' | 'archive';
 
+const DESTINATIONS: { value: Destination; label: string }[] = [
+  { value: 'note', label: '📝 Note' },
+  { value: 'link', label: '🔗 Link' },
+  { value: 'task', label: '✅ To-do' },
+  { value: 'shopping', label: '🛒 Shopping' },
+  { value: 'archive', label: '💬 Keep message' },
+];
+
 export default function CaptureScreen() {
-  const store = useStore();
+  const all = useStore((s) => s.projects);
   const router = useRouter();
   const { payload, clear } = useSharedPayload();
 
+  const [projectId, setProjectId] = useState(() => projects.active.id);
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
   const [destination, setDestination] = useState<Destination>('note');
+  const [busy, setBusy] = useState(false);
 
   // Prefill from whatever was shared in.
   useEffect(() => {
@@ -59,76 +72,42 @@ export default function CaptureScreen() {
     }
   }
 
-  async function save() {
-    const body = text.trim();
-    if (!body) return;
-
+  async function put(body: string, name: string): Promise<void> {
     switch (destination) {
       case 'link': {
         const url = extractUrl(body) ?? body;
-        const id = newId('link');
-        store.upsert('links', {
-          id,
-          url,
-          title: title.trim() || null,
-          description: null,
-          imageUrl: null,
-          siteName: null,
-          tags: [],
-          note: body === url ? null : body,
-          archived: false,
-        });
-        // Fill in the preview in the background; the link is already saved.
-        void store
-          .api()
-          .linkPreview(url)
-          .then((preview) =>
-            store.upsert('links', {
-              id,
-              url: preview.url ?? url,
-              title: title.trim() || preview.title,
-              description: preview.description,
-              imageUrl: preview.imageUrl,
-              siteName: preview.siteName,
-              tags: [],
-              note: body === url ? null : body,
-              archived: false,
-            }),
-          )
-          .catch(() => undefined);
-        break;
+        // Kept already; only the title is still being looked up.
+        void saveLink(projectId, url, { title: name || null, note: body === url ? null : body });
+        return;
       }
 
       case 'note':
-        store.upsert('notes', {
-          id: newId('note'),
-          title: title.trim() || body.split('\n')[0]!.slice(0, 60),
-          body,
-          tags: ['shared'],
-          pinned: false,
-          exportedAt: null,
-        });
-        break;
+        return projects.edit(projectId, 'notes', [
+          {
+            id: newId('note'),
+            title: name || body.split('\n')[0]!.slice(0, 60),
+            body,
+            tags: ['shared'],
+            pinned: false,
+            exportedAt: null,
+            linkedEventId: null,
+          },
+        ]);
 
       case 'task':
-        store.upsert('tasks', {
-          id: newId('task'),
-          title: title.trim() || body.slice(0, 120),
-          notes: title.trim() ? body : null,
-          dueAt: null,
-          assigneeId: null,
-          done: false,
-          doneAt: null,
-          doneBy: null,
-          category: null,
-          priority: 0,
-          position: Date.now(),
-        });
-        break;
+        return projects.edit(projectId, 'tasks', [
+          name ? { ...newTodo(name), notes: body } : newTodo(body.slice(0, 120)),
+        ]);
 
-      case 'shopping':
-        for (const line of body.split('\n').map((l) => l.trim()).filter(Boolean)) {
-          store.upsert('shoppingItems', {
+      case 'shopping': {
+        const lines = body
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean);
+        return projects.edit(
+          projectId,
+          'shoppingItems',
+          lines.map((line, index) => ({
             id: newId('shop'),
             name: line.slice(0, 200),
             quantity: null,
@@ -139,57 +118,60 @@ export default function CaptureScreen() {
             checkedAt: null,
             priceCents: null,
             note: null,
-            position: Date.now(),
+            position: Date.now() + index,
             runId: null,
-          });
-        }
-        break;
+          })),
+        );
+      }
 
+      // Next to the imported chats, so that one search covers both.
       case 'archive':
-        // A single forwarded message, kept in the archive alongside imported
-        // chats so one search covers both.
-        //
-        // Posted straight to the server. The archive is deliberately left out
-        // of the synced set — a five-year group chat would make every sync slow
-        // — so an `upsert` here would queue a row that nothing ever pushes: the
-        // message would sit on this phone alone while the alert below claimed
-        // both of you could see it.
-        try {
-          await store.api().saveArchiveMessage({
-            body,
-            chatName: title.trim() || undefined,
-            starred: true,
-          });
-        } catch {
-          Alert.alert(
-            'Could not save it',
-            'The archive lives on the server, so this one needs a connection. Try again when you have one.',
-          );
-          return;
-        }
-        break;
+        return projects.archive(projectId).keep({ body, chatName: name || undefined });
     }
+  }
 
-    Alert.alert('Saved', 'Both of you can see it now.', [
-      { text: 'Done', onPress: () => router.back() },
-    ]);
+  async function save() {
+    const body = text.trim();
+    if (!body) return;
+    setBusy(true);
+    try {
+      await put(body, title.trim());
+    } catch (error) {
+      setBusy(false);
+      Alert.alert('Could not save it', explain(error));
+      return;
+    }
+    Alert.alert('Saved', whoSeesIt(), [{ text: 'Done', onPress: () => router.back() }]);
+  }
+
+  function whoSeesIt(): string {
+    const project = projects.get(projectId);
+    const onlyHere = destination === 'archive' && projects.archive(projectId).place === 'phone';
+    if (!project || onlyHere || project.members.length < 2) return 'It is on this phone.';
+    return `Everyone in ${project.name} can see it now.`;
   }
 
   return (
     <Screen scroll>
       <Text style={[typography.heading, { marginBottom: spacing.sm }]}>Save this</Text>
 
+      {all.length > 1 ? (
+        <Row style={{ flexWrap: 'wrap', marginBottom: spacing.md }} gap={spacing.xs}>
+          {all.map(({ id, name }) => (
+            <Tag key={id} label={name} selected={projectId === id} onPress={() => setProjectId(id)} />
+          ))}
+        </Row>
+      ) : null}
+
       <Row style={{ flexWrap: 'wrap', marginBottom: spacing.md }} gap={spacing.xs}>
-        <Tag label="📝 Note" selected={destination === 'note'} onPress={() => setDestination('note')} />
-        <Tag label="🔗 Link" selected={destination === 'link'} onPress={() => setDestination('link')} />
-        <Tag label="✅ To-do" selected={destination === 'task'} onPress={() => setDestination('task')} />
-        <Tag label="🛒 Shopping" selected={destination === 'shopping'} onPress={() => setDestination('shopping')} />
-        <Tag label="💬 Keep message" selected={destination === 'archive'} onPress={() => setDestination('archive')} />
+        {DESTINATIONS.map(({ value, label }) => (
+          <Tag key={value} label={label} selected={destination === value} onPress={() => setDestination(value)} />
+        ))}
       </Row>
 
       <Field
         label={destination === 'archive' ? 'Which chat was it from?' : 'Title (optional)'}
-        placeholder={destination === 'archive' ? 'Ev 🏠' : 'Give it a name'}
+        placeholder={destination === 'archive' ? 'Neighbours' : 'Give it a name'}
         value={title}
         onChangeText={setTitle}
       />
@@ -209,7 +191,13 @@ export default function CaptureScreen() {
         </View>
       </Row>
 
-      <Button label="Save" onPress={save} style={{ marginTop: spacing.md }} />
+      <Button
+        label="Save"
+        onPress={() => void save()}
+        busy={busy}
+        disabled={!text.trim()}
+        style={{ marginTop: spacing.md }}
+      />
 
       {destination === 'shopping' ? (
         <Muted>Each line becomes its own item on the shopping list.</Muted>
@@ -220,13 +208,16 @@ export default function CaptureScreen() {
         </Muted>
       ) : null}
 
-      <Card style={{ marginTop: spacing.lg }}>
-        <Text style={[typography.small, { marginBottom: spacing.xs }]}>Getting here faster</Text>
-        <Muted>
-          Share into Hane from any app on either phone — long-press a WhatsApp message, tap Share,
-          pick Hane. Sharing a whole exported chat opens the importer instead.
-        </Muted>
-      </Card>
+      {/* The iPhone build has no share extension yet (see app.base.json). */}
+      {Platform.OS === 'android' ? (
+        <Card style={{ marginTop: spacing.lg }}>
+          <Text style={[typography.small, { marginBottom: spacing.xs }]}>Getting here faster</Text>
+          <Muted>
+            Share into Hane from any app — long-press a WhatsApp message, tap Share, pick Hane. Sharing
+            a whole exported chat opens the importer instead.
+          </Muted>
+        </Card>
+      ) : null}
     </Screen>
   );
 }

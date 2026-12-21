@@ -6,15 +6,21 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces';
 import { DMSans_400Regular, DMSans_600SemiBold, DMSans_700Bold } from '@expo-google-fonts/dm-sans';
-import { useStore } from '../src/store/useStore.js';
+import { useDeviceCopies } from '../src/calendar/useDeviceCopies.js';
+import { useLiveProjects } from '../src/store/live.js';
+import { openStore, useStore } from '../src/store/useStore.js';
 import { useShareIntake, useSharedPayload } from '../src/share/incoming.js';
-import { connectSocket, disconnectSocket } from '../src/store/socket.js';
+import { Button, EmptyState, Screen } from '../src/ui/components.js';
 import { colors, fonts, scheme } from '../src/ui/theme.js';
+
+/** A link straight to a screen still has the tabs behind it to go back to. */
+export const unstable_settings = { anchor: '(tabs)' };
 
 export default function RootLayout() {
   // Fraunces sets the titles and DM Sans everything else. Holding the first
-  // frame until they load avoids a flash of the system font.
-  const [fontsLoaded] = useFonts({
+  // frame until they load avoids a flash of the system font, which is still a
+  // better thing to show than nothing if they never do.
+  const [fontsLoaded, fontsFailed] = useFonts({
     Fraunces_600SemiBold,
     DMSans_400Regular,
     DMSans_600SemiBold,
@@ -22,34 +28,16 @@ export default function RootLayout() {
   });
 
   const status = useStore((s) => s.status);
-  const bootstrap = useStore((s) => s.bootstrap);
+  const open = status === 'ready' && (fontsLoaded || fontsFailed !== null);
   const router = useRouter();
   const segments = useSegments();
 
   useEffect(() => {
-    void bootstrap();
-  }, [bootstrap]);
+    void openStore();
+  }, []);
 
-  // Hold the realtime connection for as long as there is a session.
-  useEffect(() => {
-    if (status === 'ready') {
-      connectSocket();
-      return () => disconnectSocket();
-    }
-    return undefined;
-  }, [status]);
-
-  // Send people to onboarding until they have a space, and out of it once they do.
-  useEffect(() => {
-    if (status === 'loading') return;
-    const onOnboarding = segments[0] === 'onboarding';
-
-    if (status === 'unconfigured' && !onOnboarding && segments[0] !== 'join') {
-      router.replace('/onboarding');
-    } else if (status === 'ready' && onOnboarding) {
-      router.replace('/(tabs)/today');
-    }
-  }, [status, segments, router]);
+  useLiveProjects();
+  useDeviceCopies();
 
   // Drain incoming shares here, at the one place that is always mounted. The
   // native module holds the payload until something asks for it, and the share
@@ -59,12 +47,26 @@ export default function RootLayout() {
   const { payload: sharedPayload } = useSharedPayload();
 
   useEffect(() => {
-    if (!sharedPayload || status !== 'ready') return;
+    if (!sharedPayload || !open) return;
     if (segments[0] === 'capture' || segments[0] === 'import') return;
     router.push('/capture');
-  }, [sharedPayload, status, segments, router]);
+  }, [sharedPayload, open, segments, router]);
 
-  if (status === 'loading' || !fontsLoaded) {
+  if (status === 'failed') {
+    return (
+      <SafeAreaProvider>
+        <Screen>
+          <EmptyState
+            title="Hane could not open"
+            body="What is saved on this phone could not be read just now. Nothing has been deleted."
+            action={<Button label="Try again" onPress={() => void openStore()} />}
+          />
+        </Screen>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (!open) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
         <ActivityIndicator color={colors.accent} />
@@ -87,10 +89,13 @@ export default function RootLayout() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="onboarding" options={{ headerShown: false }} />
-        <Stack.Screen name="join" options={{ headerShown: false }} />
+        <Stack.Screen name="projects" options={{ title: 'Projects' }} />
+        <Stack.Screen name="start" options={{ title: 'New project' }} />
+        <Stack.Screen name="join" options={{ title: 'Join a project' }} />
+        <Stack.Screen name="invite" options={{ title: 'Invite' }} />
         <Stack.Screen name="search" options={{ title: 'Search' }} />
-        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+        <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
+        <Stack.Screen name="settings/calendar" options={{ title: 'Your calendar' }} />
         <Stack.Screen name="archive" options={{ title: 'Chat archive' }} />
         <Stack.Screen name="import" options={{ title: 'Import chat' }} />
         <Stack.Screen name="capture" options={{ title: 'Save', presentation: 'modal' }} />

@@ -1,15 +1,15 @@
 /**
- * One trip: who's on it, what got spent, and the shortest way to settle up.
+ * One ledger: who's on it, what got spent, and the shortest way to settle up.
  *
- * The balances are computed on the phone from synced rows, so this screen works
- * on a beach with no signal — the same code the server runs (shared/src/split.ts)
- * produces the same numbers.
+ * The balances are computed on the phone from what is on it, so this screen
+ * works on a beach with no signal.
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
-import { useStore, selectAll, memberColor } from '../../src/store/useStore.js';
+import { count } from '../../src/projects/words.js';
+import { memberColor, memberName, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
 import { summarizeTrip } from '../../../shared/src/split.js';
 import { formatCents, parseAmountToCents } from '../../../shared/src/money.js';
@@ -24,11 +24,18 @@ export default function TripScreen() {
 
   const trip = tripId ? (store.entities.trips[tripId] as unknown as Trip | undefined) : undefined;
 
-  const members = selectAll<TripMember>(store, 'tripMembers').filter((m) => m.tripId === tripId);
-  const expenses = selectAll<Expense>(store, 'expenses')
-    .filter((e) => e.tripId === tripId)
-    .sort((a, b) => b.spentAt - a.spentAt);
-  const settlements = selectAll<Settlement>(store, 'settlements').filter((s) => s.tripId === tripId);
+  const allMembers = useRecords<TripMember>('tripMembers');
+  const allExpenses = useRecords<Expense>('expenses');
+  const allSettlements = useRecords<Settlement>('settlements');
+  const members = useMemo(() => allMembers.filter((m) => m.tripId === tripId), [allMembers, tripId]);
+  const expenses = useMemo(
+    () => allExpenses.filter((e) => e.tripId === tripId).sort((a, b) => b.spentAt - a.spentAt),
+    [allExpenses, tripId],
+  );
+  const settlements = useMemo(
+    () => allSettlements.filter((s) => s.tripId === tripId),
+    [allSettlements, tripId],
+  );
 
   const summary = useMemo(
     () => summarizeTrip(members, expenses, settlements, trip?.currency ?? 'EUR'),
@@ -52,9 +59,14 @@ export default function TripScreen() {
     );
   }
 
-  const nameOf = (memberId: string) => members.find((m) => m.id === memberId)?.name ?? 'Unknown';
-  // Household members keep their own ink here too; friends who are only on
-  // this ledger take the inks after the first two, in the order they were added.
+  /** People in the project go by what they are called there now. */
+  const called = (member: TripMember) => memberName(store, member.userId) || member.name;
+  const nameOf = (memberId: string) => {
+    const member = members.find((m) => m.id === memberId);
+    return member ? called(member) : 'Unknown';
+  };
+  // They keep their own ink here too; friends who are only on this ledger take
+  // the inks after the first two, in the order they were added.
   const guests = members.filter((m) => !m.userId);
   const colorOf = (memberId: string) => {
     const member = members.find((m) => m.id === memberId);
@@ -63,16 +75,16 @@ export default function TripScreen() {
     return memberInk(2 + guests.indexOf(member));
   };
 
-  function addMember() {
-    const name = newMember.trim();
-    if (!name) return;
-    store.upsert('tripMembers', {
-      id: newId('tm'),
-      tripId: trip!.id,
-      name,
-      userId: null,
-      color: memberInk(2 + guests.length),
-    });
+  /** Whoever joined the project after this ledger was begun. */
+  const notOnIt = store.members.filter((person) => !members.some((m) => m.userId === person.id));
+
+  function addMember(name: string, userId: string | null = null, color = memberInk(2 + guests.length)) {
+    if (!name.trim()) return;
+    store.upsert('tripMembers', { id: newId('tm'), tripId: trip!.id, name: name.trim(), userId, color });
+  }
+
+  function addGuest() {
+    addMember(newMember);
     setNewMember('');
   }
 
@@ -97,7 +109,7 @@ export default function TripScreen() {
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
           <Text style={typography.heading}>{formatCents(summary.totalCents, trip.currency)}</Text>
-          <Muted>{expenses.length} expenses</Muted>
+          <Muted>{count(expenses.length, 'expense')}</Muted>
         </Row>
       </Card>
 
@@ -155,9 +167,8 @@ export default function TripScreen() {
       {summary.problems.length > 0 ? (
         <Card style={{ borderColor: colors.accent }}>
           <Muted>
-            {summary.problems.length} expense
-            {summary.problems.length === 1 ? '' : 's'} couldn’t be split — someone on it is no longer
-            a member of this trip.
+            {count(summary.problems.length, 'expense')} couldn’t be split — someone on it is no longer
+            on this ledger.
           </Muted>
         </Card>
       ) : null}
@@ -205,12 +216,23 @@ export default function TripScreen() {
             placeholder="Add someone to this ledger"
             value={newMember}
             onChangeText={setNewMember}
-            onSubmitEditing={addMember}
+            onSubmitEditing={addGuest}
             returnKeyType="done"
             containerStyle={{ marginBottom: 0 }}
           />
         </View>
       </Row>
+      {notOnIt.length > 0 ? (
+        <Row style={{ flexWrap: 'wrap', marginTop: spacing.sm }} gap={spacing.xs}>
+          {notOnIt.map((person) => (
+            <Tag
+              key={person.id}
+              label={`+ ${person.name || 'Me'}`}
+              onPress={() => addMember(person.name || 'Me', person.id, person.color)}
+            />
+          ))}
+        </Row>
+      ) : null}
 
       {/* ---- Expenses ---- */}
       <Row style={{ justifyContent: 'space-between', marginTop: spacing.lg, marginBottom: spacing.sm }}>
@@ -226,12 +248,13 @@ export default function TripScreen() {
         <AddExpense
           trip={trip}
           members={members}
+          called={called}
           onDone={() => setShowAdd(false)}
         />
       ) : null}
 
       {expenses.length === 0 ? (
-        <Muted>No expenses yet. Add the first one and the balances update for everyone.</Muted>
+        <Muted>No expenses yet. Add what somebody paid and Hane works out who owes what.</Muted>
       ) : (
         expenses.map((expense) => (
           <Card key={expense.id}>
@@ -285,17 +308,19 @@ export default function TripScreen() {
 function AddExpense({
   trip,
   members,
+  called,
   onDone,
 }: {
   trip: Trip;
   members: TripMember[];
+  called: (member: TripMember) => string;
   onDone: () => void;
 }) {
   const store = useStore();
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [paidBy, setPaidBy] = useState<string>(
-    members.find((m) => m.userId === store.user?.id)?.id ?? members[0]?.id ?? '',
+    members.find((m) => m.userId === store.user.id)?.id ?? members[0]?.id ?? '',
   );
   const [mode, setMode] = useState<SplitMode>('equal');
   const [participants, setParticipants] = useState<string[]>(members.map((m) => m.id));
@@ -348,7 +373,7 @@ function AddExpense({
         {members.map((member) => (
           <Tag
             key={member.id}
-            label={member.name}
+            label={called(member)}
             selected={paidBy === member.id}
             onPress={() => setPaidBy(member.id)}
           />
@@ -360,7 +385,7 @@ function AddExpense({
         {members.map((member) => (
           <Tag
             key={member.id}
-            label={member.name}
+            label={called(member)}
             selected={participants.includes(member.id)}
             onPress={() => toggleParticipant(member.id)}
           />

@@ -1,0 +1,68 @@
+/**
+ * New plans and to-dos, complete, from the few things that were said about them.
+ */
+
+import { parseQuickAdd } from '../../../shared/src/datetime.js';
+import { deviceOffset } from '../../../shared/src/localTime.js';
+import type { EventItem, TaskItem } from '../../../shared/src/types.js';
+import { newId } from '../util/id.js';
+
+export type PlanDraft = Pick<EventItem, 'title' | 'startsAt' | 'endsAt' | 'allDay' | 'location'>;
+
+/**
+ * The plan in "dinner friday 8pm @ Trattoria", or null if there is nothing to
+ * say when it would be.
+ */
+export function readPlan(text: string, now = Date.now()): PlanDraft | null {
+  const { title, startsAt, endsAt, allDay, location } = parseQuickAdd(text, {
+    now,
+    utcOffsetMinutes: deviceOffset,
+  });
+  if (startsAt === null) return null;
+  return { title: title || text.trim(), startsAt, endsAt: endsAt ?? startsAt + 3600_000, allDay, location };
+}
+
+export function newPlan(
+  given: Pick<EventItem, 'title' | 'startsAt' | 'endsAt'> & Partial<EventItem>,
+): Partial<EventItem> & { id: string } {
+  return {
+    id: newId('ev'),
+    notes: null,
+    location: null,
+    allDay: false,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null,
+    // Left to each phone: when to be reminded is a matter of taste, and what
+    // one person likes should not ring in somebody else's pocket.
+    reminderMinutes: null,
+    color: null,
+    calendarSet: null,
+    ...given,
+  };
+}
+
+export function newTodo(title: string, dueAt: number | null = null): Partial<TaskItem> & { id: string } {
+  return {
+    id: newId('task'),
+    title,
+    notes: null,
+    dueAt,
+    deferAt: null,
+    assigneeId: null,
+    done: false,
+    doneAt: null,
+    doneBy: null,
+    category: null,
+    priority: 0,
+    position: Date.now(),
+  };
+}
+
+/** Tick a to-do off, or take the tick back. */
+export function ticked(task: TaskItem, byUserId: string): Partial<TaskItem> & { id: string } {
+  return {
+    id: task.id,
+    done: !task.done,
+    doneAt: task.done ? null : Date.now(),
+    doneBy: task.done ? null : byUserId,
+  };
+}

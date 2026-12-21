@@ -1,26 +1,114 @@
 /**
- * Where an `ortak://join?code=…&server=…` link lands.
+ * Joining somebody else's project.
  *
- * A custom scheme with no authority puts the segment in the URL's host, which
- * expo-router maps to the path "join" — so this file is the route a tapped
- * invite matches. It holds no UI of its own: it hands the query straight to
- * onboarding, which knows what to do with a code and an address.
+ * Also where an `ortak://join?code=…&server=…` link lands, which is what the
+ * button on the invite page opens. Which server the project is on comes with
+ * the invite, or is the one this app was built for. It is never asked for.
  */
 
-import { Redirect, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { Alert, Text } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import { normaliseInviteCode, normaliseServerUrl, parseJoinInput } from '../../shared/src/invite.js';
+import { explain } from '../src/projects/words.js';
+import { serviceUrl, signupSecretFor } from '../src/store/service.js';
+import { projects, useStore } from '../src/store/useStore.js';
+import { Button, Card, Field, Muted, Screen } from '../src/ui/components.js';
+import { colors, spacing, typography } from '../src/ui/theme.js';
 
-export default function Join() {
-  const { code, server } = useLocalSearchParams<{ code?: string; server?: string }>();
+export default function JoinScreen() {
+  const router = useRouter();
+  const link = useLocalSearchParams<{ code?: string; server?: string }>();
+  const [typed, setTyped] = useState('');
+  const [name, setName] = useState(useStore.getState().userName);
+  const [busy, setBusy] = useState(false);
+
+  const tapped = {
+    inviteCode: normaliseInviteCode(String(link.code ?? '')),
+    serverUrl: normaliseServerUrl(String(link.server ?? '')),
+  };
+  const invite = typed.trim() || !tapped.inviteCode ? parseJoinInput(typed) : tapped;
+  const serverUrl = invite.serverUrl ?? serviceUrl;
+  const host = serverUrl && serverUrl !== serviceUrl ? serverUrl.replace(/^https?:\/\//, '') : null;
+
+  async function paste() {
+    const text = await Clipboard.getStringAsync();
+    if (parseJoinInput(text).inviteCode) setTyped(text.trim());
+    else Alert.alert('No invite found', 'Copy the whole message you were sent, then try again.');
+  }
+
+  async function join() {
+    if (!invite.inviteCode || !serverUrl || !name.trim()) return;
+    setBusy(true);
+    try {
+      await projects.join({
+        inviteCode: invite.inviteCode,
+        serverUrl,
+        userName: name,
+        signupSecret: signupSecretFor(serverUrl),
+      });
+      router.dismissTo('/');
+    } catch (error) {
+      setBusy(false);
+      Alert.alert('Could not join', explain(error));
+    }
+  }
 
   return (
-    <Redirect
-      href={{
-        pathname: '/onboarding',
-        params: {
-          ...(code ? { code: String(code) } : {}),
-          ...(server ? { server: String(server) } : {}),
-        },
-      }}
-    />
+    <Screen scroll>
+      {tapped.inviteCode && !typed ? (
+        <Card>
+          <Text style={typography.subheading}>You have been invited</Text>
+          <Text style={[typography.heading, { letterSpacing: 2, color: colors.accent }]}>
+            {tapped.inviteCode}
+          </Text>
+        </Card>
+      ) : (
+        <>
+          <Field
+            label="Your invite"
+            placeholder="Paste the message, or type the code"
+            value={typed}
+            onChangeText={setTyped}
+            autoCapitalize="none"
+            autoCorrect={false}
+            hint={
+              invite.inviteCode && !serverUrl
+                ? 'A code alone does not say where the project is. Paste the whole message instead.'
+                : invite.inviteCode
+                  ? `Code ${invite.inviteCode}`
+                  : 'Whoever invited you can find it under Settings → Invite someone.'
+            }
+            containerStyle={{ marginBottom: spacing.sm }}
+          />
+          <Button label="Paste" variant="secondary" onPress={() => void paste()} style={{ alignSelf: 'flex-start' }} />
+        </>
+      )}
+
+      <Field
+        label="Your name"
+        placeholder="What the others call you"
+        value={name}
+        onChangeText={setName}
+        onSubmitEditing={() => void join()}
+        returnKeyType="join"
+        autoComplete="given-name"
+        maxLength={100}
+        hint="The others see this next to what you add."
+        containerStyle={{ marginTop: spacing.lg }}
+      />
+
+      <Button
+        label={busy ? 'Joining…' : 'Join'}
+        block
+        busy={busy}
+        disabled={!invite.inviteCode || !serverUrl || !name.trim()}
+        onPress={() => void join()}
+      />
+      <Muted style={{ marginTop: spacing.sm }}>
+        Nothing from your other projects is shared.{host ? ` This project is kept on ${host}.` : ''}
+      </Muted>
+    </Screen>
   );
 }

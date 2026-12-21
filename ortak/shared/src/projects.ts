@@ -117,7 +117,7 @@ export interface LegacyState {
   members?: Member[];
   entities?: Partial<Records>;
   pending?: Partial<Records>;
-  settings?: Partial<CalendarSettings>;
+  settings?: Partial<CalendarSettings> & { autoMirror?: boolean };
   /** To-do id → the reminder made from it. */
   reminders?: Record<string, string>;
 }
@@ -476,7 +476,7 @@ export class Projects {
       // the old version may have missed.
       share: { serverUrl, token, spaceId: space.id, inviteCode: space.inviteCode, features: null, rev: 0 },
       phone: {
-        settings: { ...DEFAULT_CALENDAR_SETTINGS, ...legacy.settings },
+        settings: withoutSwitch({ ...DEFAULT_CALENDAR_SETTINGS, ...legacy.settings }),
         calendarCopies: [],
         reminderCopies: Object.entries(legacy.reminders ?? {}).map(([id, nativeId]) => ({
           id,
@@ -1066,6 +1066,14 @@ export class Projects {
 }
 
 const documentOf = (id: string): string => `${PROJECT_PREFIX}${id}`;
+
+/** There used to be a calendar and a switch. Now there is a calendar or there is none. */
+function withoutSwitch({
+  autoMirror = true,
+  ...settings
+}: CalendarSettings & { autoMirror?: boolean }): CalendarSettings {
+  return autoMirror ? settings : { ...settings, calendarId: null };
+}
 
 function withUserName(project: Project, name: string): Project {
   const user = { ...project.user, name };

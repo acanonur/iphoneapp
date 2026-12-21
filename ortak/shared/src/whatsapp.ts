@@ -20,6 +20,8 @@
  * English, German and Turkish.
  */
 
+import { fromWallClock, type UtcOffset } from './localTime.js';
+
 export type ParsedMessageKind = 'message' | 'system' | 'media' | 'deleted';
 
 export interface ParsedMessage {
@@ -38,12 +40,11 @@ export type DateOrder = 'dmy' | 'mdy' | 'ymd';
 
 export interface ParseOptions {
   /**
-   * Minutes to subtract from the wall-clock timestamps to get UTC. Exports carry
-   * no timezone, so the caller supplies the exporter's offset — the mobile app
-   * passes the phone's own `-new Date().getTimezoneOffset()`. Defaults to 0,
+   * How far the exporter's clock was from UTC. Exports carry no timezone, so
+   * the caller has to know; on a phone that is its own clock. Defaults to 0,
    * which keeps parsing deterministic in tests.
    */
-  utcOffsetMinutes?: number;
+  utcOffsetMinutes?: UtcOffset;
   /** Override the inferred day/month order when the file is genuinely ambiguous. */
   dateOrder?: DateOrder;
   /** Used for the chat name when the file has no better hint. */
@@ -218,7 +219,7 @@ export function inferDateOrder(headers: HeaderMatch[]): { order: DateOrder; ambi
   return { order: 'dmy', ambiguous: true };
 }
 
-function toEpochMs(h: HeaderMatch, order: DateOrder, offsetMinutes: number): number | null {
+function toEpochMs(h: HeaderMatch, order: DateOrder, offset: UtcOffset): number | null {
   let day: number;
   let month: number;
   let year: number;
@@ -251,7 +252,7 @@ function toEpochMs(h: HeaderMatch, order: DateOrder, offsetMinutes: number): num
 
   const ms = Date.UTC(year, month - 1, day, hour, h.minute, h.second);
   if (Number.isNaN(ms)) return null;
-  return ms - offsetMinutes * 60_000;
+  return fromWallClock(ms, offset);
 }
 
 function classify(body: string): { kind: ParsedMessageKind; mediaName: string | null; body: string } {

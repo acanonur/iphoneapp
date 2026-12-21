@@ -190,6 +190,24 @@ describe('findFreeSlots', () => {
     expect(buffered.some((s) => s.startsAt === at(0, 14))).toBe(true);
   });
 
+  it('can spread its answers over several days', () => {
+    const slots = findFreeSlots([busy('onur', 1, 18, 22)], ['onur'], {
+      from: at(0, 0),
+      to: at(7, 0),
+      durationMinutes: 60,
+      utcOffsetMinutes: 0,
+      dayStartMinutes: 18 * 60,
+      dayEndMinutes: 22 * 60,
+      granularityMinutes: 60,
+      maxResults: 5,
+      maxPerDay: 2,
+    });
+    expect(slots.map((slot) => iso(slot.startsAt))).toEqual(
+      // Tuesday is taken, and the fifth answer is the last.
+      [at(0, 18), at(0, 19), at(2, 18), at(2, 19), at(3, 18)].map(iso),
+    );
+  });
+
   it('only counts the named participants', () => {
     const commitments = [busy('ali', 0, 9, 22)];
     const slots = findFreeSlots(commitments, ['onur'], {

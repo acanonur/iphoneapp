@@ -12,6 +12,7 @@
 
 import type { ApiError, ProjectClient } from './client.js';
 import type { Documents } from './documents.js';
+import { deviceOffset, type UtcOffset } from './localTime.js';
 import { parseSearchQuery, plainSearchText, queryTerms, snippetFor, type SearchHit } from './search.js';
 import {
   chatNameFromFilename,
@@ -26,7 +27,8 @@ export interface ImportInput {
   content: string;
   filename?: string;
   chatName?: string;
-  utcOffsetMinutes?: number;
+  /** How far the clock was from UTC where the export was made. */
+  utcOffsetMinutes?: UtcOffset;
   dateOrder?: DateOrder;
 }
 
@@ -216,14 +218,14 @@ export class PhoneArchive implements ChatArchive {
 
   async preview(input: ImportInput): Promise<ImportPreview> {
     await pause();
-    const { chatName, parsed } = readChatExport(input);
+    const { chatName, parsed } = readChatExport({ utcOffsetMinutes: deviceOffset, ...input });
     return describeImport(chatName, parsed);
   }
 
   async import(input: ImportInput): Promise<ImportResult> {
     await this.load();
     await pause();
-    const { chatName, parsed } = readChatExport(input);
+    const { chatName, parsed } = readChatExport({ utcOffsetMinutes: deviceOffset, ...input });
 
     // Ids come from the message itself, so importing a newer export of the same
     // chat adds only what is new. Only within one chat, though: the same good
@@ -394,6 +396,15 @@ function sortByTime(messages: Held[]): void {
 // On the project's own server
 // ---------------------------------------------------------------------------
 
+/** A server can only be told one number. */
+function withFixedOffset(input: ImportInput): ImportInput & { utcOffsetMinutes: number } {
+  const { utcOffsetMinutes = deviceOffset } = input;
+  return {
+    ...input,
+    utcOffsetMinutes: typeof utcOffsetMinutes === 'number' ? utcOffsetMinutes : utcOffsetMinutes(Date.now()),
+  };
+}
+
 export class ServerArchive implements ChatArchive {
   readonly place = 'server';
 
@@ -401,7 +412,7 @@ export class ServerArchive implements ChatArchive {
 
   async preview(input: ImportInput): Promise<ImportPreview> {
     try {
-      return await this.client.previewImport(input);
+      return await this.client.previewImport(withFixedOffset(input));
     } catch (error) {
       if ((error as ApiError).code === 'no_messages') throw new NotAChatError((error as ApiError).message);
       throw error;
@@ -409,7 +420,7 @@ export class ServerArchive implements ChatArchive {
   }
 
   import(input: ImportInput): Promise<ImportResult> {
-    return this.client.runImport(input);
+    return this.client.runImport(withFixedOffset(input));
   }
 
   async keep(message: KeptMessage): Promise<void> {

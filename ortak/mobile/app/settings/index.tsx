@@ -1,0 +1,259 @@
+/**
+ * Settings: the project on screen, who is in it, what this phone does with it,
+ * and the way out.
+ */
+
+import { useState } from 'react';
+import { Alert, Linking, Pressable, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { isShared, pendingCount } from '../../../shared/src/projects.js';
+import type { Member } from '../../../shared/src/types.js';
+import { lettingGo } from '../../src/calendar/useDeviceCopies.js';
+import { count, describeProject, explain } from '../../src/projects/words.js';
+import { privacyUrl } from '../../src/store/service.js';
+import { projects, useStore } from '../../src/store/useStore.js';
+import { Button, Card, Divider, Field, MemberSquare, Muted, Row, Screen } from '../../src/ui/components.js';
+import { ChevronRightIcon } from '../../src/ui/icons.js';
+import { colors, shortDateTime, spacing, typography } from '../../src/ui/theme.js';
+
+export default function SettingsScreen() {
+  const { project, members, link, projects: all } = useStore();
+  const router = useRouter();
+  const shared = isShared(project);
+  const waiting = pendingCount(project);
+  const { calendarId, reminderListId } = project.phone.settings;
+
+  return (
+    // Keyed, so that the name fields start afresh when there is another project.
+    <Screen scroll key={project.id}>
+      <Text style={typography.heading}>{project.name}</Text>
+      <Muted style={{ marginBottom: spacing.md }}>
+        {describeProject(project, link)}
+        {shared && !link.shutOut && link.lastSyncAt ? ` · up to date ${shortDateTime(link.lastSyncAt)}` : ''}
+        {waiting > 0 ? ` · ${count(waiting, 'change')} waiting to be sent` : ''}
+      </Muted>
+
+      {project.personal || link.shutOut ? null : (
+        <>
+          <NameField
+            label="Name of the project"
+            value={project.name}
+            save={(name) => projects.rename(project.id, name)}
+          />
+          <Card>
+            {members.map((member) => (
+              <Person key={member.id} member={member} />
+            ))}
+            <Button
+              label="Invite someone"
+              variant="secondary"
+              onPress={() => router.push('/invite')}
+              style={{ marginTop: spacing.sm }}
+            />
+          </Card>
+        </>
+      )}
+
+      {link.shutOut ? null : (
+        <NameField
+          label="Your name"
+          placeholder="For the people you share a project with"
+          value={project.user.name}
+          hint={all.filter(isShared).length > 1 ? `This only changes it in ${project.name}.` : undefined}
+          save={(name) => projects.renameSelf(project.id, name)}
+        />
+      )}
+
+      <Card style={{ marginTop: spacing.md, paddingVertical: spacing.xs, gap: 0 }}>
+        <GoTo
+          title="Your calendar"
+          detail={
+            calendarId || reminderListId
+              ? `${[calendarId && 'Plans', reminderListId && 'to-dos'].filter(Boolean).join(' and ')} are copied into your phone’s own apps`
+              : 'See what is in Hane in your phone’s own apps too'
+          }
+          onPress={() => router.push('/settings/calendar')}
+        />
+        <Divider style={{ marginVertical: 0 }} />
+        <GoTo
+          title="Chat archive"
+          detail="WhatsApp chats you have imported"
+          onPress={() => router.push('/archive')}
+        />
+        {privacyUrl ? (
+          <>
+            <Divider style={{ marginVertical: 0 }} />
+            <GoTo title="Privacy policy" onPress={() => void Linking.openURL(privacyUrl!)} />
+          </>
+        ) : null}
+      </Card>
+
+      {project.personal ? null : <WayOut />}
+    </Screen>
+  );
+}
+
+/** A name, saved when the keyboard goes away. */
+function NameField({
+  value,
+  save,
+  ...props
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  hint?: string;
+  save: (name: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(value);
+
+  async function finish() {
+    const name = draft.trim();
+    if (!name || name === value) return setDraft(value);
+    try {
+      await save(name);
+    } catch (error) {
+      setDraft(value);
+      Alert.alert('Could not change it', explain(error));
+    }
+  }
+
+  return (
+    <Field
+      {...props}
+      value={draft}
+      onChangeText={setDraft}
+      onEndEditing={() => void finish()}
+      returnKeyType="done"
+      maxLength={100}
+    />
+  );
+}
+
+function Person({ member }: { member: Member }) {
+  const project = useStore((s) => s.project);
+  const isMe = member.id === project.user.id;
+
+  function remove() {
+    Alert.alert(
+      `Take ${member.name} out?`,
+      `They can no longer see ${project.name}. What they added stays. If they should not come back, make a new invite code afterwards.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Take out',
+          style: 'destructive',
+          onPress: () =>
+            void projects
+              .removeMember(project.id, member.id)
+              .catch((error: unknown) => Alert.alert('That did not work', explain(error))),
+        },
+      ],
+    );
+  }
+
+  return (
+    <Row style={{ minHeight: 34 }}>
+      <MemberSquare name={member.name || 'Me'} color={member.color} size={26} />
+      <Text style={[typography.body, { flex: 1 }]} numberOfLines={1}>
+        {member.name ? `${member.name}${isMe ? ' (you)' : ''}` : 'You'}
+      </Text>
+      {isMe ? null : (
+        <Pressable onPress={remove} hitSlop={10} accessibilityRole="button">
+          <Text style={typography.small}>Take out</Text>
+        </Pressable>
+      )}
+    </Row>
+  );
+}
+
+function GoTo({ title, detail, onPress }: { title: string; detail?: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => ({ paddingVertical: spacing.md, opacity: pressed ? 0.6 : 1 })}
+    >
+      <Row gap={spacing.md}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={typography.body}>{title}</Text>
+          {detail ? <Text style={typography.tiny}>{detail}</Text> : null}
+        </View>
+        <ChevronRightIcon size={16} color={colors.textMuted} />
+      </Row>
+    </Pressable>
+  );
+}
+
+/**
+ * Leaving a project, or deleting one.
+ *
+ * There are no accounts, so for a shared project this is also how somebody
+ * takes back their name and everything they have added.
+ */
+function WayOut() {
+  const project = useStore((s) => s.project);
+  const alone = useStore((s) => s.alone);
+  const shutOut = useStore((s) => s.link.shutOut);
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const onlyHere = !isShared(project) || shutOut;
+
+  async function forget() {
+    await lettingGo(project, () => projects.forget(project.id));
+    router.dismissTo('/');
+  }
+
+  async function leave(removeMine: boolean) {
+    setBusy(true);
+    try {
+      await lettingGo(project, () => projects.leave(project.id, removeMine));
+      router.dismissTo('/');
+    } catch (error) {
+      setBusy(false);
+      Alert.alert(
+        'Could not leave',
+        `${explain(error)} You can also take it off this phone only, but then the others still see you in it.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Only from this phone', style: 'destructive', onPress: () => void forget() },
+        ],
+      );
+    }
+  }
+
+  function ask() {
+    if (onlyHere || alone) {
+      Alert.alert(
+        `Delete ${project.name}?`,
+        onlyHere
+          ? 'Everything in it goes from this phone, for good.'
+          : 'You are the only one in it. It goes from this phone and from where it is kept online, for good.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Delete', style: 'destructive', onPress: () => void (onlyHere ? forget() : leave(false)) },
+        ],
+      );
+      return;
+    }
+    Alert.alert(
+      `Leave ${project.name}?`,
+      'It goes from this phone, and your name goes from the project. Should what you have added stay for the others?',
+      [
+        { text: 'Leave it there', onPress: () => void leave(false) },
+        { text: 'Delete what I added', style: 'destructive', onPress: () => void leave(true) },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+    );
+  }
+
+  return (
+    <Button
+      label={onlyHere || alone ? 'Delete this project' : 'Leave this project'}
+      variant="ghost"
+      busy={busy}
+      onPress={ask}
+      style={{ marginTop: spacing.lg }}
+    />
+  );
+}

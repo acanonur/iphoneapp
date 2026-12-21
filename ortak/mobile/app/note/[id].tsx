@@ -1,11 +1,12 @@
 /**
- * A single shared note, and the ways to get a copy of it into Apple Notes.
+ * A single note, and the ways to get a copy of it into Apple Notes.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { useStore, selectAll, memberName } from '../../src/store/useStore.js';
+import { isShared } from '../../../shared/src/projects.js';
+import { memberName, projects, useRecords, useStore } from '../../src/store/useStore.js';
 import { copyNote, noteTextUrl, openNotesApp, shareNote } from '../../src/notes/appleNotes.js';
 import { newId } from '../../src/util/id.js';
 import { parseTags, buildBacklinkIndex } from '../../../shared/src/tags.js';
@@ -18,9 +19,7 @@ export default function NoteScreen() {
   const navigation = useNavigation();
   const router = useRouter();
   const store = useStore();
-  // Zustand actions keep a stable identity, so the debounce effect below is
-  // driven purely by what the user typed.
-  const upsert = useStore((s) => s.upsert);
+  const projectId = store.project.id;
 
   const note = id ? (store.entities.notes[id] as unknown as NoteItem | undefined) : undefined;
 
@@ -36,7 +35,7 @@ export default function NoteScreen() {
    * lose data twice over. Opening this screen before the note had synced seeded
    * the editor with empty strings, and the moment the note arrived the debounce
    * effect below saw a difference and pushed those empty strings over it. And
-   * while the screen sat open, an edit arriving from the other phone was pushed
+   * while the screen sat open, an edit arriving from another phone was pushed
    * straight back out, reverting it.
    *
    * Holding the agreed text separately tells the two cases apart: an incoming
@@ -66,8 +65,8 @@ export default function NoteScreen() {
     }
   }, [note, title, body]);
 
-  const allNotes = selectAll<NoteItem>(store, 'notes');
-  const events = selectAll<EventItem>(store, 'events');
+  const allNotes = useRecords<NoteItem>('notes');
+  const events = useRecords<EventItem>('events');
 
   /** Tags written in the text itself, Bear-style. */
   const tags = useMemo(() => parseTags(`${title}\n${body}`), [title, body]);
@@ -108,20 +107,31 @@ export default function NoteScreen() {
   }, [navigation, title]);
 
   /**
-   * Push edits into the store as they're typed, with a short debounce.
+   * Save what is typed at the next pause.
    *
-   * Every keystroke would be a sync push; a second of quiet is enough to keep
-   * the other phone feeling live without hammering the server.
+   * Every keystroke would redraw all that is behind this screen. Going back
+   * does not wait for a pause, though, so leaving saves whatever is left.
    */
-  useEffect(() => {
-    if (!note) return;
-    if (title === note.title && body === note.body) return;
+  const unsaved = useRef<(() => void) | null>(null);
 
-    const timer = setTimeout(() => {
-      upsert('notes', { ...note, id: note.id, title, body });
-    }, 800);
+  useEffect(() => {
+    if (!note || (title === note.title && body === note.body)) {
+      unsaved.current = null;
+      return undefined;
+    }
+    const save = () => {
+      unsaved.current = null;
+      // Deleted from under us, it is not coming back because of a last word.
+      if (projects.get(projectId)?.entities.notes[note.id]) {
+        projects.edit(projectId, 'notes', [{ id: note.id, title, body }]);
+      }
+    };
+    unsaved.current = save;
+    const timer = setTimeout(save, 500);
     return () => clearTimeout(timer);
-  }, [title, body, note, upsert]);
+  }, [title, body, note, projectId]);
+
+  useEffect(() => () => unsaved.current?.(), []);
 
   if (!note || note.deleted) {
     return (
@@ -166,7 +176,7 @@ export default function NoteScreen() {
       >
         <Field placeholder="Title" value={title} onChangeText={setTitle} style={{ fontSize: 18, fontFamily: fonts.headingSemi }} />
         <Field
-          placeholder="Write anything. #ev/tamirat files it, [[another note]] links it."
+          placeholder="Write anything. #home/repairs files it, [[another note]] links it."
           value={body}
           onChangeText={setBody}
           multiline
@@ -190,7 +200,8 @@ export default function NoteScreen() {
         ) : null}
 
         <Muted>
-          Last edited {shortDateTime(note.updatedAt)} · started by {memberName(store, note.createdBy)}
+          Last edited {shortDateTime(note.updatedAt)}
+          {store.alone ? '' : ` · started by ${memberName(store, note.createdBy) || 'someone who left'}`}
         </Muted>
 
         {/* ---- Linked calendar entry (Agenda's idea) ---- */}
@@ -334,10 +345,11 @@ export default function NoteScreen() {
           />
           <Button label="Copy to clipboard" variant="secondary" onPress={() => void copy()} style={{ marginTop: spacing.sm }} />
 
-          {store.serverUrl ? (
+          {/* Only a server of one's own hands out notes as plain text. */}
+          {isShared(store.project) && projects.archive(projectId).place === 'server' ? (
             <View style={{ marginTop: spacing.md }}>
               <Text style={typography.tiny} selectable>
-                For a Shortcut or the Mac script: {noteTextUrl(store.serverUrl, note.id)}
+                For a Shortcut or the Mac script: {noteTextUrl(store.project.share.serverUrl, note.id)}
               </Text>
             </View>
           ) : null}

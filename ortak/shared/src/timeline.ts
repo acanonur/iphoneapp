@@ -15,8 +15,9 @@ import type { BusyInterval, Interval } from './availability.js';
 import { freeIntervals, mergeIntervals } from './availability.js';
 
 const MINUTE = 60_000;
+const QUARTER = 15 * MINUTE;
 
-export type BlockKind = 'event' | 'busy' | 'gap' | 'now';
+export type BlockKind = 'event' | 'busy' | 'gap';
 
 export interface TimelineBlock {
   kind: BlockKind;
@@ -46,40 +47,41 @@ export interface TimelineEvent extends Interval {
 export interface TimelineOptions {
   /** Local midnight of the day being drawn. */
   dayStart: number;
-  utcOffsetMinutes: number;
-  /** Visible range within the day, as local minutes from midnight. */
+  /** The next local midnight, which is 23 or 25 hours later when the clocks change. */
+  dayEnd?: number;
+  /** The waking day, as minutes from midnight. Only here is free time drawn. */
   windowStartMinutes?: number;
   windowEndMinutes?: number;
   /** Gaps shorter than this are absorbed rather than drawn as free time. */
   minGapMinutes?: number;
-  /** Marks where "now" falls, when the day being drawn is today. */
+  /** Nobody can plan anything into time that has passed, so free time starts here. */
   now?: number;
 }
 
 export interface DayTimeline {
-  dayStart: number;
-  windowStart: number;
-  windowEnd: number;
   blocks: TimelineBlock[];
   /** All-day events, which sit above the timeline rather than inside it. */
   allDay: TimelineEvent[];
-  /** Total free minutes inside the window. */
+  /** What the blocks add up to. */
   freeMinutes: number;
   busyMinutes: number;
-  /** Where "now" sits as a 0-1 fraction of the window, or null. */
-  nowFraction: number | null;
 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+function minutesIn(spans: readonly Interval[]): number {
+  return Math.round(spans.reduce((sum, span) => sum + (span.endsAt - span.startsAt), 0) / MINUTE);
+}
+
 /**
  * Build one day's timeline.
  *
- * `events` are the shared plans; `busy` is what each person's own device
- * calendar says. Both are drawn, so you can see that Tuesday evening is free
- * for you but not for Tugce before suggesting it.
+ * `events` are the project's plans, drawn whatever the hour: a flight at six in
+ * the morning is the last thing to leave out. `busy` is what each person's own
+ * device calendar says. Both are drawn, so you can see that Tuesday evening is
+ * free for you but not for Tugce before suggesting it.
  */
 export function buildDayTimeline(
   events: readonly TimelineEvent[],
@@ -88,19 +90,20 @@ export function buildDayTimeline(
 ): DayTimeline {
   const {
     dayStart,
+    dayEnd = dayStart + 24 * 60 * MINUTE,
     windowStartMinutes = 7 * 60,
     windowEndMinutes = 23 * 60,
     minGapMinutes = 20,
-    now,
+    now = dayStart,
   } = options;
 
   const windowStart = dayStart + windowStartMinutes * MINUTE;
   const windowEnd = dayStart + windowEndMinutes * MINUTE;
-  const dayEnd = dayStart + 24 * 60 * MINUTE;
 
-  const allDay = events.filter((e) => e.allDay);
-  const timed = events
-    .filter((e) => !e.allDay && e.endsAt > dayStart && e.startsAt < dayEnd)
+  const onThisDay = events.filter((e) => e.endsAt > dayStart && e.startsAt < dayEnd);
+  const allDay = onThisDay.filter((e) => e.allDay);
+  const timed = onThisDay
+    .filter((e) => !e.allDay)
     .sort((a, b) => a.startsAt - b.startsAt || a.endsAt - b.endsAt);
 
   const dayBusy = busy.filter((b) => b.endsAt > dayStart && b.startsAt < dayEnd);
@@ -108,9 +111,8 @@ export function buildDayTimeline(
   const blocks: TimelineBlock[] = [];
 
   for (const event of timed) {
-    const startsAt = clamp(event.startsAt, windowStart, windowEnd);
-    const endsAt = clamp(event.endsAt, windowStart, windowEnd);
-    if (endsAt <= startsAt) continue;
+    const startsAt = clamp(event.startsAt, dayStart, dayEnd);
+    const endsAt = clamp(event.endsAt, dayStart, dayEnd);
 
     // Flag anything that collides with another shared plan.
     const overlapping = timed.some(
@@ -121,7 +123,7 @@ export function buildDayTimeline(
       kind: 'event',
       startsAt,
       endsAt,
-      minutes: Math.round((endsAt - startsAt) / MINUTE),
+      minutes: minutesIn([{ startsAt, endsAt }]),
       title: event.title,
       location: event.location ?? null,
       eventId: event.id,
@@ -143,7 +145,7 @@ export function buildDayTimeline(
         kind: 'busy',
         startsAt: remaining.startsAt,
         endsAt: remaining.endsAt,
-        minutes: Math.round((remaining.endsAt - remaining.startsAt) / MINUTE),
+        minutes: minutesIn([remaining]),
         title: block.label ?? null,
         location: null,
         ownerId: block.ownerId,
@@ -151,56 +153,19 @@ export function buildDayTimeline(
     }
   }
 
+  const busyMinutes = minutesIn(mergeIntervals(blocks));
+
   // Whatever is left over is free time, and drawing it is the whole point.
   const occupied = mergeIntervals([...timed, ...dayBusy]);
-  const gaps = freeIntervals(occupied, windowStart, windowEnd);
-  for (const gap of gaps) {
-    const minutes = Math.round((gap.endsAt - gap.startsAt) / MINUTE);
-    if (minutes < minGapMinutes) continue;
-    blocks.push({
-      kind: 'gap',
-      startsAt: gap.startsAt,
-      endsAt: gap.endsAt,
-      minutes,
-      title: null,
-      location: null,
-    });
-  }
+  const freeFrom = Math.max(windowStart, Math.ceil(now / QUARTER) * QUARTER);
+  const gaps: TimelineBlock[] = (freeFrom < windowEnd ? freeIntervals(occupied, freeFrom, windowEnd) : [])
+    .map((gap) => ({ kind: 'gap' as const, ...gap, minutes: minutesIn([gap]), title: null, location: null }))
+    .filter((gap) => gap.minutes >= minGapMinutes);
 
+  blocks.push(...gaps);
   blocks.sort((a, b) => a.startsAt - b.startsAt || a.endsAt - b.endsAt);
 
-  const busyMinutes = mergeIntervals(occupied).reduce((sum, block) => {
-    const start = Math.max(block.startsAt, windowStart);
-    const end = Math.min(block.endsAt, windowEnd);
-    return end > start ? sum + (end - start) / MINUTE : sum;
-  }, 0);
-
-  const windowMinutes = (windowEnd - windowStart) / MINUTE;
-  const nowFraction =
-    now != null && now >= windowStart && now <= windowEnd
-      ? (now - windowStart) / (windowEnd - windowStart)
-      : null;
-
-  return {
-    dayStart,
-    windowStart,
-    windowEnd,
-    blocks,
-    allDay,
-    busyMinutes: Math.round(busyMinutes),
-    freeMinutes: Math.round(windowMinutes - busyMinutes),
-    nowFraction,
-  };
-}
-
-/** The longest stretch of free time in a day — "you have 3h free this afternoon". */
-export function largestGap(timeline: DayTimeline): TimelineBlock | null {
-  let best: TimelineBlock | null = null;
-  for (const block of timeline.blocks) {
-    if (block.kind !== 'gap') continue;
-    if (!best || block.minutes > best.minutes) best = block;
-  }
-  return best;
+  return { blocks, allDay, busyMinutes, freeMinutes: minutesIn(gaps) };
 }
 
 /** "2h 30m" / "45m" — for gap labels. */

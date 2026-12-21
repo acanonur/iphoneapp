@@ -13,7 +13,7 @@ import {
 import { colors, elevation, fonts, radius } from '../../src/ui/theme.js';
 
 const TABS: { name: string; label: string; Icon: (p: IconProps) => React.ReactElement }[] = [
-  { name: 'today', label: 'Today', Icon: SunIcon },
+  { name: 'index', label: 'Today', Icon: SunIcon },
   { name: 'calendar', label: 'Calendar', Icon: CalendarIcon },
   { name: 'lists', label: 'Lists', Icon: ListChecksIcon },
   { name: 'notes', label: 'Notes', Icon: FileTextIcon },

@@ -9,6 +9,8 @@
  * so the same input parses identically on the phone and on the server.
  */
 
+import { dayStart, fromWallClock, wallClock, type UtcOffset } from './localTime.js';
+
 export type ParseConfidence = 'none' | 'low' | 'high';
 
 export interface EventDraft {
@@ -27,7 +29,7 @@ export interface QuickAddOptions {
   /** "Now" as epoch ms. Defaults to Date.now(). */
   now?: number;
   /** Minutes east of UTC for the user's zone, e.g. 120 for Europe/Berlin in summer. */
-  utcOffsetMinutes?: number;
+  utcOffsetMinutes?: UtcOffset;
   /** Day/month order for bare numeric dates when the numbers don't settle it. */
   dateOrder?: 'dmy' | 'mdy';
   /** Minutes to use when a start time is given without an end. */
@@ -44,10 +46,9 @@ interface LocalParts {
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 
-function toLocal(ms: number, offsetMinutes: number): LocalParts {
-  const d = new Date(ms + offsetMinutes * MINUTE);
+function toLocal(ms: number, offset: UtcOffset): LocalParts {
+  const d = wallClock(ms, offset);
   return {
     year: d.getUTCFullYear(),
     month: d.getUTCMonth() + 1,
@@ -57,12 +58,8 @@ function toLocal(ms: number, offsetMinutes: number): LocalParts {
   };
 }
 
-function fromLocal(p: LocalParts, offsetMinutes: number): number {
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0) - offsetMinutes * MINUTE;
-}
-
-function localWeekday(ms: number, offsetMinutes: number): number {
-  return new Date(ms + offsetMinutes * MINUTE).getUTCDay(); // 0 = Sunday
+function fromLocal(p: LocalParts, offset: UtcOffset): number {
+  return fromWallClock(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0), offset);
 }
 
 // ---------------------------------------------------------------------------
@@ -478,14 +475,12 @@ export function parseQuickAdd(input: string, options: QuickAddOptions = {}): Eve
       if (candidate < now - 12 * HOUR) dayParts.year = year + 1;
     }
   } else if (relative !== null) {
-    const base = toLocal(now + relative * DAY, offset);
-    dayParts = { ...base, hour: 0, minute: 0 };
+    dayParts = toLocal(dayStart(now, offset, relative), offset);
   } else if (weekday) {
-    const currentDow = localWeekday(now, offset);
+    const currentDow = wallClock(now, offset).getUTCDay(); // 0 = Sunday
     let delta = (weekday.weekday - currentDow + 7) % 7;
     if (weekday.nextWeek) delta += delta === 0 ? 7 : 7;
-    const base = toLocal(now + delta * DAY, offset);
-    dayParts = { ...base, hour: 0, minute: 0 };
+    dayParts = toLocal(dayStart(now, offset, delta), offset);
   }
 
   const hasDate = dayParts !== null;
@@ -513,7 +508,7 @@ export function parseQuickAdd(input: string, options: QuickAddOptions = {}): Eve
     return {
       title: spans.remainder() || text,
       startsAt: start,
-      endsAt: start + DAY,
+      endsAt: dayStart(start, offset, 1),
       allDay: true,
       location,
       confidence: hasDate ? 'high' : 'low',
@@ -523,15 +518,17 @@ export function parseQuickAdd(input: string, options: QuickAddOptions = {}): Eve
 
   const startHour = times.start?.hour ?? times.daypartHour ?? 9;
   const startMinute = times.start?.minute ?? 0;
-  let startsAt = fromLocal({ ...dayParts, hour: startHour, minute: startMinute }, offset);
+  const start = { ...dayParts, hour: startHour, minute: startMinute };
+  let startsAt = fromLocal(start, offset);
 
-  if (!hasDate && startsAt < now - 5 * MINUTE) startsAt += DAY;
+  if (!hasDate && startsAt < now - 5 * MINUTE) startsAt = fromLocal({ ...start, day: start.day + 1 }, offset);
 
   let endsAt: number;
   if (times.end) {
-    const endParts = toLocal(startsAt, offset);
-    endsAt = fromLocal({ ...endParts, hour: times.end.hour, minute: times.end.minute }, offset);
-    if (endsAt <= startsAt) endsAt += DAY; // "22:00-01:00" crosses midnight
+    const end = { ...toLocal(startsAt, offset), hour: times.end.hour, minute: times.end.minute };
+    endsAt = fromLocal(end, offset);
+    // "22:00-01:00" crosses midnight
+    if (endsAt <= startsAt) endsAt = fromLocal({ ...end, day: end.day + 1 }, offset);
   } else {
     endsAt = startsAt + (duration ?? defaultDuration) * MINUTE;
   }

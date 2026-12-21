@@ -48,7 +48,10 @@ export function foldWithOffsets(input: string): { folded: string; offsets: numbe
   for (const ch of input) {
     // Lowercasing per character, after the map, avoids JS turning 'İ' into
     // 'i' + U+0307 and keeps the offsets aligned.
-    const mapped = (FOLD_MAP[ch] ?? ch).toLowerCase();
+    const lower = (FOLD_MAP[ch] ?? ch).toLowerCase();
+    // Plain letters have no accent to lose, and this runs over whole chats.
+    const mapped =
+      ch < '\u0080' ? lower : lower.normalize('NFD').replace(/\p{M}+/gu, '').normalize('NFC');
     for (let i = 0; i < mapped.length; i++) offsets.push(index);
     folded += mapped;
     index += ch.length;

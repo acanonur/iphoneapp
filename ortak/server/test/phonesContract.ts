@@ -6,9 +6,10 @@
  * storage and its reception are stand-ins.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, ProjectClient, type PullAnswer, type PushAnswer } from '../../shared/src/client.js';
 import { Documents } from '../../shared/src/documents.js';
+import { LiveProjects } from '../../shared/src/live.js';
 import { Projects, pendingCount, type Project } from '../../shared/src/projects.js';
 import type { EntityKind } from '../../shared/src/types.js';
 import { Folder } from '../../shared/test/folder.js';
@@ -77,6 +78,23 @@ class Phone {
 
   /** What a screen does when something changes. */
   onChange: () => void = () => undefined;
+  private live: LiveProjects | null = null;
+
+  /** Have the app on screen, so that it is told when there is something new. */
+  watch(): void {
+    this.live = new LiveProjects(this.projects);
+    this.onChange = () => this.live?.follow();
+    this.live.start();
+  }
+
+  lookAway(): void {
+    this.live?.stop();
+    this.live = null;
+  }
+
+  announce(context: string): void {
+    this.live?.announce(this.active.id, context);
+  }
 
   async restart(): Promise<void> {
     this.projects?.flush();
@@ -137,7 +155,10 @@ export function phonesContract(server: { url: () => string }): void {
 
   afterEach(() => {
     // So that nothing is still waiting to be saved or sent.
-    for (const phone of phones.splice(0)) for (const p of phone.projects.all) phone.projects.forget(p.id);
+    for (const phone of phones.splice(0)) {
+      phone.lookAway();
+      for (const p of phone.projects.all) phone.projects.forget(p.id);
+    }
   });
 
   const share = (phone: Phone, userName = 'Ada') =>
@@ -429,6 +450,43 @@ export function phonesContract(server: { url: () => string }): void {
       expect(asked).toBeGreaterThan(1);
       expect(most).toBe(1);
       expect(pendingCount(ada.active)).toBe(0);
+    });
+  });
+
+  describe('while the app is on screen', () => {
+    it('hears of what the others change, without asking', async () => {
+      const { ada, deniz } = await together();
+      deniz.watch();
+      ada.edit('notes', { id: 'n1', title: 'Boiler' });
+      await ada.sync();
+      await vi.waitFor(() => expect(deniz.titles('notes')).toEqual(['Boiler']));
+      await ada.projects.rename(ada.active.id, 'Our home');
+      await vi.waitFor(() => expect(deniz.active.name).toBe('Our home'));
+    });
+
+    it('shows who is shopping, for as long as they are', async () => {
+      const { ada, deniz } = await together();
+      ada.watch();
+      deniz.watch();
+      const who = () => ada.link.presence.map((entry) => `${entry.name} ${entry.context}`);
+      await vi.waitFor(() => {
+        deniz.announce('shopping');
+        expect(who()).toEqual(['Deniz shopping']);
+      });
+      deniz.announce('');
+      await vi.waitFor(() => expect(who()).toEqual([]));
+      deniz.announce('shopping');
+      await vi.waitFor(() => expect(who()).toEqual(['Deniz shopping']));
+      deniz.lookAway();
+      await vi.waitFor(() => expect(who()).toEqual([]));
+    });
+
+    it('hears of having been taken out', async () => {
+      const { ada, deniz } = await together();
+      deniz.watch();
+      await deniz.sync();
+      await ada.projects.removeMember(ada.active.id, deniz.active.user.id);
+      await vi.waitFor(() => expect(deniz.link.shutOut).toBe(true));
     });
   });
 

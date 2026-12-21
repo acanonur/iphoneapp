@@ -82,11 +82,11 @@ describe('extractMetadata', () => {
 });
 
 describe('search query building', () => {
-  it('folds exactly the characters SQLite will not', () => {
-    // ş, ğ, ü and ö are left alone on purpose — the tokenizer's
-    // remove_diacritics already folds those, at index and query time alike.
-    // Only the dotless ı, the dotted İ and ß need handling here.
-    expect(foldSearchText('Alışveriş')).toBe('alişveriş');
+  it('folds to plain letters, those that SQLite leaves alone included', () => {
+    // The tokenizer's remove_diacritics would see to ş, ğ, ü and ö, but not to
+    // the dotless ı, the dotted İ and ß. Doing all of it here lets an excerpt
+    // be centred on a match that was typed without accents.
+    expect(foldSearchText('Alışveriş')).toBe('alisveris');
     expect(foldSearchText('İstanbul')).toBe('istanbul');
     expect(foldSearchText('Straße')).toBe('strasse');
     expect(foldSearchText('KAPIYI')).toBe('kapiyi');

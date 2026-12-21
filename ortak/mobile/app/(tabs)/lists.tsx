@@ -7,17 +7,12 @@
  * than fading it out. Chores live in `src/chores/ChoresList.tsx`.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { useStore, selectAll, memberName, memberColor } from '../../src/store/useStore.js';
-import { announcePresence } from '../../src/store/socket.js';
-import { ChoresList } from '../../src/chores/ChoresList.js';
-import { useReminderMirror } from '../../src/calendar/useReminderMirror.js';
-import { newId } from '../../src/util/id.js';
-import { parseQuickAdd } from '../../../shared/src/datetime.js';
+import { deviceOffset } from '../../../shared/src/localTime.js';
 import { parseAmountToCents, formatCents } from '../../../shared/src/money.js';
 import {
   bucketTasks,
@@ -25,80 +20,69 @@ import {
   groupUpcomingByDay,
   type Bucket,
 } from '../../../shared/src/planning.js';
+import { closeShoppingRun, liveShoppingItems, shoppingSuggestions } from '../../../shared/src/shopping.js';
 import type { ShoppingItem, TaskItem } from '../../../shared/src/types.js';
+import { ChoresList } from '../../src/chores/ChoresList.js';
+import { TabHeader } from '../../src/projects/ProjectPill.js';
+import { count, nameList } from '../../src/projects/words.js';
+import { newTodo, readPlan, ticked } from '../../src/store/create.js';
+import { announcePresence } from '../../src/store/live.js';
+import { memberName, memberColor, projects, useRecords, useStore } from '../../src/store/useStore.js';
+import { newId } from '../../src/util/id.js';
+import { useNow } from '../../src/util/useNow.js';
 import {
+  Avatars,
   Button,
   Card,
   Field,
   Kicker,
-  MemberSquare,
   Muted,
   NoticeCard,
   Row,
   Rule,
-  ScreenHeader,
   Seg,
   Tag,
   TextTabs,
   TickBox,
 } from '../../src/ui/components.js';
 import { ArrowRightIcon } from '../../src/ui/icons.js';
-import {
-  colors,
-  fonts,
-  relativeDay,
-  rules,
-  spacing,
-  typography,
-} from '../../src/ui/theme.js';
+import { colors, fonts, relativeDay, rules, spacing, typography } from '../../src/ui/theme.js';
 
-type Half = 'todo' | 'chores' | 'shopping';
+const HALVES = [
+  { value: 'todo' as const, label: 'To do' },
+  { value: 'chores' as const, label: 'Chores' },
+  { value: 'shopping' as const, label: 'Shopping' },
+];
 
 export default function ListsScreen() {
-  // `ortak://lists?half=chores` opens straight on a segment — for a Shortcut,
-  // or a link in a note.
+  // In the address, so that `ortak://lists?half=chores` opens straight on a
+  // segment: for a Shortcut, a link in a note, or the cards on Today.
   const params = useLocalSearchParams<{ half?: string }>();
-  const [half, setHalf] = useState<Half>('todo');
-  const store = useStore();
+  const half = HALVES.find(({ value }) => value === params.half)?.value ?? 'todo';
+  const router = useRouter();
+  const projectId = useStore((s) => s.project.id);
 
-  useEffect(() => {
-    if (params.half === 'todo' || params.half === 'chores' || params.half === 'shopping') {
-      setHalf(params.half);
-    }
-  }, [params.half]);
-
-  // Tell the other phone we're shopping, and keep saying so while we are.
+  // Tell the others we're shopping, and keep saying so while we are.
   useFocusEffect(
     useCallback(() => {
       if (half !== 'shopping') return undefined;
-      announcePresence('shopping');
-      const timer = setInterval(() => announcePresence('shopping'), 30_000);
+      announcePresence(projectId, 'shopping');
+      const timer = setInterval(() => announcePresence(projectId, 'shopping'), 30_000);
       return () => {
         clearInterval(timer);
-        announcePresence('');
+        announcePresence(projectId, '');
       };
-    }, [half]),
+    }, [half, projectId]),
   );
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
-      <ScreenHeader
-        title="Lists"
-        members={store.members.map((m) => ({ id: m.id, name: m.name, color: m.color }))}
-      />
+      <TabHeader title="Lists" />
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
       >
-        <Seg
-          options={[
-            { value: 'todo', label: 'To do' },
-            { value: 'chores', label: 'Chores' },
-            { value: 'shopping', label: 'Shopping' },
-          ]}
-          value={half}
-          onChange={setHalf}
-        />
+        <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
         {half === 'todo' ? <TodoList /> : half === 'chores' ? <ChoresList /> : <ShoppingList />}
       </ScrollView>
     </SafeAreaView>
@@ -126,72 +110,42 @@ function startOfDayIn(days: number, now: number): number {
 }
 
 function TodoList() {
-  const store = useStore();
-  // Keeps the chosen Apple Reminders list in step, where one is configured.
-  useReminderMirror();
+  const upsert = useStore((s) => s.upsert);
+  const userId = useStore((s) => s.user.id);
+  const tasks = useRecords<TaskItem>('tasks');
+  const now = useNow();
   const [draft, setDraft] = useState('');
-  const [view, setView] = useState<Bucket>('today');
+  const [chosen, setChosen] = useState<Bucket | null>(null);
 
-  const tasks = selectAll<TaskItem>(store, 'tasks');
-  const now = Date.now();
-  const utcOffsetMinutes = -new Date().getTimezoneOffset();
-
-  const buckets = useMemo(
-    () => bucketTasks(tasks, { now, utcOffsetMinutes }),
-    [tasks, now, utcOffsetMinutes],
-  );
+  const buckets = useMemo(() => bucketTasks(tasks, { now, utcOffsetMinutes: deviceOffset }), [tasks, now]);
   const counts = bucketCounts(buckets);
   const upcomingDays = useMemo(
-    () => groupUpcomingByDay(buckets.upcoming, { now, utcOffsetMinutes }),
-    [buckets.upcoming, now, utcOffsetMinutes],
+    () => groupUpcomingByDay(buckets.upcoming, { now, utcOffsetMinutes: deviceOffset }),
+    [buckets.upcoming, now],
   );
+  // Until somebody chooses: today, unless there is only something elsewhere.
+  const view = chosen ?? (counts.today === 0 && counts.anytime > 0 ? 'anytime' : 'today');
 
-  const preview = useMemo(
-    () => (draft.trim() ? parseQuickAdd(draft, { now, utcOffsetMinutes }) : null),
-    [draft, now, utcOffsetMinutes],
-  );
+  const text = draft.trim();
+  const dated = useMemo(() => (text ? readPlan(text, now) : null), [text, now]);
 
   function add() {
-    const text = draft.trim();
     if (!text) return;
-    const parsed = parseQuickAdd(text, { now, utcOffsetMinutes });
-
-    store.upsert('tasks', {
-      id: newId('task'),
-      title: parsed.startsAt ? parsed.title || text : text,
-      notes: null,
-      dueAt: parsed.startsAt,
-      deferAt: null,
-      assigneeId: null,
-      done: false,
-      doneAt: null,
-      doneBy: null,
-      category: null,
-      priority: 0,
-      position: Date.now(),
-    });
+    upsert('tasks', dated ? newTodo(dated.title, dated.startsAt) : newTodo(text));
     setDraft('');
   }
 
   function toggle(task: TaskItem) {
     void Haptics.selectionAsync();
-    store.upsert('tasks', {
-      ...task,
-      done: !task.done,
-      doneAt: task.done ? null : Date.now(),
-      doneBy: task.done ? null : (store.user?.id ?? null),
-    });
+    upsert('tasks', ticked(task, userId));
   }
 
   function defer(task: TaskItem, days: number | null) {
-    store.upsert('tasks', { ...task, deferAt: days === null ? null : startOfDayIn(days, now) });
+    upsert('tasks', { ...task, deferAt: days === null ? null : startOfDayIn(days, now) });
   }
 
   function schedule(task: TaskItem, days: number | null) {
-    store.upsert('tasks', {
-      ...task,
-      dueAt: days === null ? null : startOfDayIn(days, now) + 9 * 3600_000,
-    });
+    upsert('tasks', { ...task, dueAt: days === null ? null : startOfDayIn(days, now) + 9 * 3600_000 });
   }
 
   const bucketTabs = [
@@ -213,15 +167,15 @@ function TodoList() {
         onChangeText={setDraft}
         onSubmitEditing={add}
         returnKeyType="done"
-        hint={preview?.startsAt ? `Due ${relativeDay(preview.startsAt)}` : undefined}
-        style={{ marginBottom: 0 }}
+        hint={dated ? `Due ${relativeDay(dated.startsAt)}` : undefined}
+        containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
       />
 
-      <TextTabs tabs={bucketTabs} value={view} onChange={setView} />
+      <TextTabs tabs={bucketTabs} value={view} onChange={setChosen} />
 
       {view === 'today' && counts.overdue > 0 ? (
         <NoticeCard kicker="Overdue" style={{ marginTop: spacing.lg }}>
-          {`${counts.overdue} thing${counts.overdue === 1 ? '' : 's'} past its date — still here rather than hidden.`}
+          {`${count(counts.overdue, 'thing')} past its date — still here rather than hidden.`}
         </NoticeCard>
       ) : null}
 
@@ -277,7 +231,8 @@ function TaskRow({
 }) {
   const store = useStore();
   const [open, setOpen] = useState(false);
-  const overdue = !task.done && task.dueAt !== null && task.dueAt < now;
+  const overdue = !task.done && task.dueAt !== null && task.dueAt < startOfDayIn(0, now);
+  const by = store.alone ? '' : memberName(store, task.done ? task.doneBy : task.createdBy);
 
   return (
     <View style={styles.itemRow}>
@@ -300,26 +255,28 @@ function TaskRow({
           {task.done ? <View style={styles.strike} /> : null}
         </View>
 
-        <Row gap={10} style={{ flexWrap: 'wrap' }}>
-          {task.dueAt ? (
-            <Text
-              style={[
-                typography.tiny,
-                overdue && { color: colors.danger, fontFamily: fonts.headingSemi },
-              ]}
-            >
-              due {relativeDay(task.dueAt)}
-            </Text>
-          ) : null}
-          {task.deferAt && task.deferAt > now ? (
-            <Text style={typography.tiny}>starts {relativeDay(task.deferAt)}</Text>
-          ) : null}
-          <Text style={typography.tiny}>
-            {task.done && task.doneBy
-              ? `done by ${memberName(store, task.doneBy)}`
-              : `added by ${memberName(store, task.createdBy)}`}
-          </Text>
-        </Row>
+        {task.dueAt || (task.deferAt && task.deferAt > now) || by ? (
+          <Row gap={10} style={{ flexWrap: 'wrap' }}>
+            {task.dueAt ? (
+              <Text
+                style={[
+                  typography.tiny,
+                  overdue && { color: colors.danger, fontFamily: fonts.headingSemi },
+                ]}
+              >
+                due {relativeDay(task.dueAt)}
+              </Text>
+            ) : null}
+            {task.deferAt && task.deferAt > now ? (
+              <Text style={typography.tiny}>starts {relativeDay(task.deferAt)}</Text>
+            ) : null}
+            {by ? (
+              <Text style={typography.tiny}>
+                {task.done ? 'done by' : 'added by'} {by}
+              </Text>
+            ) : null}
+          </Row>
+        ) : null}
 
         {open && !task.done ? (
           <View style={{ marginTop: spacing.sm, gap: spacing.sm }}>
@@ -352,28 +309,19 @@ function TaskRow({
 
 function ShoppingList() {
   const store = useStore();
-  const api = useStore((s) => s.api());
+  const everything = useRecords<ShoppingItem>('shoppingItems');
   const [draft, setDraft] = useState('');
-  const [suggestions, setSuggestions] = useState<{ name: string; category: string | null }[]>([]);
-  const [closing, setClosing] = useState(false);
 
-  const items = selectAll<ShoppingItem>(store, 'shoppingItems').filter((i) => !i.runId);
+  const items = liveShoppingItems(everything);
   const todo = items.filter((i) => !i.checked).sort((a, b) => a.position - b.position);
   const got = items.filter((i) => i.checked).sort((a, b) => (b.checkedAt ?? 0) - (a.checkedAt ?? 0));
+  const suggestions = useMemo(() => shoppingSuggestions(everything, 8), [everything]);
 
   const spent = got.reduce((sum, i) => sum + (i.priceCents ?? 0), 0);
-  const currency = store.space?.baseCurrency ?? 'EUR';
-  const shoppers = store.presence.filter(
-    (p) => p.userId !== store.user?.id && p.context === 'shopping',
+  const currency = store.project.baseCurrency;
+  const shoppers = store.link.presence.filter(
+    (p) => p.userId !== store.user.id && p.context === 'shopping',
   );
-
-  useEffect(() => {
-    if (!store.online) return;
-    void api
-      .shoppingSuggestions()
-      .then((r) => setSuggestions(r.suggestions.slice(0, 8)))
-      .catch(() => undefined);
-  }, [store.online, store.rev, api]);
 
   function add(name: string, category: string | null = null) {
     const trimmed = name.trim();
@@ -402,43 +350,37 @@ function ShoppingList() {
     store.upsert('shoppingItems', {
       ...item,
       checked: !item.checked,
-      checkedBy: item.checked ? null : (store.user?.id ?? null),
+      checkedBy: item.checked ? null : store.user.id,
       checkedAt: item.checked ? null : Date.now(),
     });
   }
 
-  async function finishRun() {
-    setClosing(true);
-    try {
-      const result = await api.completeShoppingRun({});
-      await store.sync({ force: true });
-      Alert.alert(
-        'Shop finished',
-        `${result.itemCount} item${result.itemCount === 1 ? '' : 's'} put away${
-          result.totalCents > 0 ? ` · ${formatCents(result.totalCents, currency)}` : ''
-        }.`,
-      );
-    } catch {
-      Alert.alert('Could not finish', 'You need a connection to close out a shop.');
-    } finally {
-      setClosing(false);
-    }
+  function finishRun() {
+    const { rows, totalCents } = closeShoppingRun(everything, newId('run'));
+    projects.edit(
+      store.project.id,
+      'shoppingItems',
+      rows.map(({ id, runId }) => ({ id, runId })),
+    );
+    Alert.alert(
+      'Shop finished',
+      `${count(rows.length, 'item')} put away${totalCents > 0 ? ` · ${formatCents(totalCents, currency)}` : ''}.`,
+    );
   }
 
   return (
     <View>
       {shoppers.length > 0 ? (
         <Card style={{ marginTop: spacing.lg, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <MemberSquare
-            name={shoppers[0]!.name}
-            color={memberColor(store, shoppers[0]!.userId)}
+          <Avatars
+            members={shoppers.map(({ userId, name }) => ({ id: userId, name, color: memberColor(store, userId) }))}
             size={20}
+            ground={colors.surface}
           />
           <Text style={[typography.body, { flex: 1 }]}>
-            {shoppers.map((s) => s.name).join(' and ')} {shoppers.length === 1 ? 'is' : 'are'} in the
-            shop too
+            {nameList(shoppers.map((s) => s.name))} {shoppers.length === 1 ? 'is' : 'are'} in the shop too
           </Text>
-          <View style={{ width: 8, height: 8, backgroundColor: colors.accent }} />
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent }} />
         </Card>
       ) : null}
 
@@ -449,7 +391,7 @@ function ShoppingList() {
         onChangeText={setDraft}
         onSubmitEditing={() => add(draft)}
         returnKeyType="done"
-        style={{ marginBottom: 0 }}
+        containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
       />
 
       {suggestions.length > 0 ? (
@@ -463,9 +405,11 @@ function ShoppingList() {
         </View>
       ) : null}
 
-      {todo.length === 0 && got.length === 0 ? (
+      {items.length === 0 ? (
         <Text style={[typography.small, { marginTop: spacing.xl }]}>
-          The list is empty. Add something, and it appears on the other phone straight away.
+          {store.alone
+            ? 'The list is empty.'
+            : 'The list is empty. What you add shows up on everybody’s phone straight away.'}
         </Text>
       ) : null}
 
@@ -473,16 +417,18 @@ function ShoppingList() {
         <View style={{ marginTop: spacing.lg, borderTopWidth: rules.section, borderTopColor: colors.divider }}>
           {todo.map((item) => (
             <View key={item.id} style={[styles.itemRow, { alignItems: 'center' }]}>
-              <TickBox checked={false} onPress={() => toggle(item)} />
+              <TickBox checked={false} onPress={() => toggle(item)} hitSize={44} />
               <Pressable
                 style={{ flex: 1, minWidth: 0, gap: 2 }}
                 onLongPress={() => store.remove('shoppingItems', item.id)}
               >
                 <Row style={{ justifyContent: 'space-between' }}>
-                  <Text style={typography.body}>{item.name}</Text>
+                  <Text style={[typography.body, { flexShrink: 1 }]}>{item.name}</Text>
                   {item.quantity ? <Text style={typography.small}>{item.quantity}</Text> : null}
                 </Row>
-                <Text style={typography.tiny}>added by {memberName(store, item.createdBy)}</Text>
+                {store.alone ? null : (
+                  <Text style={typography.tiny}>added by {memberName(store, item.createdBy)}</Text>
+                )}
               </Pressable>
             </View>
           ))}
@@ -503,15 +449,16 @@ function ShoppingList() {
 
           {got.map((item) => (
             <View key={item.id} style={[styles.itemRow, { alignItems: 'center' }]}>
-              <TickBox checked onPress={() => toggle(item)} />
+              <TickBox checked onPress={() => toggle(item)} hitSize={44} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={[typography.body, { color: colors.textMuted }]}>{item.name}</Text>
-                <Text style={typography.tiny}>
-                  {item.checkedBy ? `${memberName(store, item.checkedBy)} got this` : 'ticked off'}
-                </Text>
+                {store.alone || !item.checkedBy ? null : (
+                  <Text style={typography.tiny}>{memberName(store, item.checkedBy)} got this</Text>
+                )}
               </View>
               <Field
                 placeholder="0,00"
+                accessibilityLabel={`Price of ${item.name}`}
                 keyboardType="decimal-pad"
                 defaultValue={item.priceCents != null ? String(item.priceCents / 100) : ''}
                 onEndEditing={(e) =>
@@ -520,6 +467,7 @@ function ShoppingList() {
                     priceCents: parseAmountToCents(e.nativeEvent.text, currency),
                   })
                 }
+                containerStyle={{ marginBottom: 0 }}
                 style={{ width: 84, minHeight: 36, textAlign: 'right', paddingVertical: 6 }}
               />
             </View>
@@ -528,13 +476,12 @@ function ShoppingList() {
           <Button
             label="Finish this shop"
             block
-            busy={closing}
-            onPress={() => void finishRun()}
-            icon={<ArrowRightIcon size={14} color={colors.bg} />}
+            onPress={finishRun}
+            icon={<ArrowRightIcon size={14} color={colors.onAccent} />}
             style={{ marginTop: spacing.md }}
           />
-          <Muted>
-            Moves everything ticked into your shopping history and clears the list for next time.
+          <Muted style={{ marginTop: spacing.sm }}>
+            Clears what is ticked off the list. Hane remembers it, to suggest it again next time.
           </Muted>
         </View>
       ) : null}

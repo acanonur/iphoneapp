@@ -3,9 +3,10 @@
  *
  * Sits behind the third segment on the Lists tab. Ticking a chore does not
  * close it: it schedules the next one and, when the chore takes turns, hands it
- * to the other person. The card at the top shows the split of the last 30 days
+ * to the next person. The card at the top shows the split of the last 30 days
  * in each person's ink, so "who does more around here" is a bar rather than an
- * argument. The rules themselves live in `shared/src/chores.ts`.
+ * argument. None of that is there for one person, for whom it is a list of
+ * what is due when. The rules themselves live in `shared/src/chores.ts`.
  *
  * Rendered inside the Lists screen's ScrollView, so this is a plain View.
  */
@@ -13,8 +14,10 @@
 import { useState } from 'react';
 import { Alert, Pressable, Text, View, type AlertButton } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { useStore, selectAll, memberName, memberColor } from '../store/useStore.js';
+import { memberName, memberColor, useRecords, useStore } from '../store/useStore.js';
 import { newId } from '../util/id.js';
+import { useNow } from '../util/useNow.js';
+import { dayStart, deviceOffset } from '../../../shared/src/localTime.js';
 import {
   choreBalance,
   choreStatus,
@@ -22,14 +25,13 @@ import {
   describeDue,
   describeInterval,
   groupChores,
-  localDayStart,
   undoLastCompletion,
   type ChoreMode,
   type ChoreOptions,
 } from '../../../shared/src/chores.js';
 import type { Chore } from '../../../shared/src/types.js';
 import { Button, Card, Field, Kicker, MemberSquare, Muted, Row, Seg, Tag, TickBox } from '../ui/components.js';
-import { colors, fonts, radius, spacing, typography } from '../ui/theme.js';
+import { colors, fonts, radius, relativeDay, spacing, typography } from '../ui/theme.js';
 
 const INTERVALS: readonly (readonly [number, string])[] = [
   [1, 'Daily'],
@@ -49,27 +51,30 @@ export function ChoresList() {
   const store = useStore();
   const [draft, setDraft] = useState('');
   const [everyDays, setEveryDays] = useState(7);
-  const [mode, setMode] = useState<ChoreMode>('rotate');
+  const [chosenMode, setMode] = useState<ChoreMode>('rotate');
   const [effort, setEffort] = useState(1);
 
-  const now = Date.now();
-  const utcOffsetMinutes = -new Date().getTimezoneOffset();
-  const opts: ChoreOptions = { now, utcOffsetMinutes };
+  // With nobody to take turns with, it is simply there to be done. That also
+  // makes it anybody's once there are others.
+  const mode = store.alone ? 'anyone' : chosenMode;
+
+  const now = useNow();
+  const opts: ChoreOptions = { now, utcOffsetMinutes: deviceOffset };
   const memberIds = store.members.map((m) => m.id);
 
-  const chores = selectAll<Chore>(store, 'chores');
+  const chores = useRecords<Chore>('chores');
   const groups = groupChores(chores, opts);
   const balance = chores.length > 0 && memberIds.length >= 2 ? choreBalance(chores, memberIds, opts) : null;
 
   function addChore() {
     const title = draft.trim();
-    if (!title || !store.user) return;
+    if (!title) return;
 
     store.upsert('chores', {
       id: newId('chore'),
       title,
       everyDays,
-      nextDueAt: localDayStart(now, utcOffsetMinutes),
+      nextDueAt: dayStart(now, deviceOffset),
       mode,
       assigneeId: mode === 'anyone' ? null : store.user.id,
       effort,
@@ -80,7 +85,6 @@ export function ChoresList() {
   }
 
   function complete(chore: Chore) {
-    if (!store.user) return;
     void Haptics.selectionAsync();
     store.upsert('chores', { ...chore, ...completeChore(chore, store.user.id, memberIds, opts) });
   }
@@ -103,7 +107,7 @@ export function ChoresList() {
           ...chore,
           paused: !chore.paused,
           // A chore resumed after a month away is due now, not a month overdue.
-          nextDueAt: chore.paused ? localDayStart(now, utcOffsetMinutes) : chore.nextDueAt,
+          nextDueAt: chore.paused ? dayStart(now, deviceOffset) : chore.nextDueAt,
         }),
     });
     buttons.push({
@@ -116,12 +120,16 @@ export function ChoresList() {
     const last = chore.history[chore.history.length - 1];
     const detail = [
       describeInterval(chore.everyDays),
-      last ? `last done by ${memberName(store, last.by) || 'someone'}` : null,
+      last &&
+        (store.alone
+          ? `last done ${relativeDay(last.at).toLowerCase()}`
+          : `last done by ${memberName(store, last.by) || 'someone'}`),
     ]
       .filter(Boolean)
       .join(' · ');
 
-    Alert.alert(chore.title, detail, buttons);
+    // Android shows three buttons at most, so there has to be another way out.
+    Alert.alert(chore.title, detail, buttons, { cancelable: true });
   }
 
   const sections: { label: string; items: Chore[] }[] = [
@@ -191,20 +199,24 @@ export function ChoresList() {
               <Tag key={days} label={label} selected={everyDays === days} onPress={() => setEveryDays(days)} />
             ))}
           </Row>
-          <Seg
-            options={[
-              { value: 'rotate', label: 'Take turns' },
-              { value: 'fixed', label: 'Mine' },
-              { value: 'anyone', label: 'Whoever' },
-            ]}
-            value={mode}
-            onChange={setMode}
-          />
-          <Row style={{ flexWrap: 'wrap' }}>
-            {EFFORTS.map(([level, label]) => (
-              <Tag key={level} label={label} selected={effort === level} onPress={() => setEffort(level)} />
-            ))}
-          </Row>
+          {store.alone ? null : (
+            <>
+              <Seg
+                options={[
+                  { value: 'rotate', label: 'Take turns' },
+                  { value: 'fixed', label: 'Mine' },
+                  { value: 'anyone', label: 'Whoever' },
+                ]}
+                value={mode}
+                onChange={setMode}
+              />
+              <Row style={{ flexWrap: 'wrap' }}>
+                {EFFORTS.map(([level, label]) => (
+                  <Tag key={level} label={label} selected={effort === level} onPress={() => setEffort(level)} />
+                ))}
+              </Row>
+            </>
+          )}
           <Button label="Add chore" onPress={addChore} />
         </View>
       ) : null}
@@ -213,8 +225,9 @@ export function ChoresList() {
         <Card>
           <Text style={typography.subheading}>No chores yet</Text>
           <Muted>
-            Add the jobs that come round again — bins, laundry, the bathroom. Hane takes turns for
-            you and keeps count of who did what.
+            Add the jobs that come round again — bins, laundry, the bathroom. Ticking one off
+            brings it back when it is due again
+            {store.alone ? '.' : ', and Hane keeps count of whose turn it is and who did what.'}
           </Muted>
         </Card>
       ) : null}
@@ -230,8 +243,11 @@ export function ChoresList() {
                 first={index === 0}
                 due={describeDue(chore, opts)}
                 overdue={choreStatus(chore, opts) === 'overdue'}
-                assigneeName={memberName(store, chore.assigneeId)}
-                assigneeColor={memberColor(store, chore.assigneeId)}
+                whose={
+                  store.alone
+                    ? null
+                    : { name: memberName(store, chore.assigneeId), color: memberColor(store, chore.assigneeId) }
+                }
                 onTick={() => complete(chore)}
                 onOpen={() => openMenu(chore)}
               />
@@ -248,8 +264,7 @@ function ChoreRow({
   first,
   due,
   overdue,
-  assigneeName,
-  assigneeColor,
+  whose,
   onTick,
   onOpen,
 }: {
@@ -257,8 +272,8 @@ function ChoreRow({
   first: boolean;
   due: string;
   overdue: boolean;
-  assigneeName: string;
-  assigneeColor: string;
+  /** Whose turn it is, or null where there is nobody to take turns with. */
+  whose: { name: string; color: string } | null;
   onTick: () => void;
   onOpen: () => void;
 }) {
@@ -282,8 +297,8 @@ function ChoreRow({
           {due} · {describeInterval(chore.everyDays)}
         </Text>
       </Pressable>
-      {chore.assigneeId && assigneeName ? (
-        <MemberSquare name={assigneeName} color={assigneeColor} size={26} />
+      {whose === null ? null : whose.name ? (
+        <MemberSquare name={whose.name} color={whose.color} size={26} />
       ) : (
         <Tag label="Anyone" />
       )}

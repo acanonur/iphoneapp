@@ -111,6 +111,13 @@ describe('snippetFor', () => {
     expect(offsets[5]).toBe(4);
   });
 
+  it('finds the place in a long text when it was typed without the accents', () => {
+    const text = `${'a '.repeat(200)}Perşembe günü Über-Übergabe${' b'.repeat(200)}`;
+    for (const typed of ['persembe', 'gunu', 'uber']) {
+      expect(snippetFor(text, [typed])).toContain('Perşembe günü Über-Übergabe');
+    }
+  });
+
   it('cuts a window around the match in a long text', () => {
     const text = `${'a '.repeat(200)}Musluk damlıyor${' b'.repeat(200)}`;
     const snippet = snippetFor(text, ['musluk']);

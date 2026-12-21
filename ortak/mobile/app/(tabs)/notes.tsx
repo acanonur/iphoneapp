@@ -1,5 +1,5 @@
 /**
- * Shared notes and the saved-links shelf.
+ * Notes and the saved-links shelf.
  *
  * The filter row pairs a full-width input with a 44px primary icon button, and
  * nested tags are chips. Notes are rows: a bold title, two lines of preview,
@@ -8,10 +8,12 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useStore, selectAll, memberName } from '../../src/store/useStore.js';
+import { TabHeader } from '../../src/projects/ProjectPill.js';
+import { saveLink } from '../../src/store/links.js';
+import { memberName, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
 import { buildTagTree, expandedTags, plainText } from '../../../shared/src/tags.js';
 import type { LinkItem, NoteItem } from '../../../shared/src/types.js';
@@ -19,49 +21,43 @@ import {
   Button,
   Field,
   Row,
-  ScreenHeader,
   Seg,
   Tag,
 } from '../../src/ui/components.js';
 import { ArchiveIcon, PinIcon, PlusIcon } from '../../src/ui/icons.js';
 import { colors, fonts, relativeDay, rules, spacing, typography } from '../../src/ui/theme.js';
 
-type Half = 'notes' | 'links';
+const HALVES = [
+  { value: 'notes' as const, label: 'Notes' },
+  { value: 'links' as const, label: 'Links' },
+];
 
 export default function NotesScreen() {
-  const [half, setHalf] = useState<Half>('notes');
-  const store = useStore();
+  // In the address, so that a search result can open on the right one.
+  const params = useLocalSearchParams<{ half?: string }>();
+  const half = params.half === 'links' ? 'links' : 'notes';
   const router = useRouter();
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
-      <ScreenHeader
+      <TabHeader
         title="Notes"
-        right={
+        action={
           <Pressable
             onPress={() => router.push('/archive')}
             accessibilityRole="button"
             accessibilityLabel="Chat archive"
             hitSlop={10}
-            style={{ paddingBottom: 6 }}
           >
             <ArchiveIcon size={22} color={colors.textMuted} />
           </Pressable>
         }
-        members={store.members.map((m) => ({ id: m.id, name: m.name, color: m.color }))}
       />
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
       >
-        <Seg
-          options={[
-            { value: 'notes', label: 'Notes' },
-            { value: 'links', label: 'Links' },
-          ]}
-          value={half}
-          onChange={setHalf}
-        />
+        <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
         {half === 'notes' ? <NoteList /> : <LinkList />}
       </ScrollView>
     </SafeAreaView>
@@ -74,9 +70,9 @@ function NoteList() {
   const [query, setQuery] = useState('');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
 
-  const notes = selectAll<NoteItem>(store, 'notes');
+  const notes = useRecords<NoteItem>('notes');
 
-  /** Every note's tags, expanded so a note under #ev/tamirat also counts as #ev. */
+  /** Every note's tags, expanded so a note under #home/repairs also counts as #home. */
   const tagsByNote = useMemo(() => {
     const map = new Map<string, string[]>();
     for (const note of notes) {
@@ -138,6 +134,7 @@ function NoteList() {
         </View>
         <Pressable
           onPress={create}
+          accessibilityRole="button"
           accessibilityLabel="New note"
           style={({ pressed }) => [
             {
@@ -179,7 +176,9 @@ function NoteList() {
             ? `Nothing tagged #${tagFilter}.`
             : query
               ? 'Nothing matches.'
-              : 'No notes yet. Tap ＋ to write one — both of you can edit it. Use #ev/tamirat to file it and [[another note]] to link.'}
+              : `No notes yet. Tap ＋ to write one${
+                  store.alone ? '' : ', which all of you can edit'
+                }. Use #home/repairs to file it and [[another note]] to link.`}
         </Text>
       ) : (
         <View
@@ -213,7 +212,9 @@ function NoteList() {
 
                 <Row gap={spacing.sm}>
                   <Text style={typography.tiny}>
-                    {relativeDay(note.updatedAt)} · {memberName(store, note.createdBy)}
+                    {[relativeDay(note.updatedAt), !store.alone && memberName(store, note.createdBy)]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </Text>
                   {tags.length > 0 ? (
                     <Text style={[typography.tiny, { color: colors.accent700 }]} numberOfLines={1}>
@@ -231,53 +232,20 @@ function NoteList() {
 }
 
 function LinkList() {
-  const store = useStore();
-  const api = useStore((s) => s.api());
+  const projectId = useStore((s) => s.project.id);
+  const remove = useStore((s) => s.remove);
+  const saved = useRecords<LinkItem>('links');
   const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [looking, setLooking] = useState(false);
 
-  const links = selectAll<LinkItem>(store, 'links')
-    .filter((l) => !l.archived)
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+  const links = saved.filter((l) => !l.archived).sort((a, b) => b.updatedAt - a.updatedAt);
 
   async function save() {
-    const value = url.trim();
-    if (!value) return;
-    setBusy(true);
-
-    const id = newId('link');
-    // Save immediately so it works offline; the preview fills in afterwards.
-    store.upsert('links', {
-      id,
-      url: value,
-      title: null,
-      description: null,
-      imageUrl: null,
-      siteName: null,
-      tags: [],
-      note: null,
-      archived: false,
-    });
+    if (!url.trim()) return;
     setUrl('');
-
-    try {
-      const preview = await api.linkPreview(value);
-      store.upsert('links', {
-        id,
-        url: preview.url ?? value,
-        title: preview.title,
-        description: preview.description,
-        imageUrl: preview.imageUrl,
-        siteName: preview.siteName,
-        tags: [],
-        note: null,
-        archived: false,
-      });
-    } catch {
-      // The bare URL is still saved and searchable.
-    } finally {
-      setBusy(false);
-    }
+    setLooking(true);
+    await saveLink(projectId, url);
+    setLooking(false);
   }
 
   return (
@@ -292,14 +260,13 @@ function LinkList() {
         autoCorrect={false}
         keyboardType="url"
         returnKeyType="done"
-        hint={busy ? 'Fetching the title…' : undefined}
-        containerStyle={{ marginBottom: 0 }}
+        hint={looking ? 'Fetching the title…' : undefined}
+        containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
       />
 
       {links.length === 0 ? (
         <Text style={[typography.small, { marginTop: spacing.xl }]}>
-          Nothing saved yet. Links shared into Hane from any app land here too, and everything is
-          searchable.
+          Nothing saved yet. What you save here can be found again with the search on Today.
         </Text>
       ) : (
         <View
@@ -311,9 +278,14 @@ function LinkList() {
         >
           {links.map((link) => (
             <View key={link.id} style={styles.noteRow}>
-              <Text style={styles.noteTitle} numberOfLines={2}>
-                {link.title || link.url}
-              </Text>
+              <Pressable
+                onPress={() => void Linking.openURL(link.url).catch(() => undefined)}
+                accessibilityRole="link"
+              >
+                <Text style={styles.noteTitle} numberOfLines={2}>
+                  {link.title || link.url}
+                </Text>
+              </Pressable>
               {link.description ? (
                 <Text style={[typography.small, { color: colors.neutral800 }]} numberOfLines={2}>
                   {link.description}
@@ -326,7 +298,7 @@ function LinkList() {
                 <Button
                   label="Remove"
                   variant="ghost"
-                  onPress={() => store.remove('links', link.id)}
+                  onPress={() => remove('links', link.id)}
                   style={{ minHeight: 28 }}
                 />
               </Row>

@@ -1,0 +1,173 @@
+/**
+ * Inviting people to the project on screen.
+ *
+ * This is the moment a project stops being only on this phone, so it is also
+ * the moment that has to be said. Everything about where it goes instead is
+ * settled when the app is built (see service.ts).
+ */
+
+import { useState } from 'react';
+import { Alert, Share, Text } from 'react-native';
+import { useRouter } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import { buildInviteMessage } from '../../shared/src/invite.js';
+import { isShared } from '../../shared/src/projects.js';
+import { explain } from '../src/projects/words.js';
+import { serviceUrl, signupSecretFor } from '../src/store/service.js';
+import { projects, useStore } from '../src/store/useStore.js';
+import { Button, Card, EmptyState, Field, Muted, Screen } from '../src/ui/components.js';
+import { colors, spacing, typography } from '../src/ui/theme.js';
+
+export default function InviteScreen() {
+  const router = useRouter();
+  const project = useStore((s) => s.project);
+
+  if (project.personal) {
+    return (
+      <Screen>
+        <EmptyState
+          title="Personal is only for you"
+          body="To do something with others, start a project for it. You can bring along what belongs there."
+          action={<Button label="Start a project" onPress={() => router.replace('/start')} />}
+        />
+      </Screen>
+    );
+  }
+  if (isShared(project)) return <TheInvite />;
+  if (serviceUrl) return <FirstInvite serverUrl={serviceUrl} />;
+
+  return (
+    <Screen>
+      <EmptyState
+        title="Not available yet"
+        body={
+          __DEV__
+            ? 'This build does not know where to keep shared projects. Set ORTAK_SERVER_URL in ortak/mobile/.env and start Metro again.'
+            : 'This version of Hane cannot share projects yet. Yours is safe on this phone, and can be shared as soon as it can.'
+        }
+      />
+    </Screen>
+  );
+}
+
+/** Before there is an invite, there has to be somebody inviting. */
+function FirstInvite({ serverUrl }: { serverUrl: string }) {
+  const project = useStore((s) => s.project);
+  const [name, setName] = useState(useStore.getState().userName);
+  const [busy, setBusy] = useState(false);
+
+  async function create() {
+    if (!name.trim()) return;
+    setBusy(true);
+    try {
+      await projects.share(project.id, {
+        serverUrl,
+        userName: name,
+        signupSecret: signupSecretFor(serverUrl),
+      });
+    } catch (error) {
+      Alert.alert('Could not create an invite', explain(error));
+    }
+    setBusy(false);
+  }
+
+  return (
+    <Screen scroll>
+      <Text style={[typography.body, { marginBottom: spacing.lg }]}>
+        So far {project.name} is only on this phone. With an invite it is also kept online, so that
+        everyone in it sees the same. Your other projects stay where they are.
+      </Text>
+      <Field
+        label="Your name"
+        placeholder="What the others call you"
+        value={name}
+        onChangeText={setName}
+        onSubmitEditing={() => void create()}
+        returnKeyType="done"
+        autoComplete="given-name"
+        maxLength={100}
+        hint="The people you invite see this next to what you add."
+      />
+      <Button
+        label={busy ? 'Creating it…' : 'Create an invite'}
+        block
+        busy={busy}
+        disabled={!name.trim()}
+        onPress={() => void create()}
+      />
+    </Screen>
+  );
+}
+
+function TheInvite() {
+  const project = useStore((s) => s.project);
+  const [busy, setBusy] = useState(false);
+  const { share } = project;
+  if (!share) return null;
+
+  const message = buildInviteMessage({
+    serverUrl: share.serverUrl,
+    inviteCode: share.inviteCode,
+    spaceName: project.name,
+    invitedBy: project.user.name,
+    page: share.features?.includes('invite-page') ?? false,
+  });
+
+  async function send() {
+    try {
+      await Share.share({ message });
+    } catch {
+      await Clipboard.setStringAsync(message);
+      Alert.alert('Copied instead', 'The share sheet would not open, so the invite is on your clipboard.');
+    }
+  }
+
+  async function copy() {
+    await Clipboard.setStringAsync(message);
+    Alert.alert('Copied', 'Paste it into any chat.');
+  }
+
+  function replaceCode() {
+    Alert.alert('Make a new code?', 'The one above stops working. Everybody who has joined stays in.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'New code',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await projects.rotateInvite(project.id);
+          } catch (error) {
+            Alert.alert('Could not make a new code', explain(error));
+          }
+          setBusy(false);
+        },
+      },
+    ]);
+  }
+
+  return (
+    <Screen scroll>
+      <Card style={{ alignItems: 'center', paddingVertical: spacing.xl }}>
+        <Muted>Invite code for {project.name}</Muted>
+        <Text style={[typography.title, { letterSpacing: 3, color: colors.accent }]} selectable>
+          {share.inviteCode}
+        </Text>
+      </Card>
+
+      <Button label="Send invite" block onPress={() => void send()} style={{ marginTop: spacing.sm }} />
+      <Button
+        label="Copy invite"
+        variant="secondary"
+        block
+        onPress={() => void copy()}
+        style={{ marginTop: spacing.sm }}
+      />
+
+      <Muted style={{ marginTop: spacing.lg }}>
+        Whoever has the code can join, up to 20 people, and sees everything in {project.name}. Once
+        everybody is in, you can make a new one, and the old one stops working.
+      </Muted>
+      <Button label="Make a new code" variant="ghost" busy={busy} onPress={replaceCode} style={{ alignSelf: 'flex-start' }} />
+    </Screen>
+  );
+}

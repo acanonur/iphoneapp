@@ -5,21 +5,24 @@
  * visible as booked time. A list tells you what you have on; this tells you
  * that the afternoon is wide open, which is the thing you actually plan around.
  *
- * Blocks are laid out by duration, so a three-hour gap looks like a three-hour
- * gap. Very short blocks get a floor height so a fifteen-minute call is still
- * tappable.
+ * Blocks are laid out by duration, so a two-hour plan looks twice as long as a
+ * one-hour plan. Very short blocks get a floor height so a fifteen-minute call
+ * is still tappable, and free time gets a ceiling: it shares the screen with the
+ * to-do list, and an empty afternoon would otherwise push that out of sight.
  */
 
 import { Pressable, Text, View } from 'react-native';
 import { formatDuration, type DayTimeline, type TimelineBlock } from '../../../shared/src/timeline.js';
 import { colors, clockTime, radius, spacing, typography } from './theme.js';
 
-/** Pixels per minute — a 14-hour window comes out around 560pt tall. */
+/** Pixels per minute. */
 const SCALE = 0.66;
 const MIN_HEIGHT = 34;
+const MAX_GAP_HEIGHT = 64;
 
 function blockHeight(block: TimelineBlock): number {
-  return Math.max(MIN_HEIGHT, Math.round(block.minutes * SCALE));
+  const height = Math.max(MIN_HEIGHT, Math.round(block.minutes * SCALE));
+  return block.kind === 'gap' ? Math.min(MAX_GAP_HEIGHT, height) : height;
 }
 
 export function Timeline({
@@ -42,37 +45,36 @@ export function Timeline({
   // next to something they are a gap *between*.
   const hasCommitments = timeline.blocks.some((block) => block.kind !== 'gap');
 
-  if (!hasCommitments) {
-    return (
-      <View style={{ padding: spacing.lg, alignItems: 'center' }}>
-        <Text style={typography.small}>Nothing scheduled.</Text>
+  const allDay =
+    timeline.allDay.length > 0 ? (
+      <View style={{ marginBottom: spacing.sm, gap: spacing.xs }}>
+        {timeline.allDay.map((event) => (
+          <View
+            key={event.id}
+            style={{
+              backgroundColor: colors.accent100,
+              borderRadius: radius.sm,
+              paddingVertical: spacing.sm,
+              paddingHorizontal: spacing.md,
+            }}
+          >
+            <Text style={typography.small}>📌 {event.title}</Text>
+          </View>
+        ))}
       </View>
-    );
+    ) : null;
+
+  if (!hasCommitments) {
+    return allDay ?? <Text style={typography.small}>Nothing planned today.</Text>;
   }
 
   return (
     <View>
-      {timeline.allDay.length > 0 ? (
-        <View style={{ marginBottom: spacing.sm, gap: spacing.xs }}>
-          {timeline.allDay.map((event) => (
-            <View
-              key={event.id}
-              style={{
-                backgroundColor: colors.accent100,
-                borderRadius: radius.sm,
-                paddingVertical: spacing.sm,
-                paddingHorizontal: spacing.md,
-              }}
-            >
-              <Text style={typography.small}>📌 {event.title}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
+      {allDay}
 
       <View style={{ flexDirection: 'row' }}>
         {/* The hour rail down the left. */}
-        <View style={{ width: 46 }}>
+        <View style={{ width: 46, gap: 2 }}>
           {timeline.blocks.map((block, index) => (
             <View key={`t-${index}`} style={{ height: blockHeight(block), paddingTop: 2 }}>
               <Text style={typography.tiny}>{clockTime(block.startsAt)}</Text>
