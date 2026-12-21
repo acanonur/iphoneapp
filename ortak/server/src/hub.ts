@@ -12,6 +12,7 @@
  */
 
 import type { PresenceEntry } from '../../shared/src/types.js';
+import type { Realtime } from './projectApi.js';
 
 export type { PresenceEntry };
 
@@ -32,7 +33,7 @@ interface Client {
 const PRESENCE_TTL_MS = 90_000;
 const OPEN = 1;
 
-export class Hub {
+export class Hub implements Realtime {
   private readonly clients = new Set<Client>();
   private readonly presence = new Map<string, Map<string, PresenceEntry>>();
 
@@ -86,6 +87,12 @@ export class Hub {
       if (entry.at < cutoff) roster.delete(userId);
     }
     return [...roster.values()];
+  }
+
+  disconnect(spaceId: string, userId: string): void {
+    for (const client of this.clients) {
+      if (client.spaceId === spaceId && client.userId === userId) client.socket.close();
+    }
   }
 
   private broadcastPresence(spaceId: string): void {

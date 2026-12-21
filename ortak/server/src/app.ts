@@ -3,9 +3,12 @@ import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import type { Config } from './config.js';
 import { Store, openDatabaseWithStatus } from './db.js';
+import { newInviteCode } from './store.js';
 import { SyncEngine } from './sync.js';
 import { SearchIndex } from './search.js';
 import { Hub } from './hub.js';
+import { OPEN_ROUTES, ProjectApi } from './projectApi.js';
+import { PAGE_HEADERS, invitePage } from './pages.js';
 import { ValidationError } from './entities.js';
 import type { Ctx } from './context.js';
 import { registerArchiveRoutes } from './routes/archive.js';
@@ -22,8 +25,11 @@ export interface App {
   close: () => Promise<void>;
 }
 
-/** Public routes: everything else needs a bearer token. */
-const OPEN_PATHS = new Set(['/health', '/api/spaces', '/api/spaces/join']);
+/**
+ * What this server offers on top of sharing: it keeps imported chats for the
+ * whole project, and it has the page an invite link opens.
+ */
+const FEATURES = ['archive', 'invite-page', 'leave'] as const;
 
 function bearerToken(request: FastifyRequest): string | undefined {
   const header = request.headers.authorization;
@@ -36,10 +42,25 @@ function bearerToken(request: FastifyRequest): string | undefined {
 export function buildApp(config: Config): App {
   const { db, needsReindex } = openDatabaseWithStatus(config.dbPath);
   const store = new Store(db);
-  const sync = new SyncEngine(db);
   const search = new SearchIndex(db);
+  const sync = new SyncEngine(db, { search });
   const hub = new Hub();
   const ctx: Ctx = { config, db, store, sync, search, hub };
+
+  const projects = new ProjectApi(store, sync, hub, {
+    features: FEATURES,
+    signupSecret: config.signupSecret,
+    // Every project is in this one database, so a code needs no directory: it
+    // is looked up where it is stored.
+    issueInviteCode: () => newInviteCode(),
+    retireInviteCode: () => undefined,
+    eraseProject: (spaceId) => {
+      db.transaction(() => {
+        search.removeSpace(spaceId);
+        store.deleteSpace(spaceId);
+      });
+    },
+  });
 
   // A schema change can force the FTS table to be recreated empty; refill it
   // from the entity tables before the first request arrives.
@@ -96,10 +117,10 @@ export function buildApp(config: Config): App {
     return reply.code(500).send({ error: 'internal_error', message: 'Something went wrong.' });
   });
 
-  // Bearer-token auth for every /api route that isn't in OPEN_PATHS.
+  // Bearer-token auth for every /api route that isn't how you get a token.
   fastify.addHook('onRequest', async (request, reply) => {
     const path = request.url.split('?')[0] ?? '';
-    if (!path.startsWith('/api') || OPEN_PATHS.has(path)) return;
+    if (!path.startsWith('/api') || OPEN_ROUTES.has(`${request.method} ${path}`)) return;
     if (path === '/api/ws') return; // the socket route authenticates itself
 
     const user = store.authenticate(bearerToken(request));
@@ -109,7 +130,8 @@ export function buildApp(config: Config): App {
     request.user = user;
   });
 
-  registerCoreRoutes(fastify, ctx);
+  registerProjectRoutes(fastify, projects);
+  registerCoreRoutes(fastify, ctx, projects);
   registerArchiveRoutes(fastify, ctx);
   registerTripRoutes(fastify, ctx);
   registerShoppingRoutes(fastify, ctx);
@@ -127,8 +149,58 @@ export function buildApp(config: Config): App {
   };
 }
 
-function registerCoreRoutes(app: FastifyInstance, ctx: Ctx): void {
-  const { store, sync, search, hub, config } = ctx;
+/** Hand the routes every host has in common to the code they share. */
+function registerProjectRoutes(app: FastifyInstance, projects: ProjectApi): void {
+  const routes: [method: 'GET' | 'POST' | 'DELETE', url: string][] = [
+    ['POST', '/api/spaces'],
+    ['POST', '/api/spaces/join'],
+    ['POST', '/api/spaces/rename'],
+    ['POST', '/api/spaces/rotate-invite'],
+    ['GET', '/api/me'],
+    ['POST', '/api/me'],
+    ['DELETE', '/api/me'],
+    ['DELETE', '/api/members/:memberId'],
+    ['GET', '/api/sync'],
+    ['POST', '/api/sync'],
+    ['POST', '/api/presence'],
+  ];
+
+  for (const [method, url] of routes) {
+    app.route({
+      method,
+      url,
+      handler: async (request, reply) => {
+        const [path, query] = request.url.split('?');
+        const response = await projects.handle({
+          method,
+          path: path!,
+          query: new URLSearchParams(query),
+          body: request.body,
+          user: request.user ?? null,
+        });
+        if (!response) return reply.callNotFound();
+        return reply.code(response.status).send(response.body);
+      },
+    });
+  }
+}
+
+/**
+ * The address this server was reached at.
+ *
+ * Goes into the button on the invite page, so the app talks to the server the
+ * invite came from. A proxy in front says so in the forwarded headers.
+ */
+function publicUrl(request: FastifyRequest): string {
+  const forwarded = (name: string): string | undefined =>
+    String(request.headers[name] ?? '').split(',')[0]?.trim() || undefined;
+  const protocol = forwarded('x-forwarded-proto') === 'https' ? 'https' : request.protocol;
+  const prefix = forwarded('x-forwarded-prefix')?.replace(/\/+$/, '') ?? '';
+  return `${protocol}://${forwarded('x-forwarded-host') ?? request.headers.host ?? ''}${prefix}`;
+}
+
+function registerCoreRoutes(app: FastifyInstance, ctx: Ctx, projects: ProjectApi): void {
+  const { store, search, hub, config } = ctx;
 
   app.get('/health', async () => ({
     ok: true,
@@ -137,157 +209,15 @@ function registerCoreRoutes(app: FastifyInstance, ctx: Ctx): void {
     time: Date.now(),
   }));
 
-  // -------------------------------------------------------------------------
-  // Spaces and membership
-  // -------------------------------------------------------------------------
-
-  /** Create a household and become its first member. */
-  app.post<{ Body: { spaceName: string; userName: string; baseCurrency?: string; signupSecret?: string } }>(
-    '/api/spaces',
-    {
-      schema: {
-        body: {
-          type: 'object',
-          required: ['spaceName', 'userName'],
-          additionalProperties: false,
-          properties: {
-            spaceName: { type: 'string', minLength: 1, maxLength: 100 },
-            userName: { type: 'string', minLength: 1, maxLength: 100 },
-            baseCurrency: { type: 'string', minLength: 3, maxLength: 3 },
-            signupSecret: { type: 'string', maxLength: 200 },
-          },
-        },
-      },
-    },
-    async (request, reply) => {
-      if (config.signupSecret && request.body.signupSecret !== config.signupSecret) {
-        return reply.code(403).send({ error: 'forbidden', message: 'Sign-up secret is wrong.' });
-      }
-
-      const space = store.createSpace(request.body.spaceName, request.body.baseCurrency ?? 'EUR');
-      const { user, token } = store.addMember(space.id, request.body.userName);
-      const full = store.getSpace(space.id)!;
-
-      return reply.code(201).send({
-        space: { id: full.id, name: full.name, baseCurrency: full.baseCurrency, inviteCode: full.inviteCode },
-        user,
-        // Shown once; the phone stores it and it is never returned again.
-        token,
-      });
-    },
-  );
-
-  /** Join an existing household with the invite code from the other phone. */
-  app.post<{ Body: { inviteCode: string; userName: string; signupSecret?: string } }>(
-    '/api/spaces/join',
-    {
-      schema: {
-        body: {
-          type: 'object',
-          required: ['inviteCode', 'userName'],
-          additionalProperties: false,
-          properties: {
-            inviteCode: { type: 'string', minLength: 4, maxLength: 20 },
-            userName: { type: 'string', minLength: 1, maxLength: 100 },
-            signupSecret: { type: 'string', maxLength: 200 },
-          },
-        },
-      },
-    },
-    async (request, reply) => {
-      if (config.signupSecret && request.body.signupSecret !== config.signupSecret) {
-        return reply.code(403).send({ error: 'forbidden', message: 'Sign-up secret is wrong.' });
-      }
-
-      const spaceId = store.findSpaceByInviteCode(request.body.inviteCode);
-      if (!spaceId) {
-        return reply.code(404).send({ error: 'not_found', message: 'That invite code does not exist.' });
-      }
-
-      const { user, token } = store.addMember(spaceId, request.body.userName);
-      const space = store.getSpace(spaceId)!;
-
-      return reply.code(201).send({
-        space: { id: space.id, name: space.name, baseCurrency: space.baseCurrency, inviteCode: space.inviteCode },
-        user,
-        token,
-      });
-    },
-  );
-
-  /** Who am I, who else is here, and what is the current revision. */
-  app.get('/api/me', async (request) => {
-    const space = store.getSpace(request.user.spaceId)!;
-    return {
-      user: request.user,
-      space: {
-        id: space.id,
-        name: space.name,
-        baseCurrency: space.baseCurrency,
-        inviteCode: space.inviteCode,
-      },
-      members: store.listMembers(space.id),
-      rev: sync.currentRev(space.id),
-      presence: hub.presenceFor(space.id),
-    };
+  /** What an invite link opens: the code, and a button that hands it to the app. */
+  app.get<{ Params: { code: string } }>('/j/:code', async (request, reply) => {
+    const { status, html } = invitePage({
+      code: request.params.code,
+      serverUrl: publicUrl(request),
+      storeUrl: config.storeUrl,
+    });
+    return reply.code(status).headers(PAGE_HEADERS).send(html);
   });
-
-  app.post<{ Body: { name: string } }>(
-    '/api/me',
-    {
-      schema: {
-        body: {
-          type: 'object',
-          required: ['name'],
-          additionalProperties: false,
-          properties: { name: { type: 'string', minLength: 1, maxLength: 100 } },
-        },
-      },
-    },
-    async (request) => {
-      store.renameMember(request.user.id, request.body.name);
-      return { ok: true, members: store.listMembers(request.user.spaceId) };
-    },
-  );
-
-  /** Rotate the invite code — the "we're done adding people" button. */
-  app.post('/api/spaces/rotate-invite', async (request) => ({
-    inviteCode: store.rotateInviteCode(request.user.spaceId),
-  }));
-
-  // -------------------------------------------------------------------------
-  // Sync
-  // -------------------------------------------------------------------------
-
-  app.get<{ Querystring: { since?: string; kinds?: string } }>('/api/sync', async (request) => {
-    const since = Number(request.query.since ?? 0);
-    const kinds = request.query.kinds
-      ? (request.query.kinds.split(',').filter((k) => (ENTITY_KINDS as readonly string[]).includes(k)) as EntityKind[])
-      : ENTITY_KINDS;
-    return sync.pull(request.user.spaceId, Number.isFinite(since) ? since : 0, kinds);
-  });
-
-  app.post<{ Body: { changes: Partial<Record<EntityKind, unknown[]>> } }>(
-    '/api/sync',
-    {
-      schema: {
-        body: {
-          type: 'object',
-          required: ['changes'],
-          additionalProperties: false,
-          properties: { changes: { type: 'object' } },
-        },
-      },
-    },
-    async (request) => {
-      const result = sync.push(request.user.spaceId, request.user.id, request.body.changes);
-      if (Object.keys(result.applied).length > 0) {
-        // Nudge the other phone. The pusher already knows, so it is skipped.
-        hub.publishRev(request.user.spaceId, result.rev, request.user.id);
-      }
-      return result;
-    },
-  );
 
   // -------------------------------------------------------------------------
   // Search
@@ -318,31 +248,8 @@ function registerCoreRoutes(app: FastifyInstance, ctx: Ctx): void {
   });
 
   // -------------------------------------------------------------------------
-  // Presence and realtime
+  // Realtime
   // -------------------------------------------------------------------------
-
-  /** Heartbeat: "I'm in the shop". Repeated by the app while the screen is open. */
-  app.post<{ Body: { context: string } }>(
-    '/api/presence',
-    {
-      schema: {
-        body: {
-          type: 'object',
-          required: ['context'],
-          additionalProperties: false,
-          properties: { context: { type: 'string', maxLength: 100 } },
-        },
-      },
-    },
-    async (request) => {
-      if (request.body.context) {
-        hub.setPresence(request.user.spaceId, request.user.id, request.user.name, request.body.context);
-      } else {
-        hub.clearPresence(request.user.spaceId, request.user.id);
-      }
-      return { entries: hub.presenceFor(request.user.spaceId) };
-    },
-  );
 
   /**
    * The realtime socket.
@@ -372,29 +279,11 @@ function registerCoreRoutes(app: FastifyInstance, ctx: Ctx): void {
         }
 
         const client = hub.add(socket, user.spaceId, user.id, user.name);
-        socket.send(JSON.stringify({ type: 'hello', rev: sync.currentRev(user.spaceId), userId: user.id }));
+        socket.send(projects.greeting(user));
 
         socket.on('message', (raw: Buffer | string) => {
-          let message: { type?: string; context?: string };
-          try {
-            message = JSON.parse(String(raw)) as { type?: string; context?: string };
-          } catch {
-            return;
-          }
-
-          if (message.type === 'presence' && typeof message.context === 'string') {
-            // An empty context means "I've stopped looking at that", the same
-            // as the HTTP endpoint treats it. Storing it verbatim left the
-            // other phone showing a blank presence chip forever.
-            const context = message.context.slice(0, 100).trim();
-            if (context) {
-              hub.setPresence(user.spaceId, user.id, user.name, context);
-            } else {
-              hub.clearPresence(user.spaceId, user.id);
-            }
-          } else if (message.type === 'ping') {
-            socket.send(JSON.stringify({ type: 'pong', rev: sync.currentRev(user.spaceId) }));
-          }
+          const answer = projects.hear(user, String(raw));
+          if (answer) socket.send(answer);
         });
 
         socket.on('close', () => hub.remove(client));

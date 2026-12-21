@@ -7,12 +7,12 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { DatabaseSync } from 'node:sqlite';
+import type { Db } from '../src/database.js';
 import { openDatabase, Store } from '../src/db.js';
 import { SyncEngine } from '../src/sync.js';
 import type { EntityKind } from '../../shared/src/types.js';
 
-let db: DatabaseSync;
+let db: Db;
 let spaceId: string;
 let userId: string;
 

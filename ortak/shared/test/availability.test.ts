@@ -5,6 +5,8 @@ import {
   findFreeSlots,
   busyMinutesByOwner,
   hasConflict,
+  planBusyUpdate,
+  type BusyBlockFields,
   type BusyInterval,
 } from '../src/availability.js';
 
@@ -304,5 +306,60 @@ describe('hasConflict', () => {
     expect(hasConflict(commitments, ['onur'], { startsAt: at(0, 10, 30), endsAt: at(0, 11, 30) })).toBe(true);
     expect(hasConflict(commitments, ['onur'], { startsAt: at(0, 11), endsAt: at(0, 12) })).toBe(false);
     expect(hasConflict(commitments, ['tugce'], { startsAt: at(0, 10), endsAt: at(0, 11) })).toBe(false);
+  });
+});
+
+describe('planBusyUpdate', () => {
+  const window = { windowStart: at(0, 0), windowEnd: at(7, 0) };
+  const meeting = { startsAt: at(1, 9), endsAt: at(1, 10), sourceCalendarId: 'work', externalId: 'm1' };
+  const lunch = { startsAt: at(2, 12), endsAt: at(2, 13), sourceCalendarId: 'work', externalId: 'l1' };
+
+  const publish = (published: BusyBlockFields[], blocks: (typeof meeting)[]) =>
+    planBusyUpdate('deniz', published, { ...window, blocks });
+
+  it('writes everything the first time and nothing the second', () => {
+    const first = publish([], [meeting, lunch]);
+    expect(first).toMatchObject({ incoming: 2, remove: [] });
+    expect(first.write).toHaveLength(2);
+    expect(publish(first.write, [meeting, lunch])).toEqual({ incoming: 2, write: [], remove: [] });
+  });
+
+  it('rewrites a meeting that moved, under the same id', () => {
+    const { write } = publish([], [meeting]);
+    const moved = publish(write, [{ ...meeting, startsAt: at(1, 11), endsAt: at(1, 12) }]);
+    expect(moved.write.map((b) => b.id)).toEqual([write[0]!.id]);
+    expect(moved.remove).toEqual([]);
+  });
+
+  it('takes back a meeting that was cancelled', () => {
+    const { write } = publish([], [meeting, lunch]);
+    const after = publish(write, [lunch]);
+    expect(after.write).toEqual([]);
+    expect(after.remove.map((b) => b.externalId)).toEqual(['m1']);
+  });
+
+  it('keeps every repeat of a weekly meeting, which all share one id', () => {
+    const repeats = [1, 3, 5].map((day) => ({ ...meeting, startsAt: at(day, 9), endsAt: at(day, 10) }));
+    const { write } = publish([], repeats);
+    expect(new Set(write.map((b) => b.id)).size).toBe(3);
+    expect(publish(write, repeats)).toEqual({ incoming: 3, write: [], remove: [] });
+    expect(publish(write, repeats.slice(1)).remove.map((b) => b.startsAt)).toEqual([at(1, 9)]);
+  });
+
+  it('clears away what is over', () => {
+    const { write } = publish([], [meeting]);
+    const over = { ...write[0]!, id: 'busy-over', startsAt: at(-9, 9), endsAt: at(-9, 10) };
+    expect(publish([...write, over], [meeting]).remove.map((b) => b.id)).toEqual(['busy-over']);
+  });
+
+  it('leaves other people, and later weeks, alone', () => {
+    const { write } = publish([], [meeting]);
+    const theirs = { ...write[0]!, id: 'busy-theirs', ownerId: 'ada' };
+    const later = { ...write[0]!, id: 'busy-later', startsAt: at(20, 9), endsAt: at(20, 10) };
+    expect(publish([theirs, later], []).remove).toEqual([]);
+  });
+
+  it('ignores an entry that ends before it starts', () => {
+    expect(publish([], [{ ...meeting, endsAt: meeting.startsAt }])).toEqual({ incoming: 0, write: [], remove: [] });
   });
 });

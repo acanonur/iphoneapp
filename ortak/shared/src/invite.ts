@@ -1,17 +1,16 @@
 /**
  * Invites: how a second person joins a project.
  *
- * The app has to know which server holds the project's data, but that is the
- * app's problem, not the household's. Asking for it on the first screen made
- * "where does this live?" the very first question anyone was asked, and put the
- * burden on the person least able to answer it — the one being invited, who has
- * only been handed a code.
+ * The app has to know which server holds a project, but that is the app's
+ * problem and nobody else's. Asking for it, even once, even politely, stops
+ * people at the first screen. So the address is built into the app, and an
+ * invite carries it along for the rare project that lives somewhere else.
+ * Nobody types or reads one.
  *
- * So an invite carries the address with it. The person who starts the project
- * configures the server once; everyone after them pastes one string and is
- * never asked. The string is a link, so tapping it in WhatsApp opens the app
- * with both fields already filled, and it is also readable enough to be typed
- * out or read down the phone if the link does not survive the trip.
+ * What gets sent is an ordinary web link, because that is the only kind a chat
+ * app will make tappable: a bare `ortak://` link arrives in WhatsApp as dead
+ * text. The page behind it shows the code and a button that opens the app. The
+ * code is short enough to type or read down the phone if all else fails.
  */
 
 /** Characters used by invite codes: no 0/O or 1/I/l to confuse. */
@@ -64,16 +63,28 @@ export function normaliseServerUrl(raw: string): string | null {
   }
 }
 
+interface Invite {
+  serverUrl: string;
+  inviteCode: string;
+}
+
 /**
- * The link that carries an invite.
+ * The link that opens the app directly.
  *
- * `ortak://join?...` rather than an https link: there is no website to host a
- * redirect, and a custom scheme opens the app directly on both platforms.
+ * This is what the button on the invite page points at, and what older versions
+ * of Hane sent as the invite itself, so it has to go on being understood.
  */
-export function buildJoinLink(input: { serverUrl: string; inviteCode: string }): string {
+export function buildJoinLink(input: Invite): string {
   const server = normaliseServerUrl(input.serverUrl) ?? input.serverUrl.trim();
   const code = normaliseInviteCode(input.inviteCode) ?? input.inviteCode.trim();
   return `ortak://join?code=${encodeURIComponent(code)}&server=${encodeURIComponent(server)}`;
+}
+
+/** The link to send someone: a web page with the app behind a button. */
+export function buildInviteLink(input: Invite): string {
+  const server = normaliseServerUrl(input.serverUrl) ?? input.serverUrl.trim();
+  const code = normaliseInviteCode(input.inviteCode) ?? input.inviteCode.trim();
+  return `${server}/j/${encodeURIComponent(code)}`;
 }
 
 /**
@@ -81,13 +92,13 @@ export function buildJoinLink(input: { serverUrl: string; inviteCode: string }):
  *
  * Written to survive being pasted into WhatsApp, where a bare link with no
  * explanation looks like something you should not tap.
+ *
+ * `page` is false for a server too old to have an invite page; its invites keep
+ * the app link they always had.
  */
-export function buildInviteMessage(input: {
-  serverUrl: string;
-  inviteCode: string;
-  spaceName?: string | null;
-  invitedBy?: string | null;
-}): string {
+export function buildInviteMessage(
+  input: Invite & { spaceName?: string | null; invitedBy?: string | null; page?: boolean },
+): string {
   const project = input.spaceName?.trim();
   const from = input.invitedBy?.trim();
   const code = normaliseInviteCode(input.inviteCode) ?? input.inviteCode.trim();
@@ -96,22 +107,29 @@ export function buildInviteMessage(input: {
     ? `Join ${project} on Hane${from ? ` — ${from} invited you` : ''}.`
     : `Join me on Hane${from ? ` — ${from}` : ''}.`;
 
-  return [
-    opening,
-    '',
-    'Open Hane and tap Join, then paste this:',
-    buildJoinLink({ serverUrl: input.serverUrl, inviteCode: input.inviteCode }),
-    '',
-    `Or type the code by hand: ${code}`,
-  ].join('\n');
+  if (input.page === false) {
+    return [
+      opening,
+      '',
+      'Open Hane and choose “Join with an invite”, then paste this:',
+      buildJoinLink(input),
+      '',
+      `Or type the code by hand: ${code}`,
+    ].join('\n');
+  }
+
+  return [opening, '', buildInviteLink(input), '', `Or open Hane, choose “Join with an invite” and type ${code}`].join(
+    '\n',
+  );
 }
 
 /**
  * Read an invite out of whatever someone pasted.
  *
- * Accepts a join link, a whole forwarded message with a link somewhere in it,
- * or a bare code. Either field may come back null: a bare code carries no
- * server, and a link missing its code is still worth the address it has.
+ * Accepts an invite page, an app link, a whole forwarded message with either
+ * somewhere in it, or a bare code. Either field may come back null: a bare code
+ * carries no server, and a link missing its code is still worth the address it
+ * has.
  */
 export function parseJoinInput(raw: string): JoinDetails {
   const text = raw.trim();
@@ -124,6 +142,14 @@ export function parseJoinInput(raw: string): JoinDetails {
     return {
       inviteCode: normaliseInviteCode(params.get('code') ?? ''),
       serverUrl: normaliseServerUrl(params.get('server') ?? ''),
+    };
+  }
+
+  const page = /(https?:\/\/[^\s<>"']+?)\/j\/([a-z0-9-]+)/i.exec(text);
+  if (page) {
+    return {
+      inviteCode: normaliseInviteCode(page[2]!),
+      serverUrl: normaliseServerUrl(page[1]!),
     };
   }
 

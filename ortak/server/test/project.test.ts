@@ -1,0 +1,144 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildApp, type App } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import { projectContract, type HostUnderTest } from './projectContract.js';
+
+let app: App;
+
+const host: HostUnderTest = {
+  async request(method, path, { token, body } = {}) {
+    const response = await app.fastify.inject({
+      method: method as 'GET',
+      url: path,
+      headers: {
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      payload: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const isJson = String(response.headers['content-type']).includes('json');
+    return { status: response.statusCode, text: response.payload, body: isJson ? response.json() : null };
+  },
+};
+
+function serve(env: Record<string, string> = {}): void {
+  app = buildApp(loadConfig({ DB_PATH: ':memory:', LINK_PREVIEWS: 'false', ...env } as never));
+}
+
+beforeEach(() => serve());
+afterEach(async () => {
+  await app.close();
+});
+
+describe('the Node server', () => {
+  projectContract(host);
+});
+
+describe('what only the Node server does', () => {
+  async function start(name: string): Promise<{ token: string; code: string }> {
+    const { body } = await host.request('POST', '/api/spaces', { body: { spaceName: name, userName: 'Ada' } });
+    return { token: body.token, code: body.space.inviteCode };
+  }
+
+  const CHAT = [
+    '16.08.2025, 14:03 - Ada: The boiler is leaking',
+    '16.08.2025, 14:05 - Deniz: Calling the plumber',
+  ].join('\n');
+
+  const importChat = (token: string) =>
+    host.request('POST', '/api/archive/import', { token, body: { content: CHAT, filename: 'WhatsApp Chat with Home.txt' } });
+  const messages = async (token: string) => {
+    const { body } = await host.request('GET', '/api/archive/chats', { token });
+    return (body.chats as { messageCount: number }[]).reduce((sum, chat) => sum + chat.messageCount, 0);
+  };
+
+  it('lets two projects keep the same group chat', async () => {
+    const home = await start('Home');
+    const holiday = await start('Holiday');
+    expect((await importChat(home.token)).body.addedCount).toBe(2);
+    expect((await importChat(holiday.token)).body.addedCount).toBe(2);
+    expect(await messages(home.token)).toBe(2);
+    expect(await messages(holiday.token)).toBe(2);
+  });
+
+  it('still recognises a chat imported before ids included the project', async () => {
+    const home = await start('Home');
+    await importChat(home.token);
+    // Put the ids back to how the first version wrote them.
+    const { parseWhatsAppExport } = await import('../../shared/src/whatsapp.js');
+    const fingerprints = parseWhatsAppExport(CHAT).messages.map((m) => m.fingerprint);
+    const rows = app.ctx.db.prepare('SELECT id FROM archive_messages ORDER BY sent_at').all();
+    rows.forEach((row, i) => {
+      app.ctx.db.prepare('UPDATE archive_messages SET id = ? WHERE id = ?').run(`wa-${fingerprints[i]}`, String(row.id));
+    });
+
+    expect((await importChat(home.token)).body).toMatchObject({ addedCount: 0, duplicateCount: 2 });
+    expect(await messages(home.token)).toBe(2);
+  });
+
+  it('pages back through a chat without losing or shuffling a busy minute', async () => {
+    const { token } = await start('Home');
+    const lines = Array.from({ length: 40 }, (_, i) => {
+      const minute = String(Math.floor(i / 7)).padStart(2, '0');
+      return `16.08.2025, 14:${minute} - Ada: message ${i}`;
+    });
+    await host.request('POST', '/api/archive/import', { token, body: { content: lines.join('\n'), chatName: 'Home' } });
+
+    const seen: string[] = [];
+    let before = '';
+    for (let page = 0; page < 40; page++) {
+      const { body } = await host.request('GET', `/api/archive/messages?chat=Home&limit=5${before}`, { token });
+      seen.unshift(...body.messages.map((m: { body: string }) => m.body));
+      before = `&before=${body.messages[0].sentAt}`;
+      if (!body.hasMore) break;
+    }
+    expect(seen).toEqual(lines.map((_, i) => `message ${i}`));
+  });
+
+  it('leaves nothing behind in the search index when a project ends', async () => {
+    const home = await start('Home');
+    const other = await start('Other');
+    for (const { token } of [home, other]) await importChat(token);
+    await host.request('DELETE', '/api/me', { token: home.token });
+
+    const count = (table: string) => app.ctx.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n;
+    expect(count('search_index')).toBe(2);
+    expect(count('search_docs')).toBe(2);
+    expect(count('archive_messages')).toBe(2);
+    expect(count('archive_imports')).toBe(1);
+    expect(count('users')).toBe(1);
+  });
+
+  it('finds a word with punctuation inside it', async () => {
+    const { token } = await start('Home');
+    await host.request('POST', '/api/sync', {
+      token,
+      body: { changes: { notes: [{ id: 'n1', updatedAt: 1, deleted: false, title: 'E-Mail an den Vermieter' }] } },
+    });
+    for (const q of ['e-mail', 'E-Ma', '"e mail"', 'vermieter e-mail']) {
+      const { body } = await host.request('GET', `/api/search?q=${encodeURIComponent(q)}`, { token });
+      expect([q, body.total]).toEqual([q, 1]);
+    }
+  });
+
+  it('asks for the sign-up secret only when it has one', async () => {
+    await app.close();
+    serve({ SIGNUP_SECRET: 'built-in' });
+    const attempt = (signupSecret?: string) =>
+      host.request('POST', '/api/spaces', { body: { spaceName: 'Home', userName: 'Ada', signupSecret } });
+    expect((await attempt()).status).toBe(403);
+    expect((await attempt('wrong')).status).toBe(403);
+    expect((await attempt('built-in')).status).toBe(201);
+  });
+
+  it('puts the address it was reached at on the invite page', async () => {
+    const { code } = await start('Home');
+    const page = await app.fastify.inject({
+      method: 'GET',
+      url: `/j/${code}`,
+      headers: { host: 'inner:8788', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'hane.example.com' },
+    });
+    expect(page.payload).toContain(encodeURIComponent('https://hane.example.com'));
+    expect(page.headers['content-security-policy']).toContain("default-src 'none'");
+  });
+});

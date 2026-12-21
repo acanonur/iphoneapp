@@ -313,32 +313,24 @@ export function toColumns(
   const deleted = row.deleted ? 1 : 0;
   const values: Record<string, unknown> = {};
 
-  // A tombstone only needs its sync fields; the payload may legitimately be gone,
-  // so missing columns fall back to a stored default rather than being rejected.
+  // A tombstone is only the news that a record is gone. Whatever content came
+  // with it is dropped on purpose: deleting a note should not leave its text
+  // sitting on the server for ever.
   for (const [name, field] of Object.entries(spec.fields)) {
-    if (deleted) {
-      const raw = row[name];
-      values[field.column] =
-        raw === undefined || raw === null
-          ? field.nullable
-            ? null
-            : defaultForType(field)
-          : coerceField(name, field, raw);
-    } else {
-      values[field.column] = coerceField(name, field, row[name]);
-    }
+    values[field.column] = deleted ? emptyValue(field) : coerceField(name, field, row[name]);
   }
 
   return { id: row.id, updatedAt: Math.trunc(row.updatedAt), deleted, values };
 }
 
 /**
- * A bindable placeholder for a column a tombstone didn't carry.
+ * What a tombstone stores in a column.
  *
  * Must return SQLite-compatible values — a raw `false` or `[]` from a field's
  * `fallback` cannot be bound as a parameter and would fail the whole push.
  */
-function defaultForType(field: FieldSpec): unknown {
+function emptyValue(field: FieldSpec): unknown {
+  if (field.nullable) return null;
   if (field.fallback !== undefined) {
     switch (field.type) {
       case 'bool':

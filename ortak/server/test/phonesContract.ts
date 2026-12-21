@@ -1,0 +1,548 @@
+/**
+ * Two phones and a server, all of it the real code.
+ *
+ * What the app does when it shares a project, run once against the Node server
+ * and once against the hosted service (see ../../cloud/test). Only the phone's
+ * storage and its reception are stand-ins.
+ */
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { ApiError, ProjectClient, type PullAnswer, type PushAnswer } from '../../shared/src/client.js';
+import { Documents } from '../../shared/src/documents.js';
+import { Projects, pendingCount, type Project } from '../../shared/src/projects.js';
+import type { EntityKind } from '../../shared/src/types.js';
+import { Folder } from '../../shared/test/folder.js';
+
+let nextId = 0;
+
+/** Reception that can be lost, and answers that can be held up on the way. */
+class Reception {
+  offline = false;
+  /** Everything this phone has sent, for checking what it has not. */
+  readonly sent: string[] = [];
+  beforePushArrives: () => void | Promise<void> = () => undefined;
+  beforePullArrives: () => void | Promise<void> = () => undefined;
+  /** Answer like a server from before pulls carried the project along. */
+  oldServer = false;
+
+  client(serverUrl: string, token: string | null): ProjectClient {
+    const reception = this;
+    const check = (): void => {
+      if (reception.offline) throw new ApiError('No reception', 0);
+    };
+    return new (class extends ProjectClient {
+      override async createSpace(input: Parameters<ProjectClient['createSpace']>[0]) {
+        check();
+        reception.sent.push(JSON.stringify(input));
+        return super.createSpace(input);
+      }
+      override async joinSpace(input: Parameters<ProjectClient['joinSpace']>[0]) {
+        check();
+        reception.sent.push(JSON.stringify(input));
+        return super.joinSpace(input);
+      }
+      override async leave(removeMine: boolean) {
+        check();
+        return super.leave(removeMine);
+      }
+      override async push(changes: Partial<Record<EntityKind, unknown[]>>): Promise<PushAnswer> {
+        check();
+        reception.sent.push(JSON.stringify(changes));
+        const answer = await super.push(changes);
+        await reception.beforePushArrives();
+        return answer;
+      }
+      override async pull(since: number, kinds?: readonly EntityKind[]): Promise<PullAnswer> {
+        check();
+        const answer = await super.pull(since, kinds);
+        await reception.beforePullArrives();
+        if (!reception.oldServer) return answer;
+        const { rev, serverTime, changes } = answer;
+        return { rev, serverTime, changes };
+      }
+    })(serverUrl, token);
+  }
+}
+
+class Phone {
+  readonly folder = new Folder();
+  readonly reception = new Reception();
+  projects!: Projects;
+
+  static async bought(): Promise<Phone> {
+    const phone = new Phone();
+    await phone.restart();
+    return phone;
+  }
+
+  /** What a screen does when something changes. */
+  onChange: () => void = () => undefined;
+
+  async restart(): Promise<void> {
+    this.projects?.flush();
+    this.projects = new Projects({
+      documents: new Documents(this.folder),
+      newId: (prefix = 'id') => `${prefix}-${process.pid}-${Date.now().toString(36)}-${++nextId}`,
+      onChange: () => this.onChange(),
+      connect: (serverUrl, token) => this.reception.client(serverUrl, token),
+      // Syncing is asked for by name in these tests, so it never surprises.
+      syncDelayMs: 3600_000,
+    });
+    await this.projects.open();
+  }
+
+  get active(): Project {
+    return this.projects.active;
+  }
+
+  get link() {
+    return this.projects.link(this.active.id);
+  }
+
+  edit(kind: EntityKind, row: { id: string } & Record<string, unknown>): void {
+    this.projects.edit(this.active.id, kind, [row]);
+  }
+
+  erase(kind: EntityKind, id: string): void {
+    this.projects.edit(this.active.id, kind, [], [id]);
+  }
+
+  sync(): Promise<void> {
+    return this.projects.sync(this.active.id);
+  }
+
+  titles(kind: EntityKind): unknown[] {
+    return Object.values(this.active.entities[kind]).map((row) => row.title ?? row.name).sort();
+  }
+
+  get people(): string[] {
+    return this.active.members.map((member) => member.name).sort();
+  }
+
+  /** Everything on screen, in a form two phones can be compared by. */
+  get contents(): unknown {
+    return Object.entries(this.active.entities)
+      .flatMap(([kind, rows]) => Object.values(rows).map((row) => `${kind} ${row.id} ${row.updatedAt} ${row.title ?? row.name ?? ''}`))
+      .sort();
+  }
+}
+
+export function phonesContract(server: { url: () => string }): void {
+  const phones: Phone[] = [];
+  const buy = async (): Promise<Phone> => {
+    const phone = await Phone.bought();
+    phones.push(phone);
+    return phone;
+  };
+
+  afterEach(() => {
+    // So that nothing is still waiting to be saved or sent.
+    for (const phone of phones.splice(0)) for (const p of phone.projects.all) phone.projects.forget(p.id);
+  });
+
+  const share = (phone: Phone, userName = 'Ada') =>
+    phone.projects.share(phone.active.id, { serverUrl: server.url(), userName });
+  const join = (phone: Phone, inviteCode: string, userName = 'Deniz') =>
+    phone.projects.join({ serverUrl: server.url(), inviteCode, userName });
+
+  /** Ada has a project, and Deniz is in it. */
+  async function together(): Promise<{ ada: Phone; deniz: Phone }> {
+    const ada = await buy();
+    ada.projects.start('Home');
+    await share(ada);
+    const deniz = await buy();
+    await join(deniz, ada.active.share!.inviteCode);
+    await ada.sync();
+    return { ada, deniz };
+  }
+
+  async function settle(...all: Phone[]): Promise<void> {
+    for (let i = 0; i < 2; i++) for (const phone of all) await phone.sync();
+  }
+
+  describe('sharing a project', () => {
+    it('brings everything in it to the person who joins', async () => {
+      const ada = await buy();
+      ada.projects.start('Holiday');
+      const me = ada.active.user.id;
+      ada.edit('events', { id: 'flight', title: 'Flight', startsAt: 1, endsAt: 2, allDay: false });
+      ada.edit('notes', { id: 'packing', title: 'Packing', body: 'Sun cream', linkedEventId: 'flight' });
+      ada.edit('tasks', { id: 'visa', title: 'Visa', assigneeId: me, done: false });
+      ada.edit('trips', { id: 'pot', name: 'Holiday pot', currency: 'EUR' });
+      ada.edit('tripMembers', { id: 'ada-in-pot', tripId: 'pot', name: 'Me', userId: me });
+      ada.edit('expenses', { id: 'taxi', tripId: 'pot', description: 'Taxi', amountCents: 3000, paidBy: 'ada-in-pot', spentAt: 1, splits: [{ memberId: 'ada-in-pot' }] });
+      ada.edit('tasks', { id: 'oops', title: 'Deleted before sharing' });
+      ada.erase('tasks', 'oops');
+
+      await share(ada);
+      await ada.sync();
+      expect(pendingCount(ada.active)).toBe(0);
+
+      const deniz = await buy();
+      await join(deniz, ada.active.share!.inviteCode);
+      expect(deniz.active.name).toBe('Holiday');
+      expect(deniz.people).toEqual(['Ada', 'Deniz']);
+      expect(deniz.titles('tasks')).toEqual(['Visa']);
+
+      // Whatever was Ada's on her own phone is Ada's for Deniz too.
+      const adaId = deniz.active.members.find((m) => m.name === 'Ada')!.id;
+      expect(deniz.active.entities.tasks.visa).toMatchObject({ assigneeId: adaId, createdBy: adaId });
+      expect(deniz.active.entities.tripMembers['ada-in-pot']).toMatchObject({ userId: adaId, name: 'Ada' });
+      expect(deniz.active.entities.expenses.taxi).toMatchObject({ paidBy: 'ada-in-pot', splits: [{ memberId: 'ada-in-pot' }] });
+      expect(deniz.active.entities.notes.packing).toMatchObject({ body: 'Sun cream', linkedEventId: 'flight' });
+
+      await ada.sync();
+      expect(ada.people).toEqual(['Ada', 'Deniz']);
+      expect(deniz.contents).toEqual(ada.contents);
+    });
+
+    it('never sends what is in Personal, or in a project nobody was invited to', async () => {
+      const { ada } = await together();
+      const { personal } = ada.projects;
+      ada.projects.edit(personal.id, 'notes', [{ id: 'diary', title: 'Diary', body: 'only mine' }]);
+      ada.projects.start('Surprise party');
+      ada.edit('notes', { id: 'plan', title: 'Balloons', body: 'only mine' });
+      await ada.projects.syncAll();
+      await ada.projects.sync(personal.id);
+      expect(ada.reception.sent.join()).not.toContain('only mine');
+      expect(ada.reception.sent.join()).not.toContain('Surprise party');
+      await expect(ada.projects.share(personal.id, { serverUrl: server.url(), userName: 'Ada' })).rejects.toThrow();
+    });
+
+    it('makes one shared project however often the button is pressed', async () => {
+      const ada = await buy();
+      ada.projects.start('Home');
+      await Promise.all([share(ada), share(ada), share(ada)]);
+      await share(ada);
+      expect(ada.reception.sent.filter((body) => body.includes('spaceName'))).toHaveLength(1);
+    });
+
+    it('stays as it was when there is no reception, and works the next time', async () => {
+      const ada = await buy();
+      ada.projects.start('Home');
+      ada.edit('notes', { id: 'n1', title: 'Boiler' });
+      ada.reception.offline = true;
+      await expect(share(ada)).rejects.toThrow('No reception');
+      expect(ada.active.share).toBeNull();
+      expect(ada.titles('notes')).toEqual(['Boiler']);
+      ada.reception.offline = false;
+      await share(ada);
+      expect(ada.active.share?.inviteCode).toMatch(/^\w{4}-\w{4}$/);
+    });
+
+    it('includes what was written while the server was answering', async () => {
+      const ada = await buy();
+      ada.projects.start('Home');
+      const work = share(ada);
+      ada.edit('notes', { id: 'late', title: 'Just in time' });
+      await work;
+      await ada.sync();
+      const deniz = await buy();
+      await join(deniz, ada.active.share!.inviteCode);
+      expect(deniz.titles('notes')).toEqual(['Just in time']);
+    });
+
+    it('moves a project with thousands of records', async () => {
+      const ada = await buy();
+      ada.projects.start('Archive');
+      const many = (kind: EntityKind, count: number) =>
+        ada.projects.edit(ada.active.id, kind, Array.from({ length: count }, (_, i) => ({ id: `${kind}-${i}`, title: `${kind} ${i}`, body: 'x'.repeat(200) })));
+      many('notes', 3500);
+      many('tasks', 3500);
+      await share(ada);
+      await ada.sync();
+      expect(pendingCount(ada.active)).toBe(0);
+      const deniz = await buy();
+      await join(deniz, ada.active.share!.inviteCode);
+      expect(Object.keys(deniz.active.entities.notes)).toHaveLength(3500);
+      expect(Object.keys(deniz.active.entities.tasks)).toHaveLength(3500);
+      expect(deniz.contents).toEqual(ada.contents);
+    });
+  });
+
+  describe('keeping in step', () => {
+    it('carries edits and deletions both ways', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('shoppingItems', { id: 'milk', name: 'Milk', checked: false });
+      await settle(ada, deniz);
+      deniz.edit('shoppingItems', { id: 'milk', checked: true });
+      deniz.edit('shoppingItems', { id: 'eggs', name: 'Eggs' });
+      await settle(deniz, ada);
+      expect(ada.active.entities.shoppingItems.milk).toMatchObject({ name: 'Milk', checked: true });
+      ada.erase('shoppingItems', 'milk');
+      await settle(ada, deniz);
+      expect(deniz.titles('shoppingItems')).toEqual(['Eggs']);
+      expect(ada.titles('shoppingItems')).toEqual(['Eggs']);
+    });
+
+    it('sends what was written without reception once there is some', async () => {
+      const { ada, deniz } = await together();
+      ada.reception.offline = true;
+      ada.edit('shoppingItems', { id: 'milk', name: 'Milk' });
+      await ada.sync();
+      expect(ada.link.online).toBe(false);
+      expect(pendingCount(ada.active)).toBe(1);
+      // Closed in the shop, opened again at home.
+      await ada.restart();
+      expect(pendingCount(ada.active)).toBe(1);
+      ada.reception.offline = false;
+      await settle(ada, deniz);
+      expect(ada.link.online).toBe(true);
+      expect(deniz.titles('shoppingItems')).toEqual(['Milk']);
+    });
+
+    it('keeps an edit made while the last one was being sent', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'First' });
+      ada.reception.beforePushArrives = () => {
+        ada.reception.beforePushArrives = () => undefined;
+        ada.edit('notes', { id: 'n1', title: 'Second' });
+      };
+      await ada.sync();
+      expect(ada.titles('notes')).toEqual(['Second']);
+      await settle(ada, deniz);
+      expect(deniz.titles('notes')).toEqual(['Second']);
+    });
+
+    it.each([
+      ['earlier', -5000, 'Ada'],
+      ['later', 5000, 'Deniz'],
+    ])('agrees when an edit crosses one stamped %s by the other phone', async (_when, skew, winner) => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'Start' });
+      await settle(ada, deniz);
+
+      // Deniz's clock is off, and their edit arrives while Ada is typing.
+      const real = Date.now;
+      Date.now = () => real() + 1000 + skew;
+      deniz.edit('notes', { id: 'n1', title: 'Deniz' });
+      Date.now = real;
+      await deniz.sync();
+      ada.reception.beforePullArrives = () => {
+        ada.reception.beforePullArrives = () => undefined;
+        Date.now = () => real() + 1000;
+        ada.edit('notes', { id: 'n1', title: 'Ada' });
+        Date.now = real;
+      };
+      await ada.sync();
+      await settle(ada, deniz);
+      expect(ada.titles('notes')).toEqual([winner]);
+      expect(deniz.contents).toEqual(ada.contents);
+    });
+
+    it('lets a deliberate edit win over one from a phone whose clock is ahead', async () => {
+      const { ada, deniz } = await together();
+      const real = Date.now;
+      Date.now = () => real() + 24 * 3600_000;
+      deniz.edit('notes', { id: 'n1', title: 'From tomorrow' });
+      Date.now = real;
+      await settle(deniz, ada);
+      ada.edit('notes', { id: 'n1', title: 'Corrected today' });
+      await settle(ada, deniz);
+      expect(ada.titles('notes')).toEqual(['Corrected today']);
+      expect(deniz.titles('notes')).toEqual(['Corrected today']);
+    });
+
+    it('reports a change nobody else can have, and gets on with the rest', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'huge', title: 'x'.repeat(600) });
+      ada.edit('notes', { id: 'fine', title: 'Fine' });
+      await ada.sync();
+      expect(ada.link.problem).toContain('One change could not be shared');
+      expect(pendingCount(ada.active)).toBe(0);
+      expect(ada.active.entities.notes.huge).toBeDefined();
+      await deniz.sync();
+      expect(deniz.titles('notes')).toEqual(['Fine']);
+    });
+
+    it('passes on new names for the project and the people in it', async () => {
+      const { ada, deniz } = await together();
+      await ada.projects.rename(ada.active.id, 'Our home');
+      await ada.projects.renameSelf(ada.active.id, 'Ada L.');
+      await deniz.sync();
+      expect(deniz.active.name).toBe('Our home');
+      expect(deniz.people).toEqual(['Ada L.', 'Deniz']);
+    });
+
+    it('still works with a server from before pulls carried the project along', async () => {
+      const { ada, deniz } = await together();
+      deniz.reception.oldServer = true;
+      await ada.projects.rename(ada.active.id, 'Our home');
+      ada.edit('notes', { id: 'n1', title: 'Boiler' });
+      await ada.sync();
+      await deniz.sync();
+      expect(deniz.active.name).toBe('Our home');
+      expect(deniz.people).toEqual(['Ada', 'Deniz']);
+      expect(deniz.titles('notes')).toEqual(['Boiler']);
+      expect(deniz.link.problem).toBeNull();
+    });
+
+    it('fetches once for a burst of news, and not at all for old news', async () => {
+      const { ada, deniz } = await together();
+      let pulls = 0;
+      ada.reception.beforePullArrives = () => void pulls++;
+      deniz.edit('notes', { id: 'n1', title: 'Boiler' });
+      await deniz.sync();
+      const { rev } = deniz.active.share!;
+      const { id } = ada.active;
+      await Promise.all([rev - 1, rev, rev].map((at) => ada.projects.catchUp(id, at)));
+      expect(ada.titles('notes')).toEqual(['Boiler']);
+      await ada.projects.catchUp(id, rev);
+      expect(pulls).toBe(1);
+
+      // News that arrives while a round is already fetching it.
+      deniz.edit('notes', { id: 'n1', title: 'New boiler' });
+      await deniz.sync();
+      const round = ada.sync();
+      await Promise.all([round, ada.projects.catchUp(id, deniz.active.share!.rev)]);
+      expect(ada.titles('notes')).toEqual(['New boiler']);
+      expect(pulls).toBe(2);
+    });
+
+    it('syncs again for whoever asks while it is under way, and only once for all of them', async () => {
+      const { ada } = await together();
+      let pulls = 0;
+      ada.reception.beforePullArrives = () => void pulls++;
+      const first = ada.sync();
+      const others = [ada.sync(), ada.sync(), ada.sync()];
+      await Promise.all([first, ...others]);
+      expect(pulls).toBe(2);
+    });
+
+    it('never has two rounds going at once, even if a screen asks in the middle of one', async () => {
+      const { ada } = await together();
+      let going = 0;
+      let most = 0;
+      let asked = 0;
+      ada.reception.beforePullArrives = async () => {
+        most = Math.max(most, ++going);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        going--;
+      };
+      ada.onChange = () => {
+        if (asked++ < 20) void ada.sync();
+      };
+      ada.edit('notes', { id: 'n1', title: 'Boiler' });
+      for (let i = 0; i < 5; i++) await ada.sync();
+      ada.onChange = () => undefined;
+      await ada.sync();
+      expect(asked).toBeGreaterThan(1);
+      expect(most).toBe(1);
+      expect(pendingCount(ada.active)).toBe(0);
+    });
+  });
+
+  describe('coming and going', () => {
+    it('does not put anyone in a project twice', async () => {
+      const { ada, deniz } = await together();
+      await join(deniz, ada.active.share!.inviteCode);
+      expect(deniz.projects.all).toHaveLength(2);
+      // Not even with a new code the phone has not heard of yet.
+      await ada.projects.rotateInvite(ada.active.id);
+      deniz.projects.activate(deniz.projects.personal.id);
+      await join(deniz, ada.active.share!.inviteCode);
+      expect(deniz.active.name).toBe('Home');
+      expect(deniz.projects.all).toHaveLength(2);
+      await settle(ada, deniz);
+      expect(ada.people).toEqual(['Ada', 'Deniz']);
+    });
+
+    it('does not let an old invite in', async () => {
+      const { ada } = await together();
+      const old = ada.active.share!.inviteCode;
+      await ada.projects.rotateInvite(ada.active.id);
+      const stranger = await buy();
+      await expect(join(stranger, old, 'Stranger')).rejects.toMatchObject({ status: 404 });
+      expect(stranger.projects.all).toHaveLength(1);
+    });
+
+    it('leaves what someone added, or takes it along, as they wish', async () => {
+      const { ada, deniz } = await together();
+      const third = await buy();
+      await join(third, ada.active.share!.inviteCode, 'Ece');
+      deniz.edit('notes', { id: 'from-deniz', title: 'From Deniz' });
+      third.edit('notes', { id: 'from-ece', title: 'From Ece' });
+
+      // Neither had synced yet. What stays still has to arrive.
+      await deniz.projects.leave(deniz.active.id, false);
+      await third.sync();
+      await third.projects.leave(third.active.id, true);
+      expect(deniz.projects.all.map((p) => p.name)).toEqual(['Personal']);
+      expect(third.active.personal).toBe(true);
+
+      await ada.sync();
+      expect(ada.people).toEqual(['Ada']);
+      expect(ada.titles('notes')).toEqual(['From Deniz']);
+    });
+
+    it('stays in the project if leaving did not work', async () => {
+      const { deniz } = await together();
+      deniz.reception.offline = true;
+      await expect(deniz.projects.leave(deniz.active.id, false)).rejects.toThrow('No reception');
+      expect(deniz.active.name).toBe('Home');
+    });
+
+    it('notices having been taken out, and can keep a copy', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('events', { id: 'party', title: 'Party', startsAt: 1, endsAt: 2 });
+      ada.edit('notes', { id: 'n1', title: 'Guests', linkedEventId: 'party' });
+      await settle(ada, deniz);
+      await ada.projects.removeMember(ada.active.id, deniz.active.user.id);
+      expect(ada.people).toEqual(['Ada']);
+
+      await deniz.sync();
+      expect(deniz.link.shutOut).toBe(true);
+      expect(deniz.titles('notes')).toEqual(['Guests']);
+
+      deniz.projects.keepAsOwn(deniz.active.id);
+      expect(deniz.active).toMatchObject({ name: 'Home', share: null });
+      expect(deniz.link.shutOut).toBe(false);
+      const [note] = Object.values(deniz.active.entities.notes);
+      expect(deniz.active.entities.events[String(note!.linkedEventId)]).toMatchObject({ title: 'Party' });
+
+      // The copy is a project like any other: it can be shared itself, without
+      // getting in the way of the one it came from.
+      await share(deniz, 'Deniz');
+      await deniz.sync();
+      expect(deniz.link.problem).toBeNull();
+      const guest = await buy();
+      await join(guest, deniz.active.share!.inviteCode, 'Guest');
+      expect(guest.titles('notes')).toEqual(['Guests']);
+      await ada.sync();
+      expect(ada.titles('notes')).toEqual(['Guests']);
+      expect(ada.people).toEqual(['Ada']);
+    });
+
+    it('can come back after having been taken out', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'Old' });
+      await settle(ada, deniz);
+      deniz.edit('notes', { id: 'n2', title: 'Never sent' });
+      await ada.projects.removeMember(ada.active.id, deniz.active.user.id);
+      ada.erase('notes', 'n1');
+      await ada.sync();
+      await deniz.sync();
+
+      await join(deniz, ada.active.share!.inviteCode);
+      expect(deniz.projects.all.map((p) => p.name)).toEqual(['Personal', 'Home']);
+      expect(deniz.link.shutOut).toBe(false);
+      await settle(deniz, ada);
+      expect(deniz.titles('notes')).toEqual(['Never sent']);
+      expect(ada.titles('notes')).toEqual(['Never sent']);
+      expect(ada.people).toEqual(['Ada', 'Deniz']);
+    });
+
+    it('has several projects going at once, and keeps them apart', async () => {
+      const { ada, deniz } = await together();
+      ada.projects.start('Work');
+      await share(ada);
+      ada.edit('notes', { id: 'w1', title: 'Work note' });
+      const home = ada.projects.all.find((p) => p.name === 'Home')!;
+      ada.projects.edit(home.id, 'notes', [{ id: 'h1', title: 'Home note' }]);
+      await ada.projects.syncAll();
+      await deniz.sync();
+      expect(deniz.titles('notes')).toEqual(['Home note']);
+      expect(ada.projects.all.map((p) => p.name)).toEqual(['Personal', 'Home', 'Work']);
+    });
+  });
+}

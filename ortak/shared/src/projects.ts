@@ -1,0 +1,1082 @@
+/**
+ * Everything one phone holds, project by project.
+ *
+ * Hane starts as one person's calendar and lists: a project called Personal
+ * that is there from the first second, lives on the phone and is never shared.
+ * Other projects can be started next to it. They live on the phone too, until
+ * somebody is invited; from then on a server passes changes along.
+ *
+ * Whether a project is shared or not, screens read and write it the same way.
+ * Every edit lands here at once and is saved to the phone. If the project is
+ * shared, the edit is also queued, and the queue is worked off whenever there
+ * is a connection. That order matters in the places this app gets used most, a
+ * supermarket basement and a holiday abroad.
+ *
+ * Nothing in here knows about React or about iOS, so it can be tested as it is,
+ * with two of these standing in for two phones.
+ */
+
+import {
+  DEFAULT_CALENDAR_SETTINGS,
+  type CalendarSettings,
+  type DeviceCopy,
+} from './calendarWork.js';
+import { PhoneArchive, ServerArchive, type ChatArchive } from './chatArchive.js';
+import {
+  ApiError,
+  ProjectClient,
+  type PullAnswer,
+  type PushAnswer,
+  type Session,
+  type SpaceInfo,
+} from './client.js';
+import type { Documents } from './documents.js';
+import { normaliseInviteCode, normaliseServerUrl } from './invite.js';
+import { recordsToMove, recordsToShare, type CarriedRows, type MoveGroup } from './transfer.js';
+import { ENTITY_KINDS, type EntityKind, type Member, type PresenceEntry } from './types.js';
+
+/** The kinds a project is made of. Chats are kept apart; see chatArchive.ts. */
+export const PROJECT_KINDS: readonly EntityKind[] = ENTITY_KINDS.filter((kind) => kind !== 'archiveMessages');
+
+export interface ProjectRecord {
+  id: string;
+  updatedAt: number;
+  deleted: boolean;
+  createdBy?: string;
+  [field: string]: unknown;
+}
+
+export type Records = Record<EntityKind, Record<string, ProjectRecord>>;
+
+/** How a project reaches the other people in it. */
+export interface Share {
+  serverUrl: string;
+  token: string;
+  spaceId: string;
+  inviteCode: string;
+  /** What the server can do beyond sharing; null when it is too old to say. */
+  features: readonly string[] | null;
+  /** How far this phone has caught up. */
+  rev: number;
+}
+
+/** What this phone does with a project's plans and to-dos. Never leaves it. */
+export interface OnThisPhone {
+  settings: CalendarSettings;
+  /** Entries this phone has written into its own calendar. */
+  calendarCopies: DeviceCopy[];
+  /** Reminders this phone has made from to-dos. */
+  reminderCopies: DeviceCopy[];
+}
+
+export interface Project {
+  /** Only meaningful on this phone, and stays the same when it is shared. */
+  id: string;
+  name: string;
+  personal: boolean;
+  baseCurrency: string;
+  createdAt: number;
+  /** Whoever owns this phone, as this project knows them. */
+  user: Member;
+  /** Everyone in it, `user` included. */
+  members: Member[];
+  entities: Records;
+  /** Changes the server has not confirmed. Always empty while not shared. */
+  pending: Records;
+  /** Null while the project exists on this phone only. */
+  share: Share | null;
+  phone: OnThisPhone;
+}
+
+/** How things stand with a shared project right now. Not saved. */
+export interface Link {
+  online: boolean;
+  lastSyncAt: number | null;
+  /** Something the person should know about, in words. */
+  problem: string | null;
+  /** The server does not know this phone any more: taken out, or project gone. */
+  shutOut: boolean;
+  presence: PresenceEntry[];
+}
+
+/** What the app remembers about itself rather than about a project. */
+interface AppMemory {
+  activeId: string | null;
+  /** Filled in wherever a name is asked for, so it is only typed once. */
+  userName: string;
+  /** Hints the person has closed. */
+  closedHints: string[];
+}
+
+/** What the app saved before it could hold more than one project. */
+export interface LegacyState {
+  serverUrl?: string;
+  token?: string | null;
+  user?: Member | null;
+  space?: SpaceInfo | null;
+  members?: Member[];
+  entities?: Partial<Records>;
+  pending?: Partial<Records>;
+  settings?: Partial<CalendarSettings>;
+  /** To-do id → the reminder made from it. */
+  reminders?: Record<string, string>;
+}
+
+export interface ProjectsOptions {
+  documents: Documents;
+  newId: (prefix?: string) => string;
+  /** Called after every change, however small. */
+  onChange?: () => void;
+  connect?: (serverUrl: string, token: string | null) => ProjectClient;
+  saveDelayMs?: number;
+  syncDelayMs?: number;
+}
+
+const FORMAT = 1;
+const APP_DOCUMENT = 'app';
+const PROJECT_PREFIX = 'project-';
+const NAME_MAX = 100;
+
+const SAVE_DELAY_MS = 400;
+const SYNC_DELAY_MS = 600;
+/** How soon to try again when the phone would not save. */
+const SAVE_RETRY_MS = 5_000;
+
+/** What goes into one request, so a big project moves in steps that arrive. */
+const BATCH_ROWS = 400;
+const BATCH_CHARS = 400_000;
+
+const NEW_LINK: Link = {
+  online: true,
+  lastSyncAt: null,
+  problem: null,
+  shutOut: false,
+  presence: [],
+};
+
+// ---------------------------------------------------------------------------
+// Working on one project
+// ---------------------------------------------------------------------------
+
+export function emptyRecords(): Records {
+  return Object.fromEntries(ENTITY_KINDS.map((kind) => [kind, {}])) as Records;
+}
+
+function keyed(rows: CarriedRows): Records {
+  const records = emptyRecords();
+  for (const [kind, list] of Object.entries(rows) as [EntityKind, ProjectRecord[]][]) {
+    records[kind] = Object.fromEntries(list.map((row) => [row.id, row]));
+  }
+  return records;
+}
+
+export function isShared(project: Project): project is Project & { share: Share } {
+  return project.share !== null;
+}
+
+export function pendingCount(project: Project): number {
+  return PROJECT_KINDS.reduce((sum, kind) => sum + Object.keys(project.pending[kind]).length, 0);
+}
+
+/**
+ * The stamp for an edit made now.
+ *
+ * It decides conflicts, so it is the moment the person acted. But it is always
+ * later than the version they were looking at, even if that came from a phone
+ * whose clock runs ahead: an edit made on purpose must never lose to what it
+ * was replacing.
+ */
+function stamp(before: ProjectRecord | undefined): number {
+  return Math.max(Date.now(), (before?.updatedAt ?? 0) + 1);
+}
+
+function withEdits(
+  project: Project,
+  kind: EntityKind,
+  rows: readonly (Partial<ProjectRecord> & { id: string })[],
+  gone: readonly string[],
+): Project {
+  const live = { ...project.entities[kind] };
+  const queue = { ...project.pending[kind] };
+
+  for (const row of rows) {
+    const before = live[row.id];
+    const next: ProjectRecord = {
+      createdBy: project.user.id,
+      ...before,
+      ...row,
+      updatedAt: stamp(before ?? queue[row.id]),
+      deleted: false,
+    };
+    live[row.id] = next;
+    if (project.share) queue[row.id] = next;
+  }
+
+  for (const id of gone) {
+    const before = live[id];
+    if (!before) continue;
+    delete live[id];
+    // A tombstone, so the other phones hear about it. It carries no content.
+    if (project.share) queue[id] = { id, updatedAt: stamp(before), deleted: true };
+  }
+
+  return {
+    ...project,
+    entities: { ...project.entities, [kind]: live },
+    pending: { ...project.pending, [kind]: queue },
+  };
+}
+
+interface Batch {
+  changes: Partial<Record<EntityKind, ProjectRecord[]>>;
+  /** What each row looked like when it was sent, by its stamp. */
+  sent: Map<string, number>;
+}
+
+function nextBatch(project: Project): Batch | null {
+  const batch: Batch = { changes: {}, sent: new Map() };
+  let chars = 0;
+
+  for (const kind of PROJECT_KINDS) {
+    for (const row of Object.values(project.pending[kind])) {
+      const size = JSON.stringify(row).length;
+      const full = batch.sent.size >= BATCH_ROWS || chars + size > BATCH_CHARS;
+      if (full && batch.sent.size > 0) return batch;
+      (batch.changes[kind] ??= []).push(row);
+      batch.sent.set(`${kind}:${row.id}`, row.updatedAt);
+      chars += size;
+    }
+  }
+  return batch.sent.size > 0 ? batch : null;
+}
+
+/**
+ * Take a batch the server has dealt with out of the queue.
+ *
+ * All of it, whether it was accepted, outdated or refused: sending any of it
+ * again would get the same answer. Except for rows that were edited again while
+ * the request was on its way, because that newer version has not been sent.
+ */
+function withoutBatch(project: Project, batch: Batch): Project {
+  const pending = { ...project.pending };
+  for (const [kind, rows] of Object.entries(batch.changes) as [EntityKind, ProjectRecord[]][]) {
+    const queue = { ...pending[kind] };
+    for (const { id } of rows) {
+      if (queue[id]?.updatedAt === batch.sent.get(`${kind}:${id}`)) delete queue[id];
+    }
+    pending[kind] = queue;
+  }
+  return { ...project, pending };
+}
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Apply news from the server. Returns the same object if there was none. */
+function withNews(project: Project & { share: Share }, answer: PullAnswer): Project {
+  let next: Project & { share: Share } = project;
+
+  for (const kind of PROJECT_KINDS) {
+    const rows = answer.changes[kind];
+    if (!rows?.length) continue;
+    const live = { ...next.entities[kind] };
+    const queue = { ...next.pending[kind] };
+    for (const row of rows as ProjectRecord[]) {
+      // Edited here while the answer was on its way. The server settles such
+      // things by the later stamp, so this has to come to the same conclusion:
+      // it will not send this row again, and it will not take ours either.
+      const queued = queue[row.id];
+      if (queued && queued.updatedAt > row.updatedAt) continue;
+      delete queue[row.id];
+
+      if (row.deleted) delete live[row.id];
+      else live[row.id] = row;
+    }
+    next = {
+      ...next,
+      entities: { ...next.entities, [kind]: live },
+      pending: { ...next.pending, [kind]: queue },
+    };
+  }
+
+  const share: Share = {
+    ...project.share,
+    rev: answer.rev,
+    inviteCode: answer.space?.inviteCode ?? project.share.inviteCode,
+    features: answer.features ?? project.share.features,
+  };
+  if (!same(share, project.share)) next = { ...next, share };
+
+  if (answer.members && !same(answer.members, project.members)) {
+    const user = answer.members.find((member) => member.id === project.user.id) ?? project.user;
+    next = { ...next, members: answer.members, user };
+  }
+  if (answer.space && (answer.space.name !== next.name || answer.space.baseCurrency !== next.baseCurrency)) {
+    next = { ...next, name: answer.space.name, baseCurrency: answer.space.baseCurrency };
+  }
+  return next;
+}
+
+function shareFrom(session: Session, serverUrl: string): Share {
+  return {
+    serverUrl,
+    token: session.token,
+    spaceId: session.space.id,
+    inviteCode: session.space.inviteCode,
+    features: session.features ?? null,
+    rev: 0,
+  };
+}
+
+/** Give every record a new id, wherever the old one is mentioned. */
+function withNewIds(project: Project, newId: () => string): Project {
+  const ids = new Map<string, string>();
+  for (const kind of PROJECT_KINDS) {
+    for (const id of Object.keys(project.entities[kind])) ids.set(id, newId());
+  }
+  const replace = (_key: string, value: unknown): unknown =>
+    typeof value === 'string' ? (ids.get(value) ?? value) : value;
+
+  const renamed = (copies: DeviceCopy[]): DeviceCopy[] =>
+    copies.map((copy) => ({ ...copy, id: ids.get(copy.id) ?? copy.id }));
+
+  const entities = emptyRecords();
+  for (const kind of PROJECT_KINDS) {
+    const rows = JSON.parse(JSON.stringify(Object.values(project.entities[kind])), replace) as ProjectRecord[];
+    entities[kind] = Object.fromEntries(rows.map((row) => [row.id, row]));
+  }
+  return {
+    ...project,
+    entities,
+    phone: {
+      ...project.phone,
+      calendarCopies: renamed(project.phone.calendarCopies),
+      reminderCopies: renamed(project.phone.reminderCopies),
+    },
+  };
+}
+
+/** Bring a saved project up to what this version expects, or refuse it. */
+function restore(saved: Partial<Project> & { format?: number }): Project | null {
+  if (!saved || typeof saved !== 'object' || !saved.id || !saved.user) return null;
+  // Written by a newer version of the app. Better left alone than half read.
+  if ((saved.format ?? 0) > FORMAT) return null;
+  return {
+    id: saved.id,
+    name: saved.name ?? '',
+    personal: saved.personal ?? false,
+    baseCurrency: saved.baseCurrency ?? 'EUR',
+    createdAt: saved.createdAt ?? 0,
+    user: saved.user,
+    members: saved.members ?? [saved.user],
+    entities: { ...emptyRecords(), ...saved.entities },
+    pending: { ...emptyRecords(), ...saved.pending },
+    share: saved.share ?? null,
+    phone: {
+      settings: { ...DEFAULT_CALENDAR_SETTINGS, ...saved.phone?.settings },
+      calendarCopies: saved.phone?.calendarCopies ?? [],
+      reminderCopies: saved.phone?.reminderCopies ?? [],
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// All of them together
+// ---------------------------------------------------------------------------
+
+export class Projects {
+  private readonly documents: Documents;
+  private readonly newId: (prefix?: string) => string;
+  private readonly onChange: () => void;
+  private readonly connect: (serverUrl: string, token: string | null) => ProjectClient;
+  private readonly saveDelayMs: number;
+  private readonly syncDelayMs: number;
+
+  private readonly byId = new Map<string, Project>();
+  private readonly links = new Map<string, Link>();
+  private memory: AppMemory = { activeId: null, userName: '', closedHints: [] };
+
+  /** Documents that have changed since they were last saved. */
+  private readonly unsaved = new Set<string>();
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The round of syncing under way, and the one waiting behind it. */
+  private readonly rounds = new Map<string, Promise<void>>();
+  private readonly nextRounds = new Map<string, Promise<void>>();
+  private readonly sharing = new Map<string, Promise<void>>();
+
+  private readonly clients = new Map<string, ProjectClient>();
+  private readonly phoneArchive: PhoneArchive;
+  private readonly serverArchives = new Map<ProjectClient, ServerArchive>();
+
+  /** The phone would not save. Usually it is full. */
+  saveFailed = false;
+  /** Saved projects that could not be read. Their files are left as they are. */
+  unreadable = 0;
+
+  constructor(options: ProjectsOptions) {
+    this.documents = options.documents;
+    this.newId = options.newId;
+    this.onChange = options.onChange ?? (() => undefined);
+    this.connect = options.connect ?? ((serverUrl, token) => new ProjectClient(serverUrl, token));
+    this.saveDelayMs = options.saveDelayMs ?? SAVE_DELAY_MS;
+    this.syncDelayMs = options.syncDelayMs ?? SYNC_DELAY_MS;
+    this.phoneArchive = new PhoneArchive(this.documents, () => this.newId());
+  }
+
+  // -- opening the app -------------------------------------------------------
+
+  /** Read what is on the phone. Afterwards there is always a personal project. */
+  async open(legacy: LegacyState | null = null): Promise<void> {
+    await Promise.all(
+      this.documents.names(PROJECT_PREFIX).map(async (name) => {
+        const loaded = await this.documents.load<Partial<Project>>(name);
+        const project = loaded.status === 'ok' ? restore(loaded.value) : null;
+        if (project) this.byId.set(project.id, project);
+        else this.unreadable++;
+      }),
+    );
+
+    const memory = await this.documents.load<Partial<AppMemory>>(APP_DOCUMENT);
+    if (memory.status === 'ok') this.memory = { ...this.memory, ...memory.value };
+
+    if (!this.all.some((project) => project.personal)) {
+      this.put(this.blank({ name: 'Personal', personal: true }));
+    }
+    if (legacy) this.adopt(legacy);
+    this.flush();
+    this.onChange();
+  }
+
+  /** Turn the one shared project of the first version into one of several. */
+  private adopt(legacy: LegacyState): void {
+    const { token, user, space, serverUrl } = legacy;
+    if (!token || !user || !space || !serverUrl) return;
+    // Already done, but the app was closed before the old copy was cleared away.
+    if (this.all.some((project) => project.share?.spaceId === space.id)) return;
+
+    const live = emptyRecords();
+    const pending = emptyRecords();
+    for (const kind of PROJECT_KINDS) {
+      for (const row of Object.values(legacy.entities?.[kind] ?? {})) {
+        if (!row.deleted) live[kind][row.id] = row;
+      }
+      for (const row of Object.values(legacy.pending?.[kind] ?? {})) {
+        pending[kind][row.id] = row.deleted ? { id: row.id, updatedAt: row.updatedAt, deleted: true } : row;
+      }
+    }
+
+    const project: Project = {
+      ...this.blank({ name: space.name }),
+      baseCurrency: space.baseCurrency,
+      user,
+      members: legacy.members ?? [user],
+      entities: live,
+      pending,
+      // From the beginning: it costs one bigger pull, and puts right anything
+      // the old version may have missed.
+      share: { serverUrl, token, spaceId: space.id, inviteCode: space.inviteCode, features: null, rev: 0 },
+      phone: {
+        settings: { ...DEFAULT_CALENDAR_SETTINGS, ...legacy.settings },
+        calendarCopies: [],
+        reminderCopies: Object.entries(legacy.reminders ?? {}).map(([id, nativeId]) => ({
+          id,
+          nativeId,
+          place: legacy.settings?.reminderListId ?? '',
+          version: 0,
+        })),
+      },
+    };
+    this.put(project);
+    this.remember({ activeId: project.id });
+    this.rememberName(user.name);
+  }
+
+  // -- looking ---------------------------------------------------------------
+
+  /** Personal first, then in the order they were added. */
+  get all(): Project[] {
+    return [...this.byId.values()].sort(
+      (a, b) => Number(b.personal) - Number(a.personal) || a.createdAt - b.createdAt,
+    );
+  }
+
+  get personal(): Project {
+    return this.all[0]!;
+  }
+
+  get active(): Project {
+    return this.byId.get(this.memory.activeId ?? '') ?? this.personal;
+  }
+
+  get(id: string): Project | undefined {
+    return this.byId.get(id);
+  }
+
+  link(id: string): Link {
+    return this.links.get(id) ?? NEW_LINK;
+  }
+
+  get userName(): string {
+    return this.memory.userName;
+  }
+
+  get closedHints(): readonly string[] {
+    return this.memory.closedHints;
+  }
+
+  /** The connection a shared project uses, or null for one that is not. */
+  client(id: string): ProjectClient | null {
+    const share = this.byId.get(id)?.share;
+    if (!share) return null;
+    const known = this.clients.get(share.token);
+    if (known) return known;
+    const client = this.connect(share.serverUrl, share.token);
+    this.clients.set(share.token, client);
+    return client;
+  }
+
+  /**
+   * Where a project's chats are kept.
+   *
+   * On this phone, except for a household whose own server keeps an archive for
+   * everybody. A server too old to say what it can do is one of those.
+   */
+  archive(id: string): ChatArchive {
+    const client = this.client(id);
+    const features = this.byId.get(id)?.share?.features;
+    if (!client || (features && !features.includes('archive'))) return this.phoneArchive;
+    const archive = this.serverArchives.get(client) ?? new ServerArchive(client);
+    this.serverArchives.set(client, archive);
+    return archive;
+  }
+
+  // -- changing things -------------------------------------------------------
+
+  /** Create, change and delete records of one kind. */
+  edit(
+    id: string,
+    kind: EntityKind,
+    rows: readonly (Partial<ProjectRecord> & { id: string })[],
+    gone: readonly string[] = [],
+  ): void {
+    const project = this.byId.get(id);
+    if (!project || (rows.length === 0 && gone.length === 0)) return;
+    this.put(withEdits(project, kind, rows, gone));
+    if (project.share) this.syncSoon(id);
+  }
+
+  /** Change what this phone does with a project's plans and to-dos. */
+  setOnThisPhone(id: string, change: Partial<OnThisPhone>): void {
+    const project = this.byId.get(id);
+    if (project) this.put({ ...project, phone: { ...project.phone, ...change } });
+  }
+
+  /**
+   * Note which entries were just written into the phone's calendar or
+   * reminders, and which were taken out.
+   *
+   * Each goes with its record, in whichever project that is by now: writing
+   * takes a moment, and in that moment a plan can be moved or deleted. Returns
+   * the entries whose record is gone, so that they can be taken out again.
+   */
+  noteCopies(
+    list: 'calendarCopies' | 'reminderCopies',
+    written: readonly DeviceCopy[],
+    removed: readonly DeviceCopy[],
+  ): DeviceCopy[] {
+    const kind: EntityKind = list === 'calendarCopies' ? 'events' : 'tasks';
+    const homeless = new Set(written);
+
+    for (const { id, entities, phone } of this.all) {
+      const here = written.filter((copy) => entities[kind][copy.id]);
+      for (const copy of here) homeless.delete(copy);
+
+      const superseded = new Set(here.map((copy) => copy.id));
+      const gone = new Set(removed.map((copy) => copy.nativeId));
+      const kept = phone[list].filter((copy) => !superseded.has(copy.id) && !gone.has(copy.nativeId));
+      if (here.length === 0 && kept.length === phone[list].length) continue;
+      this.setOnThisPhone(id, { [list]: [...kept, ...here] });
+    }
+    return [...homeless];
+  }
+
+  activate(id: string): void {
+    if (!this.byId.has(id) || this.active.id === id) return;
+    this.remember({ activeId: id });
+    this.onChange();
+    void this.sync(id);
+  }
+
+  closeHint(hint: string): void {
+    if (this.memory.closedHints.includes(hint)) return;
+    this.remember({ closedHints: [...this.memory.closedHints, hint] });
+    this.onChange();
+  }
+
+  /**
+   * Start another project, on this phone, and switch to it.
+   *
+   * `bring` moves things over from Personal: they belong to the new project
+   * from then on, entries in the phone's calendar included.
+   */
+  start(name: string, options: { userName?: string; bring?: readonly MoveGroup[] } = {}): Project {
+    if (options.userName?.trim()) this.rememberName(options.userName);
+    const personal = this.personal;
+    const blank = this.blank({ name });
+    const moving = recordsToMove(personal.entities, options.bring ?? [], {
+      from: { userId: personal.user.id },
+      to: { userId: blank.user.id, name: blank.user.name },
+    });
+
+    const moved = new Set(Object.values(moving).flatMap((rows) => rows.map((row) => row.id)));
+    const { calendarCopies, reminderCopies } = personal.phone;
+    const project: Project = {
+      ...blank,
+      entities: keyed(moving),
+      phone: {
+        ...blank.phone,
+        calendarCopies: calendarCopies.filter((copy) => moved.has(copy.id)),
+        reminderCopies: reminderCopies.filter((copy) => moved.has(copy.id)),
+      },
+    };
+
+    // Safely in its new place before it leaves the old one. If the phone is
+    // full this throws, and nothing has moved.
+    this.documents.save(documentOf(project.id), { format: FORMAT, ...project });
+    this.byId.set(project.id, project);
+
+    if (moved.size > 0) {
+      const entities = { ...personal.entities };
+      for (const kind of Object.keys(moving) as EntityKind[]) {
+        entities[kind] = Object.fromEntries(
+          Object.entries(entities[kind]).filter(([recordId]) => !moved.has(recordId)),
+        );
+      }
+      this.put({
+        ...personal,
+        entities,
+        phone: {
+          ...personal.phone,
+          calendarCopies: calendarCopies.filter((copy) => !moved.has(copy.id)),
+          reminderCopies: reminderCopies.filter((copy) => !moved.has(copy.id)),
+        },
+      });
+    }
+
+    this.remember({ activeId: project.id });
+    this.flush();
+    this.onChange();
+    return project;
+  }
+
+  // -- sharing ---------------------------------------------------------------
+
+  /**
+   * Make a project shareable, so that it has an invite.
+   *
+   * Everything in it goes to the server. Does nothing if that has already
+   * happened, and once only however often the button is pressed.
+   */
+  share(id: string, options: { serverUrl: string; userName: string; signupSecret?: string }): Promise<void> {
+    const underWay = this.sharing.get(id);
+    if (underWay) return underWay;
+    const work = this.shareNow(id, options).finally(() => this.sharing.delete(id));
+    this.sharing.set(id, work);
+    return work;
+  }
+
+  private async shareNow(
+    id: string,
+    { serverUrl, userName, signupSecret }: { serverUrl: string; userName: string; signupSecret?: string },
+  ): Promise<void> {
+    const before = this.byId.get(id);
+    if (!before || before.share) return;
+    if (before.personal) throw new Error('The personal project is never shared.');
+
+    const url = normaliseServerUrl(serverUrl) ?? '';
+    this.rememberName(userName);
+    const session = await this.connect(url, null).createSpace({
+      spaceName: before.name,
+      userName: userName.trim(),
+      baseCurrency: before.baseCurrency,
+      signupSecret,
+    });
+
+    // Read again: there may have been edits while the server was answering.
+    const project = this.byId.get(id);
+    if (!project) return;
+    const entities = keyed(
+      recordsToShare(project.entities, {
+        from: { userId: project.user.id },
+        to: { userId: session.user.id, name: session.user.name },
+      }),
+    );
+    this.put({
+      ...project,
+      user: session.user,
+      members: [session.user],
+      entities,
+      pending: entities,
+      share: shareFrom(session, url),
+    });
+    this.flush();
+    void this.sync(id);
+  }
+
+  /** Join somebody else's project and switch to it. */
+  async join(options: {
+    inviteCode: string;
+    serverUrl: string;
+    userName: string;
+    signupSecret?: string;
+  }): Promise<Project> {
+    const url = normaliseServerUrl(options.serverUrl) ?? '';
+    const code = normaliseInviteCode(options.inviteCode) ?? options.inviteCode;
+    const known = this.all.find(({ share }) => share?.inviteCode === code && share.serverUrl === url);
+    if (known && !this.link(known.id).shutOut) {
+      this.activate(known.id);
+      return known;
+    }
+
+    this.rememberName(options.userName);
+    const session = await this.connect(url, null).joinSpace({
+      inviteCode: code,
+      userName: options.userName.trim(),
+      signupSecret: options.signupSecret,
+    });
+
+    const twin = this.all.find(({ share }) => share?.spaceId === session.space.id && share.serverUrl === url);
+    if (twin && !this.link(twin.id).shutOut) {
+      // In it already, behind a code that has since changed. Being in it twice
+      // would only confuse the others.
+      await this.connect(url, session.token).leave(false).catch(() => undefined);
+      this.activate(twin.id);
+      return twin;
+    }
+
+    const project: Project = {
+      ...(twin ?? this.blank({ name: session.space.name })),
+      name: session.space.name,
+      baseCurrency: session.space.baseCurrency,
+      user: session.user,
+      members: [session.user],
+      // Back in after having been taken out: what the server has now counts,
+      // apart from edits it has never seen.
+      entities: twin
+        ? (Object.fromEntries(
+            ENTITY_KINDS.map((kind) => [
+              kind,
+              Object.fromEntries(Object.entries(twin.pending[kind]).filter(([, row]) => !row.deleted)),
+            ]),
+          ) as Records)
+        : emptyRecords(),
+      share: shareFrom(session, url),
+    };
+    this.links.delete(project.id);
+    this.put(project);
+    this.remember({ activeId: project.id });
+    this.flush();
+    this.onChange();
+    await this.sync(project.id);
+    return this.byId.get(project.id) ?? project;
+  }
+
+  /**
+   * Leave a shared project. `removeMine` also takes back everything this person
+   * added. When the last person leaves, the project is deleted for good.
+   */
+  async leave(id: string, removeMine: boolean): Promise<void> {
+    const project = this.byId.get(id);
+    const client = this.client(id);
+    if (!project || !client) return;
+
+    // What is meant to stay for the others has to get there first.
+    if (!removeMine && pendingCount(project) > 0) await this.sync(id);
+    try {
+      await client.leave(removeMine);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.isRefused)) throw error;
+      // Not in it any more as it is.
+    }
+    this.forget(id);
+  }
+
+  /** Take a project off this phone. For one that is not shared, delete it. */
+  forget(id: string): void {
+    const project = this.byId.get(id);
+    if (!project || project.personal) return;
+    clearTimeout(this.syncTimers.get(id));
+    this.syncTimers.delete(id);
+    if (project.share) this.clients.delete(project.share.token);
+    this.byId.delete(id);
+    this.links.delete(id);
+    this.unsaved.delete(id);
+    this.documents.remove(documentOf(id));
+    this.onChange();
+  }
+
+  /** Go on alone with a project the server no longer lets this phone into. */
+  keepAsOwn(id: string): void {
+    const project = this.byId.get(id);
+    if (!project?.share) return;
+    this.links.delete(id);
+    this.put({
+      // New ids, because the old ones still belong to the shared project. That
+      // would get in the way if this copy were ever shared itself.
+      ...withNewIds(project, () => this.newId()),
+      members: [project.user],
+      pending: emptyRecords(),
+      share: null,
+    });
+    this.flush();
+  }
+
+  async rename(id: string, name: string): Promise<void> {
+    const text = name.trim().slice(0, NAME_MAX);
+    if (!text) return;
+    await this.client(id)?.renameSpace(text);
+    const project = this.byId.get(id);
+    if (project) this.put({ ...project, name: text });
+  }
+
+  /** Change what this person is called, here and wherever a name is asked for. */
+  async renameSelf(id: string, name: string): Promise<void> {
+    const text = name.trim().slice(0, NAME_MAX);
+    if (!text) return;
+    await this.client(id)?.renameSelf(text);
+    const project = this.byId.get(id);
+    if (project) this.put(withUserName(project, text));
+    this.rememberName(text);
+    this.onChange();
+  }
+
+  /** Take someone out who is not there any more, or never should have been. */
+  async removeMember(id: string, memberId: string): Promise<void> {
+    await this.client(id)?.removeMember(memberId);
+    await this.sync(id);
+  }
+
+  /** Replace the invite code. The old one stops working. */
+  async rotateInvite(id: string): Promise<void> {
+    const answer = await this.client(id)?.rotateInvite();
+    const project = this.byId.get(id);
+    if (answer && project?.share) {
+      this.put({ ...project, share: { ...project.share, inviteCode: answer.inviteCode } });
+      this.flush();
+    }
+  }
+
+  // -- keeping in step -------------------------------------------------------
+
+  /** What the open connection notices between two rounds of syncing. */
+  setLink(id: string, change: Partial<Link>): void {
+    const link = this.link(id);
+    const next = { ...link, ...change };
+    if (!this.byId.has(id) || same(link, next)) return;
+    this.links.set(id, next);
+    this.onChange();
+  }
+
+  async syncAll(): Promise<void> {
+    await Promise.all(this.all.filter(isShared).map((project) => this.sync(project.id)));
+  }
+
+  /** The server says it is at `rev`. Fetch what is missing, if anything is. */
+  async catchUp(id: string, rev: number): Promise<void> {
+    // The round under way may well be fetching it already.
+    await this.rounds.get(id);
+    const known = this.byId.get(id)?.share?.rev;
+    if (known === undefined || rev <= known) return;
+    // And one that began just now is sure to.
+    await (this.rounds.get(id) ?? this.sync(id));
+  }
+
+  private syncSoon(id: string): void {
+    clearTimeout(this.syncTimers.get(id));
+    this.syncTimers.set(
+      id,
+      setTimeout(() => {
+        this.syncTimers.delete(id);
+        void this.sync(id);
+      }, this.syncDelayMs),
+    );
+  }
+
+  /**
+   * Make sure a round of syncing starts after this moment, and resolve when it
+   * is done. Never rejects; `link` says how it went.
+   *
+   * Rounds of one project never overlap, or one could undo what the other just
+   * applied. Whoever asks while one is under way shares the next.
+   */
+  sync(id: string): Promise<void> {
+    if (!this.byId.get(id)?.share || this.link(id).shutOut) return Promise.resolve();
+    const waiting = this.nextRounds.get(id);
+    if (waiting) return waiting;
+
+    const begin = (): Promise<void> => {
+      // Not until it is on record. What a round does is noticed by the screens,
+      // and they may well ask for another there and then.
+      const round = Promise.resolve()
+        .then(() => this.round(id))
+        .finally(() => this.rounds.delete(id));
+      this.rounds.set(id, round);
+      return round;
+    };
+    const underWay = this.rounds.get(id);
+    if (!underWay) return begin();
+
+    const next = underWay.then(() => {
+      this.nextRounds.delete(id);
+      return begin();
+    });
+    this.nextRounds.set(id, next);
+    return next;
+  }
+
+  /**
+   * Send, then fetch. In that order, so that an edit made offline is on the
+   * server before it is asked what is new; the other way round, the older copy
+   * it has would come back and replace the edit.
+   */
+  private async round(id: string): Promise<void> {
+    const client = this.client(id);
+    if (!client) return;
+
+    try {
+      const refused: PushAnswer['errors'] = [];
+      for (let batch = this.batchFor(id); batch; batch = this.batchFor(id)) {
+        const answer = await client.push(batch.changes);
+        const project = this.byId.get(id);
+        if (!project) return;
+        refused.push(...answer.errors);
+        this.put(withoutBatch(project, batch));
+      }
+
+      for (;;) {
+        const since = this.byId.get(id)?.share?.rev;
+        if (since === undefined) return;
+        const answer = await client.pull(since, PROJECT_KINDS);
+        // A server from before this was part of every answer has to be asked.
+        const news = answer.space ? answer : { ...answer, ...(await client.me()), rev: answer.rev };
+
+        const project = this.byId.get(id);
+        if (!project || !isShared(project)) return;
+        const next = withNews(project, news);
+        if (next !== project) this.put(next);
+        if (!answer.more || answer.rev <= since) break;
+      }
+
+      this.setLink(id, {
+        online: true,
+        lastSyncAt: Date.now(),
+        problem: refused.length > 0 ? describeRefusal(refused) : null,
+      });
+    } catch (error) {
+      if (!(error instanceof ApiError)) this.setLink(id, { problem: String(error) });
+      else if (error.isRefused) this.setLink(id, { shutOut: true, presence: [] });
+      else if (error.isTransient) this.setLink(id, { online: false });
+      else this.setLink(id, { online: true, problem: error.message });
+    }
+  }
+
+  private batchFor(id: string): Batch | null {
+    const project = this.byId.get(id);
+    return project?.share ? nextBatch(project) : null;
+  }
+
+  // -- saving ----------------------------------------------------------------
+
+  /** Save everything that has changed. Call when the app may be closed. */
+  flush(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+
+    for (const id of [...this.unsaved]) {
+      try {
+        if (id === APP_DOCUMENT) this.documents.save(APP_DOCUMENT, this.memory);
+        else this.documents.save(documentOf(id), { format: FORMAT, ...this.byId.get(id)! });
+        this.unsaved.delete(id);
+      } catch {
+        // Still in memory, and tried again shortly.
+      }
+    }
+
+    const failed = this.unsaved.size > 0;
+    if (failed) this.saveTimer = setTimeout(() => this.flush(), SAVE_RETRY_MS);
+    if (failed !== this.saveFailed) {
+      this.saveFailed = failed;
+      this.onChange();
+    }
+  }
+
+  private saveSoon(document: string): void {
+    this.unsaved.add(document);
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => this.flush(), this.saveDelayMs);
+  }
+
+  private put(project: Project): void {
+    this.byId.set(project.id, project);
+    this.saveSoon(project.id);
+    this.onChange();
+  }
+
+  private remember(change: Partial<AppMemory>): void {
+    this.memory = { ...this.memory, ...change };
+    this.saveSoon(APP_DOCUMENT);
+  }
+
+  private rememberName(name: string): void {
+    const text = name.trim().slice(0, NAME_MAX);
+    if (!text) return;
+    if (text !== this.memory.userName) this.remember({ userName: text });
+    if (this.personal.user.name !== text) this.put(withUserName(this.personal, text));
+  }
+
+  private blank(given: { name: string; personal?: boolean }): Project {
+    const id = this.newId();
+    const createdAt = Date.now();
+    const user: Member = {
+      id: this.newId('me'),
+      spaceId: id,
+      name: this.memory.userName,
+      color: '',
+      createdAt,
+    };
+    // Someone who has their plans copied into their calendar wants that for the
+    // next project too. What is in their calendar stays their own business.
+    const settings = given.personal
+      ? DEFAULT_CALENDAR_SETTINGS
+      : { ...this.personal.phone.settings, availabilityCalendarIds: [], shareBusyTitles: false };
+    return {
+      id,
+      name: given.name.trim().slice(0, NAME_MAX),
+      personal: given.personal ?? false,
+      baseCurrency: this.all[0]?.baseCurrency ?? 'EUR',
+      createdAt,
+      user,
+      members: [user],
+      entities: emptyRecords(),
+      pending: emptyRecords(),
+      share: null,
+      phone: { settings, calendarCopies: [], reminderCopies: [] },
+    };
+  }
+}
+
+const documentOf = (id: string): string => `${PROJECT_PREFIX}${id}`;
+
+function withUserName(project: Project, name: string): Project {
+  const user = { ...project.user, name };
+  return {
+    ...project,
+    user,
+    members: project.members.map((member) => (member.id === user.id ? user : member)),
+  };
+}
+
+function describeRefusal(errors: PushAnswer['errors']): string {
+  const what = errors.length === 1 ? 'One change' : `${errors.length} changes`;
+  return `${what} could not be shared: ${errors[0]!.message}`;
+}

@@ -1,6 +1,11 @@
 /**
  * Database schema.
  *
+ * Split by who needs it. `CORE_SCHEMA_SQL` is a project and its records, which
+ * is all that sharing takes; it runs unchanged on the Node server and inside
+ * the hosted service (see ../../cloud). `EXTRAS_SCHEMA_SQL` is what the Node
+ * server adds on top: search, the shopping history and calendar bookkeeping.
+ *
  * Every syncable table carries the same five columns — id, space_id, rev,
  * updated_at, deleted, created_by — so one generic delta-sync engine can move
  * all of them (see sync.ts). `rev` is assigned by the server from a per-space
@@ -25,10 +30,13 @@ export const SYNC_COLUMNS = `
   created_by  TEXT    NOT NULL
 `;
 
-export const SCHEMA_SQL = `
+/** Settings of the connection rather than of the data; Node only. */
+export const PRAGMAS_SQL = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
+`;
 
+export const CORE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -79,20 +87,6 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_space_rev ON events(space_id, rev);
 CREATE INDEX IF NOT EXISTS events_span ON events(space_id, starts_at);
-
--- Which native calendar entry each member's phone created for a shared event.
--- Keyed per (event, user) because Onur mirrors into iCloud and Tugce into
--- Google, and each device needs its own native id to update rather than
--- duplicate on the next edit.
-CREATE TABLE IF NOT EXISTS calendar_mirrors (
-  event_id          TEXT    NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-  user_id           TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  calendar_id       TEXT    NOT NULL,
-  external_event_id TEXT    NOT NULL,
-  mirrored_rev      INTEGER NOT NULL,
-  updated_at        INTEGER NOT NULL,
-  PRIMARY KEY (event_id, user_id)
-);
 
 -- Time each member is already committed to, read from their own device
 -- calendars. This is what makes the calendar two-way: without it the app can
@@ -173,19 +167,6 @@ CREATE TABLE IF NOT EXISTS shopping_items (
 CREATE INDEX IF NOT EXISTS shopping_space_rev ON shopping_items(space_id, rev);
 CREATE INDEX IF NOT EXISTS shopping_live ON shopping_items(space_id, run_id, checked);
 
--- A completed shopping run, so "what did we spend at Rewe last month" survives
--- clearing the live list.
-CREATE TABLE IF NOT EXISTS shopping_runs (
-  id           TEXT PRIMARY KEY,
-  space_id     TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
-  store        TEXT,
-  total_cents  INTEGER NOT NULL DEFAULT 0,
-  item_count   INTEGER NOT NULL DEFAULT 0,
-  completed_at INTEGER NOT NULL,
-  completed_by TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS shopping_runs_space ON shopping_runs(space_id, completed_at DESC);
-
 CREATE TABLE IF NOT EXISTS links (
   ${SYNC_COLUMNS},
   url         TEXT NOT NULL,
@@ -219,20 +200,6 @@ CREATE TABLE IF NOT EXISTS archive_messages (
 CREATE INDEX IF NOT EXISTS archive_space_rev ON archive_messages(space_id, rev);
 CREATE INDEX IF NOT EXISTS archive_chat ON archive_messages(space_id, chat_name, sent_at DESC);
 CREATE INDEX IF NOT EXISTS archive_starred ON archive_messages(space_id, starred, sent_at DESC);
-
-CREATE TABLE IF NOT EXISTS archive_imports (
-  id            TEXT PRIMARY KEY,
-  space_id      TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
-  chat_name     TEXT NOT NULL,
-  filename      TEXT NOT NULL,
-  message_count INTEGER NOT NULL,
-  added_count   INTEGER NOT NULL DEFAULT 0,
-  first_at      INTEGER,
-  last_at       INTEGER,
-  created_at    INTEGER NOT NULL,
-  created_by    TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS archive_imports_space ON archive_imports(space_id, created_at DESC);
 
 -- ---------------------------------------------------------------------------
 -- Trips and expenses
@@ -289,6 +256,49 @@ CREATE TABLE IF NOT EXISTS settlements (
 );
 CREATE INDEX IF NOT EXISTS settlements_space_rev ON settlements(space_id, rev);
 CREATE INDEX IF NOT EXISTS settlements_trip ON settlements(trip_id);
+`;
+
+export const EXTRAS_SCHEMA_SQL = `
+-- Which native calendar entry each member's phone created for a shared event.
+-- Keyed per (event, user) because Onur mirrors into iCloud and Tugce into
+-- Google, and each device needs its own native id to update rather than
+-- duplicate on the next edit.
+CREATE TABLE IF NOT EXISTS calendar_mirrors (
+  event_id          TEXT    NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  user_id           TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  calendar_id       TEXT    NOT NULL,
+  external_event_id TEXT    NOT NULL,
+  mirrored_rev      INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL,
+  PRIMARY KEY (event_id, user_id)
+);
+
+-- A completed shopping run, so "what did we spend at Rewe last month" survives
+-- clearing the live list.
+CREATE TABLE IF NOT EXISTS shopping_runs (
+  id           TEXT PRIMARY KEY,
+  space_id     TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+  store        TEXT,
+  total_cents  INTEGER NOT NULL DEFAULT 0,
+  item_count   INTEGER NOT NULL DEFAULT 0,
+  completed_at INTEGER NOT NULL,
+  completed_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shopping_runs_space ON shopping_runs(space_id, completed_at DESC);
+
+CREATE TABLE IF NOT EXISTS archive_imports (
+  id            TEXT PRIMARY KEY,
+  space_id      TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+  chat_name     TEXT NOT NULL,
+  filename      TEXT NOT NULL,
+  message_count INTEGER NOT NULL,
+  added_count   INTEGER NOT NULL DEFAULT 0,
+  first_at      INTEGER,
+  last_at       INTEGER,
+  created_at    INTEGER NOT NULL,
+  created_by    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS archive_imports_space ON archive_imports(space_id, created_at DESC);
 
 -- ---------------------------------------------------------------------------
 -- Unified search

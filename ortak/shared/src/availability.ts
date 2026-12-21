@@ -12,6 +12,9 @@
  * pure and works on epoch milliseconds.
  */
 
+import type { BusyBlock } from './types.js';
+import { stableHash } from './whatsapp.js';
+
 export interface Interval {
   startsAt: number;
   endsAt: number;
@@ -230,4 +233,89 @@ export function hasConflict(
       b.startsAt < proposed.endsAt &&
       b.endsAt > proposed.startsAt,
   );
+}
+
+/** One commitment as a phone reads it out of its own calendars. */
+export interface CalendarBlock extends Interval {
+  allDay?: boolean;
+  label?: string | null;
+  sourceCalendarId?: string | null;
+  externalId?: string | null;
+}
+
+/** A busy block without the fields the sync engine stamps on. */
+export type BusyBlockFields = Pick<
+  BusyBlock,
+  'id' | 'ownerId' | 'startsAt' | 'endsAt' | 'allDay' | 'label' | 'sourceCalendarId' | 'externalId'
+>;
+
+/**
+ * Work out what publishing a phone's calendar actually changes.
+ *
+ * A phone says "between these two dates, here is everything I have on", and the
+ * answer is the blocks to write and the ones to take back. Saying the whole
+ * window at once is what makes a cancelled meeting correct: it shows up as an
+ * absence, which a list of changes would miss.
+ *
+ * Ids are derived from the owner and the native event id (or the times, when a
+ * calendar gives no stable id), so publishing an unchanged calendar changes
+ * nothing. Almost every publish says exactly what the last one did, and writing
+ * those rows anyway would wake the other phones for no news.
+ */
+export function planBusyUpdate<T extends BusyBlockFields>(
+  ownerId: string,
+  published: readonly T[],
+  update: { windowStart: number; windowEnd: number; blocks: readonly CalendarBlock[] },
+): { incoming: number; write: BusyBlockFields[]; remove: T[] } {
+  const blocks = update.blocks.filter((block) => block.endsAt > block.startsAt);
+  const keyOf = (block: CalendarBlock): string =>
+    block.externalId
+      ? `${block.sourceCalendarId ?? ''}|${block.externalId}`
+      : `${block.startsAt}|${block.endsAt}|${block.label ?? ''}`;
+
+  // Every repeat of a weekly meeting has the same id in the phone's calendar,
+  // so there it takes the time as well to tell them apart.
+  const seen = new Map<string, number>();
+  for (const block of blocks) seen.set(keyOf(block), (seen.get(keyOf(block)) ?? 0) + 1);
+
+  const incoming = blocks.map((block): BusyBlockFields => {
+    const key = keyOf(block);
+    const unique = seen.get(key)! > 1 ? `${key}|${block.startsAt}` : key;
+    return {
+      id: `busy-${stableHash(`${ownerId}|${unique}`)}`,
+      ownerId,
+      startsAt: block.startsAt,
+      endsAt: block.endsAt,
+      allDay: block.allDay ?? false,
+      label: block.label ?? null,
+      sourceCalendarId: block.sourceCalendarId ?? null,
+      externalId: block.externalId ?? null,
+    };
+  });
+
+  const existing = new Map(
+    published
+      .filter((block) => block.ownerId === ownerId && block.startsAt < update.windowEnd)
+      .map((block) => [block.id, block]),
+  );
+  const keep = new Set(incoming.map((block) => block.id));
+
+  return {
+    incoming: incoming.length,
+    write: incoming.filter((block) => {
+      const previous = existing.get(block.id);
+      return (
+        !previous ||
+        previous.startsAt !== block.startsAt ||
+        previous.endsAt !== block.endsAt ||
+        Boolean(previous.allDay) !== block.allDay ||
+        (previous.label ?? null) !== block.label ||
+        (previous.sourceCalendarId ?? null) !== block.sourceCalendarId ||
+        (previous.externalId ?? null) !== block.externalId
+      );
+    }),
+    // Anything published before that is no longer there has been cancelled or
+    // deleted on the phone, or is simply over and of no use to anyone.
+    remove: [...existing.values()].filter((block) => !keep.has(block.id)),
+  };
 }

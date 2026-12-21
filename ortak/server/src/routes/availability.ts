@@ -18,21 +18,20 @@
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../context.js';
 import { ENTITY_SPECS, fromRow } from '../entities.js';
-import { stableHash } from '../../../shared/src/whatsapp.js';
-import { findFreeSlots, busyMinutesByOwner, type BusyInterval } from '../../../shared/src/availability.js';
+import {
+  busyMinutesByOwner,
+  findFreeSlots,
+  planBusyUpdate,
+  type BusyBlockFields,
+  type BusyInterval,
+  type CalendarBlock,
+} from '../../../shared/src/availability.js';
 
 interface PublishBody {
   /** The window this publish is authoritative for. */
   windowStart: number;
   windowEnd: number;
-  blocks: {
-    startsAt: number;
-    endsAt: number;
-    allDay?: boolean;
-    label?: string | null;
-    sourceCalendarId?: string | null;
-    externalId?: string | null;
-  }[];
+  blocks: CalendarBlock[];
 }
 
 interface SlotsBody {
@@ -140,19 +139,13 @@ function loadSharedCommitments(ctx: Ctx, spaceId: string, from: number, to: numb
 }
 
 export function registerAvailabilityRoutes(app: FastifyInstance, ctx: Ctx): void {
-  /**
-   * Replace this member's busy blocks for a window.
-   *
-   * Ids are derived from the owner and the native event id (or the times, when
-   * a calendar gives no stable id), so republishing an unchanged calendar is
-   * idempotent and does not churn the revision counter.
-   */
+  /** Replace this member's busy blocks for a window. See `planBusyUpdate`. */
   app.post<{ Body: PublishBody }>(
     '/api/availability/publish',
     { schema: PUBLISH_SCHEMA },
     async (request, reply) => {
       const { spaceId, id: userId } = request.user;
-      const { windowStart, windowEnd, blocks } = request.body;
+      const { windowStart, windowEnd } = request.body;
 
       if (windowEnd <= windowStart) {
         return reply
@@ -160,89 +153,28 @@ export function registerAvailabilityRoutes(app: FastifyInstance, ctx: Ctx): void
           .send({ error: 'invalid_window', message: 'windowEnd must be after windowStart.' });
       }
 
-      const now = Date.now();
-      const incoming = blocks
-        .filter((b) => b.endsAt > b.startsAt)
-        .map((b) => {
-          const key = b.externalId
-            ? `${b.sourceCalendarId ?? ''}|${b.externalId}`
-            : `${b.startsAt}|${b.endsAt}|${b.label ?? ''}`;
-          return {
-            id: `busy-${stableHash(`${userId}|${key}`)}`,
-            updatedAt: now,
-            deleted: false,
-            ownerId: userId,
-            startsAt: b.startsAt,
-            endsAt: b.endsAt,
-            allDay: b.allDay ?? false,
-            label: b.label ?? null,
-            sourceCalendarId: b.sourceCalendarId ?? null,
-            externalId: b.externalId ?? null,
-          };
-        });
-
-      const keep = new Set(incoming.map((b) => b.id));
-
-      const existing = new Map(
-        (
-          ctx.db
-            .prepare(
-              `SELECT * FROM busy_blocks
-               WHERE space_id = ? AND owner_id = ? AND deleted = 0
-                 AND ends_at > ? AND starts_at < ?`,
-            )
-            .all(spaceId, userId, windowStart, windowEnd) as Record<string, unknown>[]
+      const published = ctx.db
+        .prepare(
+          `SELECT * FROM busy_blocks
+           WHERE space_id = ? AND owner_id = ? AND deleted = 0
+             AND ends_at > ? AND starts_at < ?`,
         )
-          .map((r) => fromRow(ENTITY_SPECS.busyBlocks, r))
-          .map((r) => [String(r.id), r] as const),
-      );
+        .all(spaceId, userId, windowStart, windowEnd)
+        .map((row) => fromRow(ENTITY_SPECS.busyBlocks, row) as unknown as BusyBlockFields);
 
-      /**
-       * Only write blocks that actually differ.
-       *
-       * A phone republishes its calendar on a timer, and almost every publish
-       * says exactly what the last one did. Writing those rows anyway would bump
-       * the space revision each time and wake both phones for a pull that
-       * carries no news.
-       */
-      const changed = incoming.filter((block) => {
-        const previous = existing.get(block.id);
-        if (!previous) return true;
-        return (
-          previous.startsAt !== block.startsAt ||
-          previous.endsAt !== block.endsAt ||
-          Boolean(previous.allDay) !== block.allDay ||
-          (previous.label ?? null) !== block.label ||
-          (previous.sourceCalendarId ?? null) !== block.sourceCalendarId ||
-          (previous.externalId ?? null) !== block.externalId
-        );
-      });
-
-      // Anything this member previously published inside the window that is no
-      // longer there has been cancelled or deleted on their phone.
-      const stale = [...existing.values()]
-        .filter((r) => !keep.has(String(r.id)))
-        .map((r) => ({ ...r, updatedAt: now, deleted: true }));
-
-      const rows = [...changed, ...stale];
-      if (rows.length === 0) {
-        return {
-          published: incoming.length,
-          changed: 0,
-          removed: 0,
-          rev: ctx.sync.currentRev(spaceId),
-        };
+      const { incoming, write, remove } = planBusyUpdate(userId, published, request.body);
+      const counts = { published: incoming, changed: write.length, removed: remove.length };
+      if (write.length + remove.length === 0) {
+        return { ...counts, rev: ctx.sync.currentRev(spaceId) };
       }
 
-      const { rev } = ctx.sync.writeRows(spaceId, userId, 'busyBlocks', rows);
+      const now = Date.now();
+      const { rev } = ctx.sync.writeRows(spaceId, userId, 'busyBlocks', [
+        ...write.map((block) => ({ ...block, updatedAt: now, deleted: false })),
+        ...remove.map((block) => ({ id: block.id, updatedAt: now, deleted: true })),
+      ]);
       ctx.hub.publishRev(spaceId, rev, userId);
-
-      return {
-        published: incoming.length,
-        changed: changed.length,
-        removed: stale.length,
-        rev,
-      };
+      return { ...counts, rev };
     },
   );
 

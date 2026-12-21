@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildInviteLink,
   buildInviteMessage,
   buildJoinLink,
   normaliseInviteCode,
@@ -47,7 +48,7 @@ describe('normaliseServerUrl', () => {
 });
 
 describe('join links', () => {
-  const invite = { serverUrl: 'http://192.168.2.56:8788', inviteCode: 'ABCD-2345' };
+  const invite = { serverUrl: 'http://192.168.2.56:8788', inviteCode: 'ABCD-2345', page: false };
 
   it('round-trips through a link', () => {
     expect(parseJoinInput(buildJoinLink(invite))).toEqual({
@@ -78,6 +79,36 @@ describe('join links', () => {
     const link = buildJoinLink(invite);
     expect(link).toContain('server=http%3A%2F%2F192.168.2.56%3A8788');
     expect(link.split('?')[1]!.split('&')).toHaveLength(2);
+  });
+});
+
+describe('invite pages', () => {
+  const invite = { serverUrl: 'https://hane.example.com/', inviteCode: 'abcd2345' };
+
+  it('sends a link that a chat app will make tappable', () => {
+    expect(buildInviteLink(invite)).toBe('https://hane.example.com/j/ABCD-2345');
+    const message = buildInviteMessage({ ...invite, spaceName: 'Home' });
+    expect(message).toContain('https://hane.example.com/j/ABCD-2345');
+    expect(message).not.toContain('ortak://');
+  });
+
+  it('is understood when pasted, on its own or inside a message', () => {
+    const expected = { inviteCode: 'ABCD-2345', serverUrl: 'https://hane.example.com' };
+    expect(parseJoinInput(buildInviteLink(invite))).toEqual(expected);
+    expect(parseJoinInput(buildInviteMessage({ ...invite, spaceName: 'Home', invitedBy: 'Ada' }))).toEqual(expected);
+    expect(parseJoinInput(`look: ${buildInviteLink(invite)}, ok?`)).toEqual(expected);
+  });
+
+  it('keeps a path in front of the page', () => {
+    const link = buildInviteLink({ serverUrl: 'https://example.com/ortak', inviteCode: 'ABCD-2345' });
+    expect(parseJoinInput(link).serverUrl).toBe('https://example.com/ortak');
+  });
+
+  it('falls back to the app link for a server without the page', () => {
+    const message = buildInviteMessage({ ...invite, page: false });
+    expect(message).toContain('ortak://join?code=ABCD-2345');
+    expect(message).not.toContain('/j/');
+    expect(parseJoinInput(message).inviteCode).toBe('ABCD-2345');
   });
 });
 
