@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, ProjectClient, type PullAnswer, type PushAnswer, type Session } from '../../shared/src/client.js';
 import { Documents } from '../../shared/src/documents.js';
-import { deletePayment, guestFor, participantFor, payDebt } from '../../shared/src/ledger.js';
+import { deletePayment, guestFor, participantFor, payDebt, renameOnLedgers } from '../../shared/src/ledger.js';
 import { LiveProjects } from '../../shared/src/live.js';
 import { Projects, pendingCount, type Project } from '../../shared/src/projects.js';
 import { summarizeTrip } from '../../shared/src/split.js';
@@ -628,15 +628,20 @@ export function phonesContract(server: { url: () => string }): void {
 
     it('knows somebody who comes back on a new phone, with what they owe', async () => {
       const { ada, deniz } = await withDebt();
+      await deniz.projects.renameSelf(deniz.active.id, 'Deniz K');
+      renameOnLedgers(deniz.projects, deniz.active.id);
+      await settle(deniz, ada);
       await ada.projects.removeMember(ada.active.id, deniz.active.user.id);
+      expect(ada.titles('tripMembers')).toEqual(['Ada', 'Deniz K']);
+
       const next = await buy();
-      await join(next, ada.active.share!.inviteCode, 'deniz');
+      await join(next, ada.active.share!.inviteCode, 'deniz k');
       await settle(ada, next);
-      add(next, 'deniz');
-      add(ada, 'deniz');
+      add(next, 'deniz k');
+      add(ada, 'deniz k');
       await settle(ada, next);
       for (const phone of [ada, next]) {
-        expect(phone.titles('tripMembers')).toEqual(['Ada', 'deniz']);
+        expect(phone.titles('tripMembers')).toEqual(['Ada', 'deniz k']);
         expect(debts(phone)).toMatchObject([{ from: next.active.user.id, amountCents: 5000 }]);
       }
     });

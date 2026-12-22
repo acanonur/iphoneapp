@@ -62,7 +62,7 @@ export default function TripScreen() {
   }
 
   /** People in the project go by what they are called there now. */
-  const called = (member: TripMember) => memberName(store, member.userId) || member.name;
+  const called = (member: TripMember) => memberName(store, member.userId) || member.name || 'Me';
   const nameOf = (memberId: string) => {
     const member = members.find((m) => m.id === memberId);
     return member ? called(member) : 'Unknown';
@@ -158,13 +158,11 @@ export default function TripScreen() {
             <Card key={`${from}-${to}`}>
               <View accessible accessibilityLabel={`${says}: ${amount}`}>
                 <Row style={{ justifyContent: 'space-between' }}>
-                  <Row style={{ flex: 1 }}>
+                  <Row style={{ flex: 1, flexWrap: 'wrap' }}>
                     <MemberSquare name={nameOf(from)} color={colorOf(from)} size={24} />
                     <Text style={typography.body}>→</Text>
                     <MemberSquare name={nameOf(to)} color={colorOf(to)} size={24} />
-                    <Text style={[typography.body, { flex: 1 }]} numberOfLines={2}>
-                      {says}
-                    </Text>
+                    <Text style={[typography.body, { flexShrink: 1 }]}>{says}</Text>
                   </Row>
                   <Text style={[typography.subheading, { color: colors.accent }]}>{amount}</Text>
                 </Row>

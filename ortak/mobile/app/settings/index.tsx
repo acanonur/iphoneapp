@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { renameOnLedgers } from '../../../shared/src/ledger.js';
 import { sameName } from '../../../shared/src/people.js';
 import { isShared, pendingCount } from '../../../shared/src/projects.js';
 import type { Member } from '../../../shared/src/types.js';
@@ -66,7 +67,10 @@ export default function SettingsScreen() {
           placeholder="For the people you share a project with"
           value={project.user.name}
           hint={all.filter(isShared).length > 1 ? `This only changes it in ${project.name}.` : undefined}
-          save={(name) => projects.renameSelf(project.id, name)}
+          save={async (name) => {
+            await projects.renameSelf(project.id, name);
+            renameOnLedgers(projects, project.id);
+          }}
         />
       )}
 

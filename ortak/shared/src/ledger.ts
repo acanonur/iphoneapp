@@ -59,6 +59,20 @@ export function guestFor(
 }
 
 /**
+ * Put a new name on the ledgers of whoever holds this phone.
+ *
+ * People in a project go by what they are called there. The name on a ledger is
+ * for when they have left, and for knowing them when they come back.
+ */
+export function renameOnLedgers(projects: Projects, projectId: string): void {
+  const project = projects.get(projectId);
+  if (!project) return;
+  const { id: userId, name } = project.user;
+  const mine = Object.values(project.entities.tripMembers).filter((entry) => entry.userId === userId);
+  projects.edit(projectId, 'tripMembers', mine.map(({ id }) => ({ id, name })));
+}
+
+/**
  * Note down that a debt has been paid, unless it is not owed any more: the
  * question can have been on the screen for a while, and somebody else quicker.
  *
