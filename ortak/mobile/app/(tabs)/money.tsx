@@ -143,8 +143,8 @@ export default function MoneyScreen() {
             <Text style={typography.subheading}>No ledgers yet</Text>
             <Muted>
               Make one for a holiday, add whoever is coming — including friends who don’t use the app
-              — and log what each person pays. Hane works out the fewest transfers that settle
-              everyone up.
+              — and log what each person pays. Hane works out how to settle up in only a few
+              transfers.
             </Muted>
           </Card>
         ) : (

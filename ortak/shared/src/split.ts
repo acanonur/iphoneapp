@@ -1,6 +1,6 @@
 /**
  * Trip expense splitting: turn a pile of "who paid what for whom" into
- * "who owes whom how much", with as few transfers as possible.
+ * "who owes whom how much", with only a few transfers.
  *
  * All amounts are integer minor units of the trip currency. Every function is
  * pure so the phone can recompute balances offline and the server can agree.
@@ -33,7 +33,7 @@ export interface TripSummary {
   /** Sum of every expense, in trip currency. */
   totalCents: number;
   balances: MemberBalance[];
-  /** Minimal set of payments that brings every balance to zero. */
+  /** A few payments that bring every balance to zero. */
   transfers: Transfer[];
   /** Expenses that could not be split (unknown payer, empty split, …). */
   problems: SplitProblem[];
@@ -159,7 +159,7 @@ export function computeBalances(
 }
 
 /**
- * Reduce a set of balances to the fewest transfers that settle everyone.
+ * Reduce a set of balances to a few transfers that settle everyone.
  *
  * Greedy largest-debtor / largest-creditor matching. Each step zeroes at least
  * one participant, so the result never needs more than n−1 payments — the point

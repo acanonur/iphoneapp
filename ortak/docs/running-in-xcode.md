@@ -29,15 +29,9 @@ On the Mac:
 
 ## Step 1 — get the code onto the Mac
 
-**Skip this if there is a folder `hane-app` in your home folder already**, for
-example because you come from the [README](../README.md#setting-it-up).
-
-```bash
-git clone https://github.com/acanonur/iphoneapp.git ~/hane-app
-```
-
-How to bring that folder up to date later, or to switch it to another version, is
-[in the README](../README.md#1-get-the-code).
+The block for this is in [step 1 of the README](../README.md#1-get-the-code). It
+makes the folder `hane-app` in your home folder, or brings the one you have up to
+date. Skip it if you have just done it there.
 
 ---
 
@@ -81,8 +75,9 @@ If you forget, the build stops with
 rather than building happily and dying at launch on a red screen reading
 `No script URL provided` / `unsanitizedScriptURLString = (null)`, which names
 nothing you could act on. The check is a build phase added by
-`plugins/withMetroCheck.js`; it runs the same probe the app itself runs, and
-Release builds skip it because they embed the bundle.
+`plugins/withMetroCheck.js`; it runs the same probe the app itself runs. Release
+builds skip it because they embed the bundle, and `npx expo run:ios` skips it
+because it starts Metro itself, after the build.
 
 Then in Xcode:
 
@@ -198,6 +193,16 @@ section again.
 
 ## Sending it to the App Store
 
+A free Apple ID is not enough for this. You need a membership in the
+[Apple Developer Program](https://developer.apple.com/programs/), which costs $99 a
+year.
+
+**Decide about the iPad first.** Hane is set up for the iPhone and the iPad, so the
+App Store wants pictures of it on both, and Apple expects later versions to go on
+supporting both. For the iPhone only, change `"supportsTablet": true` to
+`"supportsTablet": false` when you are at point 2, before the first version is out.
+Hane still opens on an iPad then, at the size of an iPhone.
+
 1. **Put sharing online** first, with the first block in
    [Sharing projects](#sharing-projects). Do that every time, even if nothing has
    changed: it makes sure that the app gets the right address. An app that was
@@ -216,8 +221,19 @@ section again.
    App Store Connect.
 4. After a while the build shows up in App Store Connect. Try it with TestFlight
    on a real phone before anybody else does, together with a second person: start
-   a project, invite them, and look whether both of you see the same.
-5. What App Store Connect wants to know about privacy, support and the review is
+   a project, invite them, and look whether both of you see the same. You add them
+   as a tester in App Store Connect, under TestFlight. People in your team there can
+   start at once. For anybody else, Apple looks at the build first.
+5. **Take pictures** of the app in use, with made-up plans and names in it. Apple
+   asks for an iPhone with a 6.3-inch screen, such as the iPhone 18 Pro, and for a
+   13-inch iPad if Hane is to run on it. The simulators of both will do. This takes a
+   picture of the one that is running, without the transparency that Apple refuses:
+
+   ```bash
+   xcrun simctl io booted screenshot --type=jpeg ~/Desktop/hane.jpeg
+   ```
+
+6. What App Store Connect wants to know about privacy, support and the review is
    in [the guide to the sharing service](../cloud/README.md#what-app-store-connect-asks-for).
 
 ---
@@ -232,9 +248,6 @@ section again.
 - You pasted a command together with a comment after it. Anything after a `#` on
   a command line is a comment to you, but the shell passes the words as
   filenames, which is what produces that error. Paste only the command.
-
-**`destination path '/Users/you/hane-app' already exists`.** You have the code
-already. Go on with step 2.
 
 **`no such file or directory: /Users/you/hane-app/ortak/…`.** The code is not
 there yet, or it is an older version of it. See

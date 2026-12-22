@@ -107,7 +107,7 @@ export default function JoinScreen() {
         onPress={() => void join()}
       />
       <Muted style={{ marginTop: spacing.sm }}>
-        Nothing from your other projects is shared.{host ? ` This project is kept on ${host}.` : ''}
+        Joining shares nothing from your other projects.{host ? ` This project is kept on ${host}.` : ''}
       </Muted>
     </Screen>
   );

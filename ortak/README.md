@@ -71,7 +71,7 @@ maps onto the code.
 | 🛒 **Shopping** | Live: while you're both in the shop, each tick appears on the other phone within a second, and you can see the other person is there. Prices with a total, and suggestions from what you usually buy. |
 | 🗂️ **Chat archive** | Import a WhatsApp chat export and it becomes permanently searchable — the plumber's number from three years ago is one search away instead of gone. It stays on your phone, where nobody else can read it. |
 | 🔗 **Links** | Save a link with its title and a line or two about the page: from the share sheet on Android, with a Shortcut on the iPhone, or by pasting it. |
-| 💶 **Money** | An **Everyday** ledger for the running costs of living together, plus one per holiday with friends — including people who don't use the app. Splitwise-style splitting that works out the *fewest* transfers that settle everyone up. |
+| 💶 **Money** | An **Everyday** ledger for the running costs of living together, plus one per holiday with friends — including people who don't use the app. Splitwise-style splitting that settles everyone up in only a few transfers. |
 | 🔍 **Search** | One box over everything in all your projects. Turkish and German spellings are interchangeable — "alisveris" finds "Alışveriş", "strasse" finds "Straße". |
 
 ---
@@ -244,7 +244,9 @@ Turkish.
   A supermarket basement, a plane or a Turkish holiday on roaming changes
   nothing; the queue flushes when there's signal again.
 - **Conflicts** resolve last-writer-wins on the timestamp of the device that
-  made the edit, with tombstones so deletions actually propagate.
+  made the edit, with tombstones so deletions actually propagate. The text of a
+  note is put together line by line instead, so that two people who write in it
+  at the same time both keep their lines.
 - **Realtime** is just a nudge over a WebSocket ("the project is at revision N") —
   the data still moves through the normal pull. Losing the socket is a non-event.
 - **Two hosts, one set of rules.** What a shared project does is written once, in
@@ -263,7 +265,8 @@ ortak/
   cloud/     The sharing service, on Cloudflare
   server/    The same as a server of your own, Fastify + SQLite
   docs/      Building it with Xcode, and how the design maps onto the code
-  scripts/   The macOS Apple Notes script, and the one that draws the icons
+  scripts/   Copying notes to Apple Notes on a Mac, updating the code, and
+             drawing the icons
 ```
 
 ---
@@ -280,32 +283,23 @@ You need Node.js 22.16 or newer. `node -v` shows which one you have, and
 ### 1. Get the code
 
 ```bash
-git clone https://github.com/acanonur/iphoneapp.git ~/hane-app
+[ -d ~/hane-app ] || git clone https://github.com/acanonur/iphoneapp.git ~/hane-app
+cd ~/hane-app &&
+  git fetch origin HEAD &&
+  git show FETCH_HEAD:ortak/scripts/update.sh | bash
 ```
 
 This makes the folder `hane-app` in your home folder. The repository holds more
 than one app, and Hane is in `ortak/`.
 
-**If it says that the folder already exists**, you have the code. This brings it
-up to date, and keeps what you have changed yourself, such as the version number
-of the app:
+**To get a newer version later**, paste the same block again, and go through steps
+2 and 3 again. What you have changed yourself stays, such as the version number of
+the app. If something cannot stay, the block names it and says how to get it back.
 
-```bash
-cd ~/hane-app
-BRANCH=$(git branch --show-current)
-MINE=$(git stash create) &&
-  git fetch origin "$BRANCH" &&
-  git checkout -f -B "$BRANCH" FETCH_HEAD &&
-  git cherry-pick -n -m 1 -X theirs ${MINE:-HEAD}
-```
-
-Then go through steps 2 and 3 again.
-
-A version that is still being worked on has a name of its own, which git calls a
-branch. To switch to it, put that name in place of `$(git branch --show-current)`.
-If the block ends with `couldn't find remote ref` or `not a valid branch name`, the
-version you have does not have a name any more. Take the one that is above the list
-of files on [the repository's page](https://github.com/acanonur/iphoneapp).
+**If it ends with `fatal: path 'ortak/scripts/update.sh' does not exist`**, the
+version that this guide belongs to is still being worked on, and what you have now
+is an older one. Paste the block again with `claude/ikimiz-redesign` in place of
+`HEAD`. That is the name of the branch with the new version.
 
 ### 2. Put sharing online
 
@@ -335,7 +329,9 @@ Go.
 It covers opening the project in Xcode, signing it, and putting it on a real
 phone. There is no `.xcodeproj` in the repository, because Expo generates it.
 
-**For Android:**
+**For Android**, install [Android Studio and a JDK](https://docs.expo.dev/get-started/set-up-your-environment/)
+first, open Android Studio once, and plug in a phone that has USB debugging turned
+on. Then:
 
 ```bash
 cd ~/hane-app/ortak/mobile
@@ -385,8 +381,20 @@ npm start
 
 It is now at `http://localhost:8788`, until you press Ctrl-C. Its settings are in
 the file `.env` in that folder, and [each of them](server/.env.example) has a
-working default. On the open internet, put it behind HTTPS (Caddy or nginx) and
-set `SIGNUP_SECRET`, so that only your app can start or join projects there.
+working default.
+
+On the open internet, set `SIGNUP_SECRET`, so that only your app can start or join
+projects there, and put it behind HTTPS. [Caddy](https://caddyserver.com) does that
+with this as its `Caddyfile`:
+
+```
+hane.example.com
+reverse_proxy localhost:8788
+```
+
+nginx hands on less by itself. It has to be told to pass on `Host`,
+`X-Forwarded-Proto` and WebSockets, or invites lead nowhere and nothing shows up
+live, and to accept up to 26 MB at a time.
 
 The app has to know where it is before you build it. On the computer you build it
 on, put this into `~/hane-app/ortak/mobile/.env`:
@@ -409,6 +417,20 @@ cd ~/hane-app/ortak/server
 cp data/ortak.db ~/hane-backup.db
 npm start
 ```
+
+To put the copy back, stop the server and paste this, which starts it again:
+
+```bash
+cd ~/hane-app/ortak/server
+rm -f data/ortak.db-wal data/ortak.db-shm
+cp ~/hane-backup.db data/ortak.db
+npm start
+```
+
+Then open Hane on every phone, before anybody adds something new. The phones
+notice, fetch everything again, and send what the copy did not have. Two things are
+as they were when it was made: what was deleted since then is back, and whoever has
+joined since then has to join again.
 
 Two things work only with a server of your own: chats you import into a shared
 project are kept there for everybody in it, and notes can be fetched as plain
@@ -481,7 +503,10 @@ The first run needs permission: System Settings → Privacy & Security →
 Automation → allow your terminal to control Notes.
 
 It's **one direction** — Hane → Notes. Editing the copy in Notes doesn't come
-back, and the next run overwrites it. Hane stays the original.
+back, and the next run overwrites it. Hane stays the original. What is deleted in
+Hane stays in Notes.
+
+Set it up on one Mac only. A second one would make copies of its own.
 
 ### A token for a script
 
@@ -509,8 +534,10 @@ the chores in that project. New ledgers have it on them, so tap it off under
 
 **Sharing when you are busy is opt-in, and times only by default.** You choose
 which of your calendars count, for each project, and titles stay private unless
-you turn them on. A phone looks again every half hour while Hane is open, and when
-you come back to it after more than five minutes. It sends only what has changed.
+you turn them on. Plans that Hane has copied there from your other projects count
+as well, but what they are is never sent. A phone looks again every half hour while
+Hane is open, and when you come back to it after more than five minutes. It sends
+only what has changed.
 
 **Tasks sort themselves.** A to-do is in exactly one bucket, decided by its
 dates: due today or overdue → Today; dated later → Upcoming; no dates → Anytime;
@@ -528,7 +555,9 @@ workshop 19:00-21:00
 spor 18:00 2 saat
 ```
 
-Anything with no date in it becomes a to-do instead of an appointment.
+Anything with no date in it becomes a to-do instead of an appointment. On the
+to-do list the same words say when something is due, and a place in them goes
+into its notes.
 
 **Search folds the characters SQLite won't.** `remove_diacritics` handles ş, ğ,
 ö, ü and ç, but not the Turkish dotless **ı** — which is exactly the character
@@ -547,9 +576,11 @@ project. Only a server of your own can keep one archive for everybody.
 
 **Leaving takes your things with you, if you want.** Whoever leaves a shared
 project chooses whether what they added stays for the others. The times at which
-they were busy go either way. A ledger they started stays as long as other
-people's expenses are in it, and their name stays next to what they paid and what
-they owe. When the last one leaves, the project is deleted from where it was kept.
+they were busy go either way. What the others have worked on too stays either way: a
+note they wrote in, a chore they ticked off, a ledger they have used. The ledger
+stays complete, with the leaver's name, expenses and payments, or nobody could see
+any more who owes whom. When the last one leaves, the project is deleted from where
+it was kept.
 
 ---
 
@@ -595,7 +626,7 @@ Honest list of what a second pass would add:
   Going straight to the app needs a domain of your own
 - **Moving to a new phone** — your phone's own backup covers it, but there is no
   export, and somebody without a backup starts afresh with what was only theirs
-- **Other currencies than the euro** as the one a ledger is kept in
+- **Other currencies than the euro** — for now, everything is in euros
 - **Chore reminders** — a chore that is due shows in the list, but nothing
   nudges you; that waits on push notifications
 - **Live theme switching** — light and dark follow the phone, but a change made
@@ -607,6 +638,5 @@ Honest list of what a second pass would add:
 - **Widgets and App Intents** — table stakes on iOS, and the survey flags them;
   they need native config plugins and a development build to verify
 - **Photos and receipts** on expenses — needs blob storage
-- **Live exchange rates** — foreign-currency expenses take a rate you type
 - **Two-way Apple Notes sync** — not possible on iOS, and on macOS it would mean
   reconciling two editable copies
