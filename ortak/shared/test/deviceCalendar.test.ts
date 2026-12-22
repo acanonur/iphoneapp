@@ -4,7 +4,7 @@
  */
 
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CALENDAR_SETTINGS, type CalendarSettings } from '../src/calendarWork.js';
 import type { ProjectClient } from '../src/client.js';
 import { DeviceCopies, type CopyTarget, type PhoneCalendar } from '../src/deviceCopies.js';
@@ -44,7 +44,11 @@ async function start(os: System): Promise<void> {
   home = await calendarCalled('Home');
 }
 
-const tomorrow = new Date().setHours(24, 0, 0, 0);
+// A day in June, when no clocks are changed and every day has 24 hours.
+const tomorrow = new Date(2026, 5, 11).getTime();
+beforeEach(() => void vi.setSystemTime(tomorrow - 15 * HOUR));
+afterEach(() => void vi.useRealTimers());
+
 const plan = (more: Partial<EventItem> = {}) =>
   ({
     id: 'e1',
