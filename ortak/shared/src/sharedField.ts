@@ -8,21 +8,34 @@
 
 import { mergeText } from './mergeText.js';
 
-/** How much of a text one change must have replaced to turn it into the other. */
-function difference(before: string, after: string): number {
+/** Which part of `after` is not in `before`: where it begins, and how much is the same behind it. */
+function changedPart(before: string, after: string): { start: number; rest: number } {
   const shorter = Math.min(before.length, after.length);
   let start = 0;
   while (start < shorter && before[start] === after[start]) start++;
-  let end = 0;
-  while (end < shorter - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
-  return Math.max(before.length, after.length) - start - end;
+  let rest = 0;
+  while (rest < shorter - start && before[before.length - 1 - rest] === after[after.length - 1 - rest]) rest++;
+  return { start, rest };
 }
 
+/** Where the cursor is after somebody has typed. */
+export function endOfTyping(before: string, after: string): number {
+  return after.length - changedPart(before, after).rest;
+}
+
+/** How much one change must have taken out and put in to turn one text into the other. */
+function difference(before: string, after: string): number {
+  const { start, rest } = changedPart(before, after);
+  return before.length + after.length - 2 * (start + rest);
+}
+
+/** Somebody can type before a new text has got into the field. It is heard of within this time. */
+const CROSSING_MS = 1000;
+
 export class SharedField {
-  /** What has to be in the field. */
-  shown: string;
-  /** What was put into it by something other than typing, until more is typed. */
-  replaced: { before: string; after: string } | null = null;
+  /** What has been in the field since somebody last typed. The last one is what has to be in it. */
+  private versions: string[];
+  private replacedAt = 0;
   /** What had been saved when the field last had nothing to add to it. */
   private agreed: string;
 
@@ -30,8 +43,13 @@ export class SharedField {
     saved: string,
     private readonly merge: (base: string, ours: string, theirs: string) => string = mergeText,
   ) {
-    this.shown = saved;
+    this.versions = [saved];
     this.agreed = saved;
+  }
+
+  /** What has to be in the field. */
+  get shown(): string {
+    return this.versions[this.versions.length - 1]!;
   }
 
   /** Whether there is something in the field that has not been saved. */
@@ -40,37 +58,40 @@ export class SharedField {
   }
 
   /** Somebody has typed, and the field says that this is in it now. */
-  typed(text: string): void {
-    const { replaced } = this;
-    this.replaced = null;
-    if (replaced && difference(replaced.before, text) < difference(replaced.after, text)) {
-      // They were quicker than the field: it had not taken over the new text
-      // yet, and now never will. What was new in it has to be put in again.
-      this.shown = text;
-      this.put(this.merge(replaced.before, text, replaced.after));
-    } else {
-      this.shown = text;
+  typed(text: string, now = Date.now()): void {
+    const { shown } = this;
+    let from = shown;
+    if (now - this.replacedAt < CROSSING_MS) {
+      for (const version of this.versions) {
+        // If it is exactly what it was before, they have undone what was put in.
+        const changed = difference(version, text);
+        if (changed > 0 && changed < difference(from, text)) from = version;
+      }
     }
+    this.versions = [text];
+    // The field had not taken over the new text yet, and now never will. What
+    // was new in it has to be put in again.
+    if (from !== shown) this.put(this.merge(from, text, shown), now);
   }
 
   /** What is saved has changed, perhaps on somebody else's phone. */
-  arrived(saved: string): void {
+  arrived(saved: string, now = Date.now()): void {
     if (this.isUnsaved) return;
     this.agreed = saved;
-    this.put(saved);
+    this.put(saved, now);
   }
 
   /** They have paused. Returns what is to be saved, given what is saved now. */
-  settle(saved: string): string {
+  settle(saved: string, now = Date.now()): string {
     const text = this.merge(this.agreed, this.shown, saved);
     this.agreed = text;
-    this.put(text);
+    this.put(text, now);
     return text;
   }
 
-  private put(text: string): void {
+  private put(text: string, now: number): void {
     if (text === this.shown) return;
-    this.replaced = { before: this.shown, after: text };
-    this.shown = text;
+    this.versions = [...this.versions.slice(-4), text];
+    this.replacedAt = now;
   }
 }

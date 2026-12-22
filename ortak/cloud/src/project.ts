@@ -30,10 +30,11 @@ const MAX_SYNC_BYTES = 8 * 1024 * 1024;
 
 /**
  * What one project may write in a day, in the rows Cloudflare counts: about
- * four for every record. All projects together may write 100,000 on the free
- * plan, and nobody should be able to use that up for everybody else.
+ * four for every record, so there is room for one that has been in use for
+ * years to be shared all at once. All projects together may write 100,000 on
+ * the free plan, and a phone gone wrong should not use that up for everybody.
  */
-const ROWS_A_DAY = 20_000;
+const ROWS_A_DAY = 40_000;
 
 const ENOUGH_FOR_TODAY = refuse(
   429,

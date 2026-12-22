@@ -119,6 +119,12 @@ describe('recordsToMove', () => {
     ]);
   });
 
+  it('leaves the name in a ledger to somebody who has not said what they are called', () => {
+    const nameless = { ...identity, to: { userId: 'member-1', name: '' } };
+    const moved = recordsToMove(entities, ['ledgers'], nameless, NOW);
+    expect(moved.tripMembers![0]).toMatchObject({ id: 'tm-me', name: 'Me', userId: 'member-1' });
+  });
+
   it('detaches a note from a plan that is not coming along', () => {
     const both = recordsToMove(entities, ['plans', 'notes'], identity, NOW);
     expect(both.notes!.map((n) => [n.id, n.linkedEventId])).toEqual([

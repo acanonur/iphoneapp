@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mergeText, mergeValue } from '../src/mergeText.js';
-import { SharedField } from '../src/sharedField.js';
+import { SharedField, endOfTyping } from '../src/sharedField.js';
 
 describe('a field several people write in', () => {
   it('shows what the others write while nobody types here', () => {
@@ -41,13 +41,48 @@ describe('a field several people write in', () => {
     expect(field.settle('Tent\nPassports')).toBe('Tents, \nPassports');
   });
 
-  it('believes somebody who deletes what has just arrived', () => {
+  it('does not take it for writing over what is new', () => {
+    const field = new SharedField('Hats');
+    field.arrived('Tent\nHats');
+    // Typed into a field that had only "Hats" in it.
+    field.typed('Lamps\nHats');
+    expect(field.shown.split('\n').sort()).toEqual(['Hats', 'Lamps', 'Tent']);
+  });
+
+  it('understands it even if two new texts had not got there', () => {
     const field = new SharedField('Tent');
     field.arrived('Tent\nPassports');
-    field.typed('Tent\nPassport');
-    field.typed('Tent\n');
-    field.typed('Tent');
-    expect(field.settle('Tent\nPassports')).toBe('Tent');
+    field.arrived('Hats\nTent\nPassports');
+    field.typed('Tents');
+    expect(field.shown).toBe('Hats\nTents\nPassports');
+  });
+
+  it('believes somebody who deletes what has just arrived', () => {
+    const bitByBit = new SharedField('Tent');
+    bitByBit.arrived('Tent\nPassports');
+    bitByBit.typed('Tent\nPassport');
+    bitByBit.typed('Tent\n');
+    bitByBit.typed('Tent');
+    expect(bitByBit.settle('Tent\nPassports')).toBe('Tent');
+
+    const atOnce = new SharedField('Tent');
+    atOnce.arrived('Tent\nPassports');
+    atOnce.typed('Tent');
+    expect(atOnce.settle('Tent\nPassports')).toBe('Tent');
+  });
+
+  it('believes somebody who has had time to read it and writes over it', () => {
+    const field = new SharedField('Tent');
+    field.arrived('Tent\nPassports', 1000);
+    field.typed('Tent\nx', 4000);
+    expect(field.settle('Tent\nPassports')).toBe('Tent\nx');
+  });
+
+  it('knows where the cursor is before the field says so', () => {
+    expect(endOfTyping('Tent', 'Tents')).toBe(5);
+    expect(endOfTyping('Tent\nHats', 'Tents\nHats')).toBe(5);
+    expect(endOfTyping('Tent\nHats', 'Ten\nHats')).toBe(3);
+    expect(endOfTyping('aa', 'aaa')).toBe(3);
   });
 
   it('has only one title', () => {

@@ -2,17 +2,18 @@
  * A single note, and the ways to get a copy of it into Apple Notes.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { isShared } from '../../../shared/src/projects.js';
 import { memberName, projects, usePlans, useRecords, useStore } from '../../src/store/useStore.js';
 import { copyNote, noteTextUrl, openNotesApp, shareNote } from '../../src/notes/appleNotes.js';
+import { SharedInput, useNoteEditor } from '../../src/notes/editing.js';
 import { newId } from '../../src/util/id.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { parseTags, buildBacklinkIndex } from '../../../shared/src/tags.js';
 import type { NoteItem } from '../../../shared/src/types.js';
-import { Button, Card, Tag, Field, Muted, Row } from '../../src/ui/components.js';
+import { Button, Card, Tag, Muted, Row } from '../../src/ui/components.js';
 import {
   clockTime,
   colors,
@@ -25,54 +26,22 @@ import {
 
 export default function NoteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <OpenNote key={id} id={id} />;
+}
+
+function OpenNote({ id }: { id: string }) {
   const navigation = useNavigation();
   const router = useRouter();
   const store = useStore();
   const projectId = store.project.id;
 
-  const note = id ? (store.entities.notes[id] as unknown as NoteItem | undefined) : undefined;
+  const note = store.entities.notes[id] as unknown as NoteItem | undefined;
 
-  const [title, setTitle] = useState(note?.title ?? '');
-  const [body, setBody] = useState(note?.body ?? '');
+  const editor = useNoteEditor(projectId, note);
+  const title = editor.title.shown;
+  const body = editor.body.shown;
   const [exporting, setExporting] = useState(false);
   const [linking, setLinking] = useState(false);
-
-  /**
-   * The text the editor and the store last agreed on.
-   *
-   * The two `useState` calls above only run on the first render, which used to
-   * lose data twice over. Opening this screen before the note had synced seeded
-   * the editor with empty strings, and the moment the note arrived the debounce
-   * effect below saw a difference and pushed those empty strings over it. And
-   * while the screen sat open, an edit arriving from another phone was pushed
-   * straight back out, reverting it.
-   *
-   * Holding the agreed text separately tells the two cases apart: an incoming
-   * change is adopted when the user has not typed since, and the user's own
-   * edits win when they have.
-   */
-  const agreed = useRef<{ title: string; body: string } | null>(null);
-
-  useEffect(() => {
-    if (!note) return;
-    const base = agreed.current;
-
-    if (base === null) {
-      agreed.current = { title: note.title, body: note.body };
-      setTitle(note.title);
-      setBody(note.body);
-      return;
-    }
-
-    if (note.title === base.title && note.body === base.body) return;
-
-    const untouched = title === base.title && body === base.body;
-    agreed.current = { title: note.title, body: note.body };
-    if (untouched) {
-      setTitle(note.title);
-      setBody(note.body);
-    }
-  }, [note, title, body]);
 
   const allNotes = useRecords<NoteItem>('notes');
   const events = usePlans();
@@ -91,9 +60,9 @@ export default function NoteScreen() {
     );
     const byId = new Map(allNotes.map((n) => [n.id, n]));
     return {
-      incoming: (index.incoming[id ?? ''] ?? []).map((n) => byId.get(n)).filter(Boolean) as NoteItem[],
-      outgoing: (index.outgoing[id ?? ''] ?? []).map((n) => byId.get(n)).filter(Boolean) as NoteItem[],
-      unresolved: index.unresolved[id ?? ''] ?? [],
+      incoming: (index.incoming[id] ?? []).map((n) => byId.get(n)).filter(Boolean) as NoteItem[],
+      outgoing: (index.outgoing[id] ?? []).map((n) => byId.get(n)).filter(Boolean) as NoteItem[],
+      unresolved: index.unresolved[id] ?? [],
     };
   }, [allNotes, id]);
 
@@ -114,48 +83,6 @@ export default function NoteScreen() {
   useEffect(() => {
     navigation.setOptions({ title: title.trim() || 'Note' });
   }, [navigation, title]);
-
-  /**
-   * Save what is typed at the next pause.
-   *
-   * Every keystroke would redraw all that is behind this screen. Going back
-   * does not wait for a pause, though, so leaving saves whatever is left.
-   */
-  const unsaved = useRef<(() => void) | null>(null);
-  const wrote = useRef(false);
-
-  useEffect(() => {
-    if (!note || (title === note.title && body === note.body)) {
-      unsaved.current = null;
-      return undefined;
-    }
-    const save = () => {
-      unsaved.current = null;
-      // Deleted from under us, it is not coming back because of a last word.
-      if (projects.get(projectId)?.entities.notes[note.id]) {
-        projects.edit(projectId, 'notes', [{ id: note.id, title, body }]);
-        wrote.current = true;
-      }
-    };
-    unsaved.current = save;
-    const timer = setTimeout(save, 500);
-    return () => clearTimeout(timer);
-  }, [title, body, note, projectId]);
-
-  useEffect(
-    () => () => {
-      unsaved.current?.();
-      // One that is left empty is not worth finding again. Unless it is somebody
-      // else's: they may have just opened it, and be about to write.
-      const project = projects.get(projectId);
-      const left = id ? project?.entities.notes[id] : undefined;
-      if (!project || !left || left.title || left.body) return;
-      if (wrote.current || left.createdBy === project.user.id) {
-        projects.edit(projectId, 'notes', [], [left.id]);
-      }
-    },
-    [id, projectId],
-  );
 
   if (!note || note.deleted) {
     return (
@@ -193,25 +120,23 @@ export default function NoteScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.bg }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
-        <Field
+        <SharedInput
+          field={editor.title}
+          onTyped={editor.onTyped}
           placeholder="Title"
-          value={title}
-          onChangeText={setTitle}
           maxLength={TEXT_LIMITS.notes.title}
           style={{ fontSize: 18, fontFamily: fonts.headingSemi }}
         />
-        <Field
+        <SharedInput
+          field={editor.body}
+          onTyped={editor.onTyped}
           placeholder="Write anything. #home/repairs files it, [[another note]] links it."
-          value={body}
-          onChangeText={setBody}
           maxLength={TEXT_LIMITS.notes.body}
           multiline
           style={{ minHeight: 220 }}
@@ -221,7 +146,7 @@ export default function NoteScreen() {
           <Tag
             label={note.pinned ? '📌 Pinned' : 'Pin'}
             selected={note.pinned}
-            onPress={() => store.upsert('notes', { ...note, id: note.id, pinned: !note.pinned })}
+            onPress={() => store.upsert('notes', { id: note.id, pinned: !note.pinned })}
           />
         </Row>
 
@@ -252,7 +177,7 @@ export default function NoteScreen() {
                 </Muted>
               </View>
               <Pressable
-                onPress={() => store.upsert('notes', { ...note, id: note.id, linkedEventId: null })}
+                onPress={() => store.upsert('notes', { id: note.id, linkedEventId: null })}
                 hitSlop={8}
                 accessibilityRole="button"
               >
@@ -268,7 +193,7 @@ export default function NoteScreen() {
                   <Pressable
                     key={event.id}
                     onPress={() => {
-                      store.upsert('notes', { ...note, id: note.id, linkedEventId: event.id });
+                      store.upsert('notes', { id: note.id, linkedEventId: event.id });
                       setLinking(false);
                     }}
                     accessibilityRole="button"
@@ -424,6 +349,6 @@ export default function NoteScreen() {
           }
         />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }

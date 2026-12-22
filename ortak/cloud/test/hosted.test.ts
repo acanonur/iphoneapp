@@ -140,15 +140,15 @@ describe('what one project may use', () => {
 
     let accepted = 0;
     let status = 200;
-    for (let batch = 1; status === 200 && batch < 30; batch++) {
+    for (let batch = 1; status === 200 && batch < 40; batch++) {
       ({ status } = await send(ada, many(batch)));
       if (status === 200) accepted += 500;
       // Going to sleep in between does not start it over.
       if (batch === 2) await sleep(ada.id);
     }
     expect(status).toBe(429);
-    expect(accepted).toBeGreaterThanOrEqual(3000);
-    expect(accepted).toBeLessThanOrEqual(7000);
+    expect(accepted).toBeGreaterThanOrEqual(8000);
+    expect(accepted).toBeLessThanOrEqual(12_000);
 
     // The other person cannot send either, but everything can be read.
     expect((await send(deniz, ['theirs'])).body.message).toContain('The rest follows after midnight');

@@ -55,16 +55,22 @@ export function ProjectNotices() {
 
       {isShared(project) && !link.shutOut && !link.online ? (
         <Card>
-          <Muted>
-            {waiting > 0
-              ? `No connection right now. ${count(waiting, 'change')} will be sent as soon as there is one.`
-              : 'No connection right now. This is how things were when you last had one.'}
-          </Muted>
+          <Muted>{link.outage ? outageNotice(waiting) : offlineNotice(waiting)}</Muted>
         </Card>
       ) : null}
     </>
   );
 }
+
+const offlineNotice = (waiting: number): string =>
+  waiting > 0
+    ? `No connection right now. ${count(waiting, 'change')} will be sent as soon as there is one.`
+    : 'No connection right now. This is how things were when you last had one.';
+
+const outageNotice = (waiting: number): string =>
+  waiting > 0
+    ? `Sharing has a problem right now. It is not your connection. ${count(waiting, 'change')} will be sent once it works again.`
+    : 'Sharing has a problem right now. It is not your connection. This is how things were when it last worked.';
 
 /** The project has gone on without this phone, or has gone altogether. */
 function ShutOut() {

@@ -340,6 +340,7 @@ export function phonesContract(server: { url: () => string }): void {
       expect(Object.keys(deniz.active.entities.notes)).toHaveLength(3500);
       expect(Object.keys(deniz.active.entities.tasks)).toHaveLength(3500);
       expect(deniz.contents).toEqual(ada.contents);
+      expect(deniz.reception.pulls).toBeLessThan(20);
     });
   });
 

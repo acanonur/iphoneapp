@@ -16,7 +16,7 @@
  *  - **Done is green.** A tick fills with the success colour, not the accent.
  */
 
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -270,7 +270,7 @@ export function Field({
   hint,
   containerStyle,
   ...props
-}: TextInputProps & { label?: string; hint?: string; containerStyle?: ViewStyle }) {
+}: TextInputProps & { ref?: Ref<TextInput>; label?: string; hint?: string; containerStyle?: ViewStyle }) {
   // `style` belongs to the input itself; layout that positions the field as a
   // whole — margins, flex inside a row — has to reach the wrapper, which is why
   // `containerStyle` exists. Callers passing `{ marginBottom: 0 }` as `style`
