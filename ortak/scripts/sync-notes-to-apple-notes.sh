@@ -10,10 +10,10 @@
 # Usage:
 #   export ORTAK_URL=https://hane.example.com
 #   export ORTAK_TOKEN=...            # "A token for a script" in the README
-#   ./sync-notes-to-apple-notes.sh [folder-name]
+#   ~/hane-app/ortak/scripts/sync-notes-to-apple-notes.sh [folder-name]
 #
 # On a schedule, e.g. every 30 minutes:
-#   */30 * * * * ORTAK_URL=... ORTAK_TOKEN=... /path/to/sync-notes-to-apple-notes.sh
+#   */30 * * * * ORTAK_URL=... ORTAK_TOKEN=... ~/hane-app/ortak/scripts/sync-notes-to-apple-notes.sh
 #
 # One direction only: Hane → Apple Notes. Editing the copy in Notes does not
 # come back, and the next run overwrites it. Hane stays the shared original.

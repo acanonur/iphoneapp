@@ -42,7 +42,7 @@ const SHELL_SCRIPT = [
   '',
   'echo "error: Metro is not running on port $PORT, and a Debug build has no JavaScript of its own."',
   'echo "error: Open a separate terminal, run: cd $SRCROOT/.. && npx expo start"',
-  'echo "error: Leave it running, then build again. (Or skip Xcode entirely: npx expo run:ios)"',
+  'echo "error: Leave it running, then build again."',
   'exit 1',
 ].join('\n');
 

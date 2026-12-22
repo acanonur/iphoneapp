@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Sync server for Ortak: shared calendar, notes, lists, chat archive and trip expense splitting for a two-person household.",
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.16"
   },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/index.ts",

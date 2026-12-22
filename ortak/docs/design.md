@@ -101,8 +101,8 @@ there is something in the app, and stay away once they are closed.
 Colours are assigned by join order on the phone (`memberInk` in `theme.ts`,
 applied in the store), not taken from the server, so both phones and both themes
 agree: first to join is coral, second is teal, then plum, gold, blue and rose.
-Friends who exist only on a ledger continue the same sequence after the first
-two.
+From the seventh person on they repeat. Friends who exist only on a ledger
+continue the same sequence after the first two.
 
 ## Not done
 

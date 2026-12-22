@@ -68,8 +68,8 @@ async function main() {
 
 function checkTools() {
   const [major, minor] = process.versions.node.split('.').map(Number);
-  if (major < 22 || (major === 22 && minor < 12)) {
-    throw new Problem(`This needs Node.js 22.12 or newer, and you have ${process.versions.node}. Get it from https://nodejs.org`);
+  if (major < 22 || (major === 22 && minor < 16)) {
+    throw new Problem(`This needs Node.js 22.16 or newer, and you have ${process.versions.node}. Get it from https://nodejs.org`);
   }
   if (!existsSync(wrangler)) throw new Problem('Run `npm ci` in this folder first.');
 }
@@ -92,6 +92,12 @@ function signIn() {
 async function askForContact() {
   const known = readSettings(ownSettings);
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  // Ctrl-C and Ctrl-D close it. Left to itself, that ends in a stack trace.
+  const stop = () => {
+    say('', 'Stopped, and nothing has changed. You can run `npm run setup` again at any time.', '');
+    process.exit(1);
+  };
+  prompt.once('close', stop);
   const ask = async (question, current, isAnswer) => {
     for (;;) {
       const answer = (await prompt.question(`  ${question}${current ? ` [${current}]` : ''}: `)).trim() || current;
@@ -103,6 +109,7 @@ async function askForContact() {
   if (known.CONTACT_NAME) console.log('Press Enter to leave them as they are.');
   const CONTACT_NAME = await ask('Your name, or your company’s', known.CONTACT_NAME, () => true);
   const CONTACT_EMAIL = await ask('E-mail address for questions', known.CONTACT_EMAIL, (text) => /^\S+@\S+\.\S+$/.test(text));
+  prompt.off('close', stop);
   prompt.close();
 
   const contact = { CONTACT_NAME, CONTACT_EMAIL };

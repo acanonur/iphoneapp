@@ -43,7 +43,7 @@ beforeEach(() => {
   return () => rmSync(root, { recursive: true });
 });
 
-/** Runs it, and types an answer each time it asks for one. */
+/** Runs it, and types an answer each time it asks for one. Without any left, that is Ctrl-D. */
 function setUp(answers: string[], targets = [origin]): Promise<{ code: number | null; output: string }> {
   const child = spawn(process.execPath, [file('cloud/setup.mjs')], {
     env: { ...process.env, TARGETS: JSON.stringify(targets), SETUP_PATIENCE_MS: '1000' },
@@ -51,7 +51,9 @@ function setUp(answers: string[], targets = [origin]): Promise<{ code: number | 
   let output = '';
   const listen = (data: Buffer) => {
     output += data;
-    if (/: $/.test(String(data)) && answers.length > 0) child.stdin.write(`${answers.shift()}\n`);
+    if (!/: $/.test(String(data))) return;
+    if (answers.length > 0) child.stdin.write(`${answers.shift()}\n`);
+    else child.stdin.end();
   };
   child.stdout.on('data', listen);
   child.stderr.on('data', listen);
@@ -97,6 +99,14 @@ it('prefers a domain of your own, and saves it even if it cannot be reached yet'
   expect(output).toContain('cannot be reached from here yet');
   expect(code).toBe(1);
   expect(read('mobile/.env')).toBe('ORTAK_SERVER_URL=https://nowhere.invalid\n');
+});
+
+it('can be stopped at a question', async () => {
+  const { code, output } = await setUp(['Ada']);
+  expect(output.trimEnd()).toMatch(/\nStopped, and nothing has changed\. You can run `npm run setup` again at any time\.$/);
+  expect(code).toBe(1);
+  expect(read('cloud/calls').split('\n')).toEqual(['whoami', 'login', '']);
+  expect(existsSync(file('cloud/.env'))).toBe(false);
 });
 
 it('changes nothing in the app when Cloudflare refuses', async () => {

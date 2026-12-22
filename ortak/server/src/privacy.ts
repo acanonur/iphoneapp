@@ -42,7 +42,7 @@ export function privacyPage({ contact, whereKept, logs, keepsChats, backups }: P
         ? 'Chats you import into Personal stay on the phone too. Chats you import into a shared project are kept with that project, and everyone in it can read them.'
         : 'Chats you import stay on the phone too, even when the project is shared.'
     }</p>
-<p>When you save a link, your phone opens that page once to show its title and picture. The website sees that visit like any other.</p>
+<p>When you save a link, your phone opens that page once to show its title and a short description. The website sees that visit like any other.</p>
 
 <h2>What a shared project sends</h2>
 <p>When you invite someone to a project, or join one, the project is also kept online, so that everyone in it sees the same thing. That is:</p>
@@ -64,7 +64,7 @@ export function privacyPage({ contact, whereKept, logs, keepsChats, backups }: P
 
 <h2 id="delete">How to delete it</h2>
 <ul>
-<li>Leave the project: in Hane, open the project’s settings and choose <strong>Leave this project</strong>. Your name comes off the list of people, and your busy times are deleted, at once. You decide whether everything else you added is deleted with them. In shared expenses your name stays next to what you paid and what you owe, because the others still need it to settle up.</li>
+<li>Leave the project: in Hane, open the project’s settings and choose <strong>Leave this project</strong>. Your name comes off the list of people, and your busy times are deleted, at once. You decide whether everything else you added is deleted with them. A ledger of shared expenses stays if others have entered something in it, and your name stays in there next to what you paid and what you owe, because they still need it to settle up.</li>
 <li>When the last person leaves, the whole project is deleted.</li>
 <li>When something in a project is deleted, what it said is deleted here too.</li>
 <li>No longer have the phone? Someone else in the project can take you out in its settings. If there is nobody else, ${writeToUs} and include the invite code.</li>

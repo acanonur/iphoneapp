@@ -7,15 +7,13 @@ uses the app is ever asked about it.
 
 ## Put it online
 
-You need Node.js 22.12 or newer, and a Cloudflare account. The free plan is
-enough to start with. If you have no account yet, you can make one on the way.
+You need [the code](../README.md#1-get-the-code), Node.js 22.16 or newer, and a
+Cloudflare account. The free plan is enough to start with. If you have no account
+yet, you can make one on the way.
 
 ```bash
-cd ortak/cloud
+cd ~/hane-app/ortak/cloud
 npm ci
-```
-
-```bash
 npm run setup
 ```
 
@@ -31,8 +29,8 @@ It asks for three things:
    have already installed cannot follow you to another one.
 
 Then it puts the service online, writes its address into `ortak/mobile/.env`,
-and lets two pretend phones share a project to see whether that works. You can
-run it again at any time.
+and lets two pretend phones share a project to see whether that works. To run the
+setup again, paste the same block. You can do that at any time.
 
 Two things are left to do:
 
@@ -53,20 +51,29 @@ Two things are left to do:
 
 What somebody never shares is not collected, because it never leaves the phone.
 
-Once the app is in the App Store, put its address there into `STORE_URL` in
-[`wrangler.jsonc`](wrangler.jsonc) and run the setup again. From then on the
-invite page tells people who do not have Hane yet where to get it.
+Once the app is in the App Store, the invite page can tell people who do not have
+Hane yet where to get it. This opens the file with the settings:
+
+```bash
+open -a Xcode ~/hane-app/ortak/cloud/wrangler.jsonc
+```
+
+Put the address of the app's page in the App Store between the quotation marks
+after `"STORE_URL":`, save, and run the setup again.
 
 ## What it costs
 
 Nothing at first. The free plan has an allowance for each day, for everybody
-together. By our estimate (December 2026) it is enough for about a thousand
-ordinary households, or for 150 that use Hane all day long. When it is used up,
+together: 100,000 rows written, and 100,000 requests. A new to-do, plan or expense
+is five rows, a tick four, and opening the app none. By our estimate (December
+2026) that is enough for about a thousand households with twenty changes a day
+each. Sharing when you are busy writes four rows for every appointment of the next
+two months, and after that only what changes. When the allowance is used up,
 sharing pauses until midnight UTC. Nothing is lost: the phones keep what has
 changed, and send it once it goes on.
 
-Move to the paid plan before it comes to that. It is $5 a month, and about $18
-with ten thousand ordinary households, both before tax. Along with it, set
+Move to the paid plan before it comes to that. It is $5 a month, and less than $20
+with ten thousand such households, both before tax. Along with it, set
 [spending limits](https://developers.cloudflare.com/billing/manage/spend-management/)
 for Workers and for Durable Objects, to keep a mistake or somebody's bad joke
 from getting expensive.
@@ -83,12 +90,13 @@ network. With that, trying out codes gets nobody anywhere.
 changes that. The projects there are stay where they are.
 
 **A domain of your own** makes for nicer invite links. Add the domain to the
-same Cloudflare account, fill in the line with `routes` in `wrangler.jsonc`, run
-the setup again, and build the app again. The first address keeps working, for
-the apps that know it.
+same Cloudflare account. In `wrangler.jsonc`, put it into the line with `routes`,
+and take away the `//` in front of that line. Then run the setup again, and build
+the app again. The first address keeps working, for the apps that know it.
 
-**To put a new version online**, run `npm ci` and `npm run setup` again. Do this
-before you release an app that goes with it. What people have shared stays.
+**To put a new version online**, [get it](../README.md#1-get-the-code), and run the
+setup again. Do this before you release an app that goes with it. What people have
+shared stays.
 
 **When something does not work**, look in Cloudflare's dashboard, under Workers &
 Pages → hane → Observability. It shows what went wrong in the last days, and
@@ -108,15 +116,18 @@ Without the code there is no good way to find it.
 built with the same one can start or join projects:
 
 ```bash
+cd ~/hane-app/ortak/cloud
 npx wrangler secret put SIGNUP_SECRET
 ```
 
-Put it into `ortak/mobile/.env` as well, as `ORTAK_SIGNUP_SECRET`. This is
-nothing for an app in the App Store, where everybody can take it apart and look.
+Put it into `ortak/mobile/.env` as well, as `ORTAK_SIGNUP_SECRET`, and build the
+app again. This is nothing for an app in the App Store, where everybody can take it
+apart and look.
 
 **To take it down for good**, with every shared project in it:
 
 ```bash
+cd ~/hane-app/ortak/cloud
 npx wrangler delete
 ```
 
@@ -125,18 +136,21 @@ There is no way back from that. What is on people's phones stays there.
 ## Trying it out on your own computer
 
 ```bash
+cd ~/hane-app/ortak/cloud
+npm ci
 npm run dev
 ```
 
-This needs no account, and nothing goes online. Put
-`ORTAK_SERVER_URL=http://localhost:8787` into `ortak/mobile/.env` and the
-simulator uses it.
+This needs no account, and nothing goes online. It runs until you press Ctrl-C.
+[The Xcode guide](../docs/running-in-xcode.md#sharing-projects) says how the app in
+the simulator finds it.
+
+These are the tests:
 
 ```bash
+cd ~/hane-app/ortak/cloud
+npm ci
 npm test
-```
-
-```bash
 npm run typecheck
 ```
 

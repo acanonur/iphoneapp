@@ -5,7 +5,7 @@
   "type": "module",
   "description": "The hosted service behind shared projects in Hane, for Cloudflare Workers.",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.16"
   },
   "scripts": {
     "setup": "node setup.mjs",
