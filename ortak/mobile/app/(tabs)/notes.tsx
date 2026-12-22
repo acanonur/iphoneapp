@@ -17,6 +17,7 @@ import { memberName, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { addressIn } from '../../../shared/src/linkMetadata.js';
+import { plainSearchText } from '../../../shared/src/search.js';
 import { buildTagTree, expandedTags, plainText } from '../../../shared/src/tags.js';
 import type { LinkItem, NoteItem } from '../../../shared/src/types.js';
 import {
@@ -99,15 +100,11 @@ function NoteList() {
   const tagFilter = chips.some(({ path }) => path === chosenTag) ? chosenTag : null;
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = plainSearchText(query.trim());
     return notes
       .filter((n) => {
         if (tagFilter && !(tagsByNote.get(n.id) ?? []).includes(tagFilter)) return false;
-        return (
-          !needle ||
-          n.title.toLowerCase().includes(needle) ||
-          n.body.toLowerCase().includes(needle)
-        );
+        return !needle || plainSearchText(`${n.title}\n${n.body}`).includes(needle);
       })
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
   }, [notes, query, tagFilter, tagsByNote]);
