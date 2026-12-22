@@ -83,6 +83,7 @@ export interface Choice {
   account: string;
   color: string;
   writable: boolean;
+  /** Switched off in the calendar app, see `isHidden`. */
   hidden: boolean;
 }
 

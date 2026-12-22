@@ -155,7 +155,7 @@ export class DeviceCopies {
   private readonly troubles = new Map<string, CopyTrouble>();
   /** When a project's entries were last compared with what is in the calendar. */
   private readonly compared = new Map<string, number>();
-  /** Whether entries that are only numbered still have the numbers on record. */
+  /** Whether the numbers on record were checked since somebody came back. */
   private counted = false;
   /** When a project's busy times were last published, and with what choices. */
   private readonly published = new Map<string, { choices: string; at: number }>();
@@ -353,6 +353,7 @@ export class DeviceCopies {
     const { calendar } = this.phone;
     if (!calendar.numbered || this.counted || !(await calendar.allowed())) return;
 
+    // As far back as entries are kept up to date, see calendarWork.ts.
     const lastWeek = Date.now() - 7 * DAY;
     for (const place of await calendar.places()) {
       const copied = this.projects.all.flatMap((project) => {
