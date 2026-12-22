@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { CORE_SCHEMA_SQL, EXTRAS_SCHEMA_SQL, PRAGMAS_SQL, SCHEMA_VERSION } from './schema.js';
+import { bringUpToDate } from './migrate.js';
+import { CORE_SCHEMA_SQL, EXTRAS_SCHEMA_SQL, PRAGMAS_SQL } from './schema.js';
 import type { Db, SqlValue, Statement } from './database.js';
 
 export { Store, newId, type AuthenticatedUser } from './store.js';
@@ -50,29 +51,6 @@ export class NodeDatabase implements Db {
 }
 
 /**
- * Columns added after the first release.
- *
- * `CREATE TABLE IF NOT EXISTS` leaves an existing table alone, so new columns
- * have to be added explicitly or an upgraded server would fail on a database
- * that predates them. Every entry here is nullable or defaulted, which keeps
- * the upgrade a no-op for existing rows.
- */
-const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
-  { table: 'events', column: 'calendar_set', definition: 'TEXT' },
-  { table: 'notes', column: 'linked_event_id', definition: 'TEXT' },
-  { table: 'tasks', column: 'defer_at', definition: 'INTEGER' },
-];
-
-function applyColumnMigrations(db: Db): void {
-  for (const { table, column, definition } of ADDED_COLUMNS) {
-    const existing = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-    if (existing.length === 0) continue; // table itself is new; the schema made it
-    if (existing.some((c) => c.name === column)) continue;
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-  }
-}
-
-/**
  * Bring an existing search index up to the current column list.
  *
  * FTS5 tables cannot be ALTERed, and `CREATE VIRTUAL TABLE IF NOT EXISTS`
@@ -106,12 +84,7 @@ export function openDatabase(path: string): NodeDatabase {
 export function openDatabaseWithStatus(path: string): OpenedDatabase {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new NodeDatabase(new DatabaseSync(path));
-  db.exec(PRAGMAS_SQL + SCHEMA_SQL);
-  applyColumnMigrations(db);
-  const needsReindex = migrateSearchIndex(db);
-  db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(
-    'schema_version',
-    String(SCHEMA_VERSION),
-  );
-  return { db, needsReindex };
+  db.exec(PRAGMAS_SQL);
+  bringUpToDate(db, SCHEMA_SQL);
+  return { db, needsReindex: migrateSearchIndex(db) };
 }

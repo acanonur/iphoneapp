@@ -7,8 +7,9 @@ import { newInviteCode } from './store.js';
 import { SyncEngine } from './sync.js';
 import { SearchIndex } from './search.js';
 import { Hub } from './hub.js';
-import { OPEN_ROUTES, ProjectApi } from './projectApi.js';
-import { PAGE_HEADERS, invitePage } from './pages.js';
+import { OPEN_ROUTES, ProjectApi, UNAUTHORIZED, bearerToken } from './projectApi.js';
+import { PAGE_HEADERS, homePage, invitePage } from './pages.js';
+import { privacyPage } from './privacy.js';
 import { ValidationError } from './entities.js';
 import type { Ctx } from './context.js';
 import { registerArchiveRoutes } from './routes/archive.js';
@@ -30,14 +31,6 @@ export interface App {
  * whole project, and it has the page an invite link opens.
  */
 const FEATURES = ['archive', 'invite-page', 'leave'] as const;
-
-function bearerToken(request: FastifyRequest): string | undefined {
-  const header = request.headers.authorization;
-  if (!header) return undefined;
-  const [scheme, value] = header.split(' ');
-  if (scheme?.toLowerCase() !== 'bearer' || !value) return undefined;
-  return value.trim();
-}
 
 export function buildApp(config: Config): App {
   const { db, needsReindex } = openDatabaseWithStatus(config.dbPath);
@@ -67,7 +60,17 @@ export function buildApp(config: Config): App {
   if (needsReindex) sync.reindexAll();
 
   const fastify = Fastify({
-    logger: process.env.NODE_ENV === 'test' ? false : { level: process.env.LOG_LEVEL ?? 'info' },
+    logger:
+      process.env.NODE_ENV === 'test'
+        ? false
+        : {
+            level: process.env.LOG_LEVEL ?? 'info',
+            // Which route, and nothing about who asked: the full address of a
+            // request holds tokens, invite codes and what people search for.
+            serializers: {
+              req: (request: FastifyRequest) => ({ method: request.method, route: request.routeOptions?.url }),
+            },
+          },
     bodyLimit: config.maxImportBytes + 1024 * 1024,
   });
 
@@ -123,10 +126,8 @@ export function buildApp(config: Config): App {
     if (!path.startsWith('/api') || OPEN_ROUTES.has(`${request.method} ${path}`)) return;
     if (path === '/api/ws') return; // the socket route authenticates itself
 
-    const user = store.authenticate(bearerToken(request));
-    if (!user) {
-      return reply.code(401).send({ error: 'unauthorized', message: 'Missing or invalid token.' });
-    }
+    const user = store.authenticate(bearerToken(request.headers.authorization));
+    if (!user) return reply.code(UNAUTHORIZED.status).send(UNAUTHORIZED.body);
     request.user = user;
   });
 
@@ -209,7 +210,20 @@ function registerCoreRoutes(app: FastifyInstance, ctx: Ctx, projects: ProjectApi
     time: Date.now(),
   }));
 
-  /** What an invite link opens: the code, and a button that hands it to the app. */
+  app.get('/', async (_request, reply) => reply.headers(PAGE_HEADERS).send(homePage(config)));
+
+  app.get('/privacy', async (_request, reply) =>
+    reply.headers(PAGE_HEADERS).send(
+      privacyPage({
+        contact: config.contact,
+        whereKept: 'On a private server, run by the person named at the end of this page.',
+        logs: 'The server notes down what kind of requests it gets and what goes wrong, but not who asked.',
+        keepsChats: true,
+        backups: 'Backups of the server may hold what was deleted for a while longer.',
+      }),
+    ),
+  );
+
   app.get<{ Params: { code: string } }>('/j/:code', async (request, reply) => {
     const { status, html } = invitePage({
       code: request.params.code,

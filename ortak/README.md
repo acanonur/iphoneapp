@@ -1,14 +1,20 @@
 # Hane
 
-A shared daily-life app for a household — two people or more — on different
-phones, with different calendars.
+A calendar, to-do lists and notes, for yourself and for what you do with
+others, on iPhone and Android.
 
-*Hane* is Turkish for "household" — which is the whole idea. One calendar
-that writes into **both** of your real calendars, one to-do list, the chores
-that come round again and whose turn they are, one shopping list you can both
-watch update while you're in the shop, one notebook, one place to keep the
-things that scroll away in WhatsApp, and one ledger for the money you share —
-day to day and on holiday.
+Hane opens on your own day. There is no account, no form and nothing to set up:
+type "dentist friday 9am" and it is in your calendar, type "buy stamps" and it
+is on your list. When you want to do something with others, start a project for
+it, such as your home, a trip or a wedding, and send them an invite. Everybody
+in a project sees what is in it. What is under Personal stays yours, on your
+phone.
+
+*Hane* is Turkish for "household", and that is what a project does best: one
+calendar that writes into **everybody's own** calendar, one to-do list, the
+chores that come round again and whose turn they are, one shopping list you can
+both watch while you are in the shop, one notebook, and one ledger for the money
+you share, day to day and on holiday.
 
 > **It used to be called Ortak** ("shared"). The folder is still `ortak/`, and
 > so are the bundle identifier (`com.canonur.ortak`), the `ortak://` link scheme
@@ -16,21 +22,30 @@ day to day and on holiday.
 > app already on your phones and break invites already sent. Everything a person
 > sees says Hane.
 
-It runs on **iOS and Android** from one codebase, and on **your own server** —
-your household's data doesn't go to anyone else.
+It runs on **iOS and Android** from one codebase. Everything is kept on the
+phone, and works without a connection. Only a project that somebody has been
+invited to is kept online as well, so that all their phones can reach it: by a
+small sharing service that whoever publishes the app puts online once
+([`cloud/`](cloud/README.md)), or by [a server of your own](#a-server-of-your-own).
+Nobody who uses Hane is ever asked where.
 
-Both phones run the same app, built from `ortak/mobile` with `npx expo run:ios`
-and `npx expo run:android`. Nothing is iOS-first: the calendar integration uses
-EventKit on iOS and the Calendar Provider on Android through the same API, the
-share sheet works on both, and every screen is shared code. Exactly one feature
-is iOS-only — copying to-dos into Apple Reminders, because Android has no
-equivalent system list — and it is hidden on Android rather than shown broken.
+Nothing is iOS-first: the calendar integration uses EventKit on iOS and the
+Calendar Provider on Android through the same API, the share sheet works on both,
+and every screen is shared code. Exactly one feature is iOS-only — copying to-dos
+into Apple Reminders, because Android has no equivalent system list — and it is
+hidden on Android rather than shown broken.
 
 <p>
-  <img src="docs/screenshots/chores.png" width="190" alt="Chores, with the split of who did what">
-  <img src="docs/screenshots/money.png" width="190" alt="Money: the everyday ledger and a trip">
-  <img src="docs/screenshots/calendar.png" width="190" alt="The shared calendar">
+  <img src="docs/screenshots/today.png" width="190" alt="Today, as somebody new sees it: one box, their day and their to-dos">
+  <img src="docs/screenshots/today-shared.png" width="190" alt="Today in a shared project, with what the others are doing">
+  <img src="docs/screenshots/calendar.png" width="190" alt="The calendar of a shared project">
   <img src="docs/screenshots/shopping.png" width="190" alt="The live shopping list">
+</p>
+<p>
+  <img src="docs/screenshots/chores.png" width="190" alt="Chores, with the split of who did what">
+  <img src="docs/screenshots/notes.png" width="190" alt="Notes">
+  <img src="docs/screenshots/money.png" width="190" alt="Money: the everyday ledger and a trip">
+  <img src="docs/screenshots/ledger.png" width="190" alt="Who owes whom in the everyday ledger">
 </p>
 
 It is designed on its own **Two Inks** system — a warm oat ground, white rounded
@@ -45,17 +60,18 @@ maps onto the code.
 
 | | |
 |---|---|
-| 📅 **Calendar** | Type "dinner with Tugce friday 8pm @ Trattoria" and it becomes a real event in **your own** calendar — Apple Calendar on the iPhone, Google Calendar on the Android — while staying shared between you. Filter by context (Ev / Work / Family). |
-| 🔎 **Find a time for us** | Reads *both* your real calendars and proposes evenings you are genuinely both free. Tap one to book it into both calendars. |
-| 📊 **Your day** | A visual timeline where the **gaps** are as clear as the bookings — including the other person's commitments, so you can see they are in the office until five. |
-| 📝 **Notes** | Shared notes both of you can edit, with nested `#ev/tamirat` tags, `[[wiki links]]` and backlinks, and notes you can attach to a calendar entry. One-tap export into Apple Notes, plus a Mac script that writes into Notes automatically. |
-| ✅ **To-dos** | Today / Upcoming / Anytime / Someday, sorted by dates rather than filed by hand, with start dates that hide work you can't begin yet. Ticking something off shows up on the other phone with who did it. Optionally mirrored into Apple Reminders. |
+| 🏠 **Projects** | Personal is there from the first second, and only yours. Start others next to it and take along what belongs there. Each has its own calendar, lists, notes and money, and stays on your phone until you invite somebody. |
+| 📅 **Calendar** | Type "dinner with Tugce friday 8pm @ Trattoria" and it becomes a plan. Choose a calendar once, and it is also a real event in **your own** calendar app: Apple Calendar on the iPhone, Google Calendar on Android. Filter by context (Home / Work / Family). |
+| 🔎 **Find a time for us** | Proposes times when all of you are genuinely free, going by the real calendars of everyone who shares when they are busy. Tap one to plan it. |
+| 📊 **Your day** | A visual timeline where the **gaps** are as clear as the bookings. It includes when the others are busy, so you can see they are in the office until five, and what you have on in your other projects. |
+| 📝 **Notes** | Notes that everybody in the project can edit, with nested `#ev/tamirat` tags, `[[wiki links]]` and backlinks, and notes you can attach to a calendar entry. One tap sends a copy to Apple Notes, and a Mac script does it automatically. |
+| ✅ **To-dos** | Today / Upcoming / Anytime / Someday, sorted by dates rather than filed by hand, with start dates that hide work you can't begin yet. Ticking something off shows up on the other phone with who did it. Optionally copied into Apple Reminders. |
 | 🔁 **Chores** | The jobs that come round again — bins, laundry, the bathroom. Ticking one schedules the next and hands the turn to the other person. A bar in each person's colour shows who actually did what over the last 30 days, weighted by how big the job is. |
 | 🛒 **Shopping** | Live: while you're both in the shop, each tick appears on the other phone within a second, and you can see the other person is there. Prices, totals and a spending history per shop. |
-| 🗂️ **Chat archive** | Import a WhatsApp chat export and it becomes permanently searchable — the plumber's number from three years ago is one search away instead of gone. |
+| 🗂️ **Chat archive** | Import a WhatsApp chat export and it becomes permanently searchable — the plumber's number from three years ago is one search away instead of gone. It stays on your phone, where nobody else can read it. |
 | 🔗 **Links** | Save links from any app, with titles and previews. |
 | 💶 **Money** | An **Everyday** ledger for the running costs of living together, plus one per holiday with friends — including people who don't use the app. Splitwise-style splitting that works out the *fewest* transfers that settle everyone up. |
-| 🔍 **Search** | One box over all of it. Turkish and German spellings are interchangeable — "alisveris" finds "Alışveriş", "strasse" finds "Straße". |
+| 🔍 **Search** | One box over everything in all your projects. Turkish and German spellings are interchangeable — "alisveris" finds "Alışveriş", "strasse" finds "Straße". |
 
 ---
 
@@ -96,12 +112,12 @@ found, and what was done about it:
 
 | Finding | What Hane does |
 |---|---|
-| Incumbents charge roughly $30–80 a year and put basics — ad-free use, month view, reminders, even sharing itself — behind the subscription. | Nothing is gated. It runs on your own server; there is no account, plan or ad. |
+| Incumbents charge roughly $30–80 a year and put basics — ad-free use, month view, reminders, even sharing itself — behind the subscription. | Nothing is gated. There is no account, no plan and no ad. |
 | Cupla, the closest couples app, has calendar, lists and chores but **no shared money**; a reviewer asks for it outright. | Money is a tab, with an everyday ledger alongside trips. |
 | Recurring chores with turns are now expected in the category. | **Chores**, with rotation and a 30-day split of who did what. |
 | "Busy, too many options" is the complaint even in a five-star review of the category leader. | Five tabs instead of six; the chat archive moved under Notes. The new design groups by card instead of ruling everything into a ledger. |
 | TimeTree does not keep external calendars in sync inside a shared calendar (its own support pages say so). | Already Hane's strongest point — it reads and writes each person's real calendar — so it was left alone. |
-| Privacy-first rivals exist but are Apple-only (iCloud sync) or web-only; none found is self-hosted *and* native on both iOS and Android. | That intersection is still what this is. |
+| Privacy-first rivals exist but are Apple-only (iCloud sync) or web-only; none found is self-hosted *and* native on both iOS and Android. | That intersection is still what this is: what is yours stays on your phone, and shared projects can live on your own server. |
 
 The research was narrow in places and says so: user complaints rest on single
 reviews, Android listings and Reddit were not covered, and "name not in use"
@@ -125,22 +141,22 @@ database that every configured account feeds into:
 - **Android** — the Calendar Provider lists the Google accounts on the device
 
 So Hane writes **native calendar events** through `expo-calendar`. No OAuth, no
-Google API key, no separate calendar to check. Onur picks his iCloud calendar,
-Tugce picks her Google one, and the same shared event is written into each. Once
-it's in iCloud or Google, it syncs onward on its own — to your Mac, your watch,
-calendar.google.com, everywhere.
+Google API key, no separate calendar to check. One of you picks an iCloud
+calendar, another a Google one, and the same shared event is written into each.
+Once it's in iCloud or Google, it syncs onward on its own — to your Mac, your
+watch, calendar.google.com, everywhere.
 
-Hane remembers which native event belongs to which shared event **per person**,
-so editing an event updates the existing entry instead of leaving a duplicate,
-and deleting it removes the entry from both your calendars.
+Each phone remembers which entry in its calendar belongs to which plan, so
+nothing is written twice, and deleting a plan removes the entry from everybody's
+calendar.
 
 **And it reads back.** Writing events out is only half of it. Each phone can also
 read the calendars you nominate — work, university, whatever else is on there —
 and publish them as *busy time*, so the app knows when each of you is genuinely
 free. That is what makes "find a time for us" possible, and what puts the other
 person's commitments on your timeline. By default it shares **only the times,
-not the titles**; there is a switch if you want titles too, and one to stop
-sharing entirely.
+not the titles**. There is a switch if you want titles too, and nothing is shared
+until you have picked a calendar.
 
 ### ⚠️ Apple Notes — no app can write to it (but Reminders is fine)
 
@@ -149,22 +165,22 @@ create, read or edit notes in it. That's an Apple restriction; no library or
 trick works around it, and anything claiming otherwise is doing something that
 will break.
 
-So Hane keeps the shared note as the original and gives you three real ways to
-get a copy across:
+So Hane keeps the note as the original and gives you three real ways to get a
+copy across:
 
 1. **Share sheet** — every note has an Export button. Tap it, tap Notes. Two
    taps, works on a stock phone, nothing to set up. This is the default.
-2. **A Shortcut**, for one tap or full automation — recipe [below](#ios-shortcut-recipes).
-   The server serves any note as plain text, which the built-in "Create Note"
-   action can consume.
-3. **On your MacBook**, where AppleScript *is* allowed to write to Notes:
-   `scripts/sync-notes-to-apple-notes.sh` pulls every shared note into a
-   dedicated "Hane" folder in Notes. Put it on a cron and it's automatic.
+2. **On a Mac**, where AppleScript *is* allowed to write to Notes:
+   `scripts/sync-notes-to-apple-notes.sh` pulls every note of a shared project
+   into a "Hane" folder in Notes. Put it on a cron and it's automatic.
+3. **A Shortcut**, for one tap or full automation, if your shared projects are on
+   a server of your own. That server hands out any note as plain text, which the
+   built-in "Create Note" action can use. The recipe is [below](#ios-shortcut-recipes).
 
 For **to-dos** the picture is better, because Reminders *is* part of EventKit and
-fully writable. Point Hane at a Reminders list (Settings → Apple Reminders) and
-your shared to-dos are copied into it, where Siri, your watch and the Lock Screen
-can all see them. One direction only — Hane stays the shared original.
+fully writable. Choose a Reminders list under Settings → Your calendar and your
+to-dos are copied into it, where Siri, your watch and the Lock Screen can all see
+them. One direction only: ticking one off there does not tick it off in Hane.
 
 ### ⚠️ WhatsApp — no API for reading your chats
 
@@ -179,9 +195,9 @@ finding it again:
 
 - **Whole conversations.** In WhatsApp: open the chat → tap the contact or group
   name → **Export chat** → **Without media** → share the `.txt` into Hane. Every
-  message becomes searchable forever. Re-exporting the same group next year is
-  safe and cheap: message ids are fingerprints of the content, so only genuinely
-  new messages are added.
+  message becomes searchable forever, on your phone. Re-exporting the same group
+  next year is safe and cheap: message ids are fingerprints of the content, so
+  only genuinely new messages are added.
 - **Single messages, as they happen.** Long-press a message in WhatsApp → Share
   → Hane. On **Android** that is a real share-sheet target, an `ACTION_SEND`
   filter generated by the `expo-share-intent` config plugin. On **iOS** the
@@ -201,21 +217,25 @@ Turkish.
 ## How it fits together
 
 ```
-┌───────────────────┐        ┌───────────────────┐
-│  iPhone (Onur)    │        │  Android (Tugce)  │
-│                   │        │                   │
-│  Hane app        │        │  Hane app        │
-│    ↓ EventKit     │        │    ↓ CalendarProvider
-│  iCloud calendar  │        │  Google calendar  │
-└─────────┬─────────┘        └─────────┬─────────┘
-          │      HTTPS + WebSocket     │
-          └──────────────┬─────────────┘
-                         ▼
-              ┌─────────────────────┐
-              │  Hane server       │
-              │  Fastify + SQLite   │
-              │  delta sync · FTS5  │
-              └─────────────────────┘
+┌──────────────────────┐          ┌──────────────────────┐
+│  iPhone              │          │  Android phone       │
+│                      │          │                      │
+│  Hane                │          │  Hane                │
+│   every project,     │          │   every project,     │
+│   search, chats      │          │   search, chats      │
+│    ↓ EventKit        │          │    ↓ CalendarProvider│
+│  iCloud calendar     │          │  Google calendar     │
+└──────────┬───────────┘          └───────────┬──────────┘
+           │  shared projects only,           │
+           │  over HTTPS and WebSocket        │
+           └────────────────┬─────────────────┘
+                            ▼
+        ┌────────────────────────────────────────┐
+        │  cloud/   on Cloudflare, with a        │
+        │           database for each project    │
+        │   or                                   │
+        │  server/  your own, Fastify + SQLite   │
+        └────────────────────────────────────────┘
 ```
 
 - **Offline-first.** Every edit is saved on the phone immediately and queued.
@@ -223,132 +243,135 @@ Turkish.
   nothing; the queue flushes when there's signal again.
 - **Conflicts** resolve last-writer-wins on the timestamp of the device that
   made the edit, with tombstones so deletions actually propagate.
-- **Realtime** is just a nudge over a WebSocket ("the space is at revision N") —
+- **Realtime** is just a nudge over a WebSocket ("the project is at revision N") —
   the data still moves through the normal pull. Losing the socket is a non-event.
+- **Two hosts, one set of rules.** What a shared project does is written once, in
+  `server/src/projectApi.ts`. The hosted service and your own server both run it,
+  and both have to pass the same tests.
 
 ```
 ortak/
-  shared/    Pure logic used by both sides: expense splitting, the
-             natural-language date parser, the WhatsApp export parser
-  server/    Fastify + SQLite: sync, search, imports, trip balances
   mobile/    Expo app (iOS + Android)
+               app/                  the screens
                src/ui/theme.ts       the Two Inks tokens
                src/ui/components.tsx the components built from them
-  docs/      How the design maps onto the code
-  scripts/   The macOS Apple Notes script
+  shared/    What is neither a screen nor a server: projects and how they are
+             kept in step, the date parser, expense splitting, search, the
+             WhatsApp export parser
+  cloud/     The sharing service, on Cloudflare
+  server/    The same as a server of your own, Fastify + SQLite
+  docs/      Building it with Xcode, and how the design maps onto the code
+  scripts/   The macOS Apple Notes script, and the one that draws the icons
 ```
 
 ---
 
 ## Setting it up
 
-### 0. Get the code
-
-Hane lives on the branch `claude/daily-life-collab-app-5g3p5p`, not on the
-repository's default branch, so the clone needs `--branch`:
+### 1. Get the code
 
 ```bash
-git clone --branch claude/daily-life-collab-app-5g3p5p https://github.com/acanonur/iphoneapp.git
+git clone https://github.com/acanonur/iphoneapp.git
 cd iphoneapp
 ```
 
-### 1. The server
+This repository holds more than one app, and Hane is in `ortak/`. A version that
+has not been merged yet is on a branch of its own. For that one, put `--branch`
+and its name after `clone`.
 
-Needs Node.js 22.5+. It can live on a small VPS, a Raspberry Pi at home, or any
-machine both phones can reach.
+### 2. Put sharing online
 
-```bash
-cd ortak/server
-npm install
-cp .env.example .env
-npm run dev
-```
-
-`.env.example` has a working default for every value, and `npm run dev` serves
-`http://localhost:8788`.
-
-For a real deployment, put it behind HTTPS (Caddy or nginx) and set
-`SIGNUP_SECRET` in `.env` so a stranger who guesses an invite code can't walk
-in.
-
-Everything lives in one SQLite file (`DB_PATH`, default `./data/ortak.db`).
-**Back that file up** — it is all of your household's data.
+The app is complete for one person without this. To share projects, phones need
+a place that all of them can reach:
 
 ```bash
-npm test
-npm run typecheck
+cd ortak/cloud
+npm ci
+npm run setup
 ```
 
-### 2. The phones
+This puts the sharing service on Cloudflare, where the free plan is enough to
+start with, and writes its address into the app's settings.
+[`cloud/README.md`](cloud/README.md) has the details, such as what it costs and
+what App Store Connect asks about it.
 
-> **Building with Xcode 27 / for iOS 27.** Two things in this version exist only
-> to make that work, both as config plugins in `mobile/plugins/` so they survive
-> `expo prebuild`: `withPodDeploymentTarget` raises two libraries' out-of-date
-> iOS targets, which Xcode 27 treats as errors, and `withSceneLifecycle` adopts
-> the scene lifecycle iOS 27 insists on — without it the app closes the moment
-> it is opened. Both can go when the app moves to a newer Expo SDK (it is on 54).
+Would you rather keep everything at home? Use
+[a server of your own](#a-server-of-your-own) instead.
 
+### 3. Build the app
+
+Hane uses the phone's calendar, so it needs a build of its own rather than Expo
+Go.
+
+**For iPhone**, see [`docs/running-in-xcode.md`](docs/running-in-xcode.md). It
+covers opening the project in Xcode, signing it, and putting it on a real phone.
+There is no `.xcodeproj` in the repository, because Expo generates it.
+
+**For Android:**
 
 ```bash
 cd ortak/mobile
-npm install
-npx expo install --fix
-```
-
-`expo install --fix` aligns the native module versions with your Expo SDK.
-
-Hane uses native calendar access and a native share extension, so it needs a
-**development build** rather than Expo Go. Build each phone once:
-
-On the iPhone:
-
-```bash
-npx expo run:ios
-```
-
-On the Android phone:
-
-```bash
+npm ci
 npx expo run:android
 ```
 
-There is no `.xcodeproj` in the repository — Expo generates it. For opening the
-project in Xcode, signing it, and putting it on a physical iPhone, see
-[`docs/running-in-xcode.md`](docs/running-in-xcode.md).
+> **Building with Xcode 27 / for iOS 27.** Two config plugins in
+> `mobile/plugins/` exist only to make that work. `withPodDeploymentTarget`
+> raises two libraries' out-of-date iOS targets, which Xcode 27 treats as errors,
+> and `withSceneLifecycle` adopts the scene lifecycle iOS 27 insists on: without
+> it the app closes the moment it is opened. Both can go when the app moves to a
+> newer Expo SDK (it is on 54).
 
-Same codebase, same server, same invite code — the two builds differ only in
-which native calendar they talk to.
+### 4. Use it
 
-Build each phone with the server's address baked in, and neither of you is ever
-asked for one:
+1. **Open it.** You are on Today, with a calendar and a to-do list that work at
+   once. Nothing asks for a name or an account.
+2. **Something with others?** Tap **Personal** at the top, then **Start a
+   project**. It takes a name, and you can bring along what you already have.
+3. **Invite someone**, in the project's settings or on Today. This is when Hane
+   asks what the others should call you. Send the invite however you normally talk.
+4. **The others** tap the link, then **Open in Hane**. Or they choose **Join with
+   an invite** and paste the message, or type the eight characters in it.
+5. **Everybody for themselves:** Settings → **Your calendar** is where you choose
+   which calendar plans are copied into, and which ones count when you are busy.
+6. Once everybody is in, you can **make a new code**. The old one stops working.
+
+The first person in a project is coral, the second teal, and anyone after that
+gets a colour of their own, the same on every phone.
+
+### A server of your own
+
+The Node server does what the hosted service does, for a household that would
+rather keep its projects at home. It needs Node.js 22.5 or newer, and runs on a
+Raspberry Pi, a small VPS, or any machine that all your phones can reach:
 
 ```bash
-ORTAK_SERVER_URL=http://192.168.2.56:8788 npx expo run:ios
+cd ortak/server
+npm ci
+cp .env.example .env
+npm start
 ```
 
-`ipconfig getifaddr en0` prints that address on the machine running the server.
-It is optional — without it the person *starting* the project is asked once,
-under "Where this is kept" — but the person *joining* is never asked either way.
+It is now at `http://localhost:8788`. [`.env.example`](server/.env.example) lists
+the settings, and each has a working default. On the open internet, put it behind
+HTTPS (Caddy or nginx) and set `SIGNUP_SECRET`, so that only your app can start or
+join projects there.
 
-On first launch:
+The app has to know where it is before you build it. Put this into
+`ortak/mobile/.env`:
 
-1. **First phone:** "Start a project" → your name, a project name
-2. Settings → **Send invite**, and send it however you normally talk
-3. **Second phone:** "Join a project" → paste what you were sent
-4. On each phone: Settings → Calendar → pick which calendar shared plans go into
-   (Onur picks iCloud, Tugce picks her Google calendar)
-5. Once you've both joined, Settings → Rotate code
+```
+ORTAK_SERVER_URL=https://hane.example.com
+ORTAK_SIGNUP_SECRET=the same as SIGNUP_SECRET, if you have set one
+```
 
-The first person to join is coral, the second teal, and anyone after that gets
-a colour of their own — the same on every phone.
+At home, the address of the computer it runs on is enough, such as
+`http://192.168.1.20:8788`. On a Mac, `ipconfig getifaddr en0` prints it.
 
-The invite carries the server address with it, so step 3 is one paste and
-nothing else — tapping the link opens the app with both fields already filled.
-There is still an 8-character code for reading down the phone, but it only works
-if the other phone already knows where the project is kept.
-
-That's it. Anything either of you adds now shows up on the other phone, and
-calendar entries land in your own calendars automatically.
+Everything is in one SQLite file (`DB_PATH`, by default `./data/ortak.db`).
+**Back that file up.** Two things work only with a server of your own: chats you
+import into a shared project are kept there for everybody in it, and notes can be
+fetched as plain text.
 
 ---
 
@@ -379,9 +402,12 @@ on the capture screen with the text already filled in.
 
 ### "Hane note → Apple Notes" — automatic note export
 
+This one needs a [server of your own](#a-server-of-your-own), and a
+[token](#a-token-for-a-script).
+
 1. New Shortcut → **Get Contents of URL**
    - URL: `https://your-server/api/notes/NOTE_ID.txt`
-     (each note screen shows its own URL)
+     (each note in a shared project shows its own address)
    - Method: GET
    - Headers: `Authorization` = `Bearer YOUR_TOKEN`
 2. Add **Create Note** → Body: *Contents of URL*, Folder: your choice
@@ -393,17 +419,18 @@ schedule.
 
 ## The Mac script
 
-On macOS, AppleScript *can* write to Notes, so this needs no share sheet at all:
+On macOS, AppleScript *can* write to Notes, so this needs no share sheet at all.
+It copies the notes of one shared project, wherever that is kept:
 
 ```bash
-export ORTAK_URL=https://ortak.example.com
+export ORTAK_URL=https://hane.example.com
 export ORTAK_TOKEN=your-token
 ./ortak/scripts/sync-notes-to-apple-notes.sh
-./ortak/scripts/sync-notes-to-apple-notes.sh Family
 ```
 
-Every shared note appears in Notes on the Mac, and therefore on the iPhone too,
-since Notes syncs through iCloud. On a cron it's fully automatic:
+They appear in a folder called "Hane" in Notes on the Mac, and therefore on the
+iPhone too, since Notes syncs through iCloud. Put another name after the command
+for a folder of another name. On a cron it's fully automatic:
 
 ```
 */30 * * * * ORTAK_URL=... ORTAK_TOKEN=... /path/to/sync-notes-to-apple-notes.sh
@@ -413,16 +440,31 @@ The first run needs permission: System Settings → Privacy & Security →
 Automation → allow your terminal to control Notes.
 
 It's **one direction** — Hane → Notes. Editing the copy in Notes doesn't come
-back, and the next run overwrites it. Hane stays the shared original.
+back, and the next run overwrites it. Hane stays the original.
+
+### A token for a script
+
+A script takes part in a project like a person does: it joins with the invite
+code. This prints its token:
+
+```bash
+curl -s https://hane.example.com/api/spaces/join \
+  -H 'content-type: application/json' \
+  -d '{"inviteCode":"ABCD-EFGH","userName":"My Mac"}'
+```
+
+It is the text after `"token":`. Everybody sees "My Mac" among the people in the
+project. To take the token out of use, take "My Mac" out in the project's
+settings.
 
 ---
 
 ## A few details worth knowing
 
-**Sharing availability is opt-in and time-only by default.** You choose which of
-your calendars Hane may read, and titles stay private unless you turn them on.
-A phone republishes on a timer, and the server only records what actually
-changed — so an unchanged calendar doesn't wake the other phone.
+**Sharing when you are busy is opt-in, and times only by default.** You choose
+which of your calendars count, for each project, and titles stay private unless
+you turn them on. A phone looks again every few minutes while Hane is open, and
+sends only what has changed.
 
 **Tasks sort themselves.** A to-do is in exactly one bucket, decided by its
 dates: due today or overdue → Today; dated later → Upcoming; no dates → Anytime;
@@ -453,29 +495,43 @@ finds "Straße".
 largest-debtor matching, so four friends settle a holiday in at most three
 transfers rather than twelve.
 
-**The chat archive stays on the server.** A five-year group chat is tens of
-thousands of messages; mirroring that onto both phones would make every sync
-slow to serve a screen that's used online anyway. Everything else works fully
-offline.
+**The chat archive stays on the phone.** A group chat is other people's words as
+much as yours, so importing one shows it to nobody else, not even in a shared
+project. Only a server of your own can keep one archive for everybody.
+
+**Leaving takes your things with you, if you want.** Whoever leaves a shared
+project chooses whether what they added stays for the others. When the last one
+leaves, the project is deleted from where it was kept.
 
 ---
 
 ## Testing
 
 ```bash
-cd ortak/shared && npm test
-cd ortak/server && npm test
+cd ortak/shared && npm ci && npm test
 ```
 
-348 tests in total: 249 in `shared` covering splitting, dates, WhatsApp parsing,
-availability, buckets, chores, timeline and tags, and 99 in `server` covering the
-HTTP API end to end.
+```bash
+cd ortak/server && npm ci && npm test
+```
 
-The domain logic is where the subtle bugs live, so that's where the tests are
-concentrated: cent-exact splitting across awkward remainders, date-order
-inference from real export samples, the Turkish/German folding, free-slot search
-across timezones and day boundaries, task bucketing at the local midnight edge,
-sync conflict resolution, and cross-household isolation.
+```bash
+cd ortak/cloud && npm ci && npm test
+```
+
+The logic lives in `shared`, where it can be tested without a phone, so that is
+where most of the tests are: cent-exact splitting across awkward remainders,
+date-order inference from real export samples, the Turkish/German folding,
+free-slot search across timezones and changes of the clock, task bucketing at the
+local midnight edge, and copies in the phone's calendar that must never double.
+
+Two sets of tests run against both the Node server and the hosted service: what a
+shared project does ([`projectContract.ts`](server/test/projectContract.ts)), and
+what phones see of each other when they share, edit, go offline and leave
+([`phonesContract.ts`](server/test/phonesContract.ts)). The phones in there are
+the app's own code, without the screens.
+
+`npm run typecheck` works in all four folders.
 
 ---
 
@@ -485,7 +541,13 @@ Honest list of what a second pass would add:
 
 - **Push notifications** ("Tugce added milk to the list") — needs Expo push
   credentials and a token table
+- **Editing a plan** — plans can be added and removed, but not changed yet
 - **Recurring events** — chores repeat, but calendar events are still single
+- **Invite links that open Hane directly** — they open a web page with a button.
+  Going straight to the app needs a domain of your own
+- **Moving to a new phone** — your phone's own backup covers it, but there is no
+  export, and somebody without a backup starts afresh with what was only theirs
+- **Other currencies than the euro** as the one a ledger is kept in
 - **Chore reminders** — a chore that is due shows in the list, but nothing
   nudges you; that waits on push notifications
 - **Live theme switching** — light and dark follow the phone, but a change made

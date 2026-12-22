@@ -71,8 +71,24 @@ const refuse = (status: number, error: string, message: string): ApiResponse => 
 });
 
 export const UNAUTHORIZED = refuse(401, 'unauthorized', 'Missing or invalid token.');
+export const NO_SUCH_INVITE = refuse(404, 'not_found', 'That invite code does not exist.');
 
-function property(body: unknown, name: string): unknown {
+/** Presence older than this is dropped: someone has left the shop or the app. */
+export const PRESENCE_TTL_MS = 90_000;
+
+/** The token out of an `Authorization: Bearer …` header. */
+export function bearerToken(header: string | null | undefined): string | undefined {
+  const [scheme, token] = header?.trim().split(/\s+/) ?? [];
+  return scheme?.toLowerCase() === 'bearer' ? token : undefined;
+}
+
+/** The answer for an app that does not know the server's own secret, if it has one. */
+export function signupRefused(body: unknown, secret: string | null): ApiResponse | null {
+  if (!secret || property(body, 'signupSecret') === secret) return null;
+  return refuse(403, 'forbidden', 'This server only accepts its own version of the app.');
+}
+
+export function property(body: unknown, name: string): unknown {
   return typeof body === 'object' && body !== null ? (body as Record<string, unknown>)[name] : undefined;
 }
 
@@ -145,15 +161,8 @@ export class ProjectApi {
 
   // -- getting in ------------------------------------------------------------
 
-  private secretMissing(request: ApiRequest): ApiResponse | null {
-    if (!this.host.signupSecret || property(request.body, 'signupSecret') === this.host.signupSecret) {
-      return null;
-    }
-    return refuse(403, 'forbidden', 'This server only accepts its own version of the app.');
-  }
-
   private async create(request: ApiRequest): Promise<ApiResponse> {
-    const refused = this.secretMissing(request);
+    const refused = signupRefused(request.body, this.host.signupSecret);
     if (refused) return refused;
 
     const name = requiredText(request.body, 'spaceName', NAME_MAX);
@@ -167,14 +176,14 @@ export class ProjectApi {
   }
 
   private join(request: ApiRequest): ApiResponse {
-    const refused = this.secretMissing(request);
+    const refused = signupRefused(request.body, this.host.signupSecret);
     if (refused) return refused;
 
     const code = requiredText(request.body, 'inviteCode', 20);
     const userName = requiredText(request.body, 'userName', NAME_MAX);
 
     const spaceId = this.store.findSpaceByInviteCode(code);
-    if (!spaceId) return refuse(404, 'not_found', 'That invite code does not exist.');
+    if (!spaceId) return NO_SUCH_INVITE;
     if (this.store.listMembers(spaceId).length >= MAX_MEMBERS) {
       return refuse(409, 'project_full', 'This project already has as many people as it can hold.');
     }
@@ -271,16 +280,20 @@ export class ProjectApi {
     if (members.length === 1) {
       const { inviteCode } = this.store.getSpace(spaceId)!;
       this.realtime.disconnect(spaceId, memberId);
-      await this.host.retireInviteCode(inviteCode);
+      // Before anything that takes a while, or somebody could still join.
       await this.host.eraseProject(spaceId);
+      await this.host.retireInviteCode(inviteCode);
       return ok({ ok: true, projectDeleted: true });
     }
 
     this.sync.withdraw(spaceId, memberId, everything);
     this.store.removeMember(memberId);
     this.realtime.clearPresence(spaceId, memberId);
+    // Someone who was taken out is told as well, because it can take a while for
+    // a phone to notice that it was hung up on. It asks what is new, and learns
+    // that it is not in here any more. Someone who left knows already.
+    this.realtime.publishRev(spaceId, this.sync.touch(spaceId), user.id === memberId ? memberId : undefined);
     this.realtime.disconnect(spaceId, memberId);
-    this.realtime.publishRev(spaceId, this.sync.touch(spaceId));
     return ok({ ok: true, projectDeleted: false });
   }
 

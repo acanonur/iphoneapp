@@ -2,17 +2,12 @@
 
 Hane is an **Expo / React Native** app, not a hand-written Swift project, so
 there is no `.xcodeproj` in the repository to double-click. Xcode's project is
-**generated** from `app.json` and the installed packages, and it is deliberately
-not committed — regenerating it is how config changes take effect.
+**generated** from `app.base.json` and the installed packages, and it is
+deliberately not committed — regenerating it is how config changes take effect.
 
-> **Careful, two things are easy to get wrong:**
->
-> 1. The repository's **default branch does not contain Hane.** The app lives on
->    the branch `claude/daily-life-collab-app-5g3p5p`. A plain `git clone` checks
->    out the other branch and you will not find `ortak/` anywhere.
-> 2. This repository holds more than one app. `ios/` at the top level is the
->    **AI Secretary**, a different SwiftUI project. Hane lives in
->    `ortak/mobile/`. Everything below happens there.
+> **Easy to get wrong:** this repository holds more than one app. `ios/` at the
+> top level is the **AI Secretary**, a different SwiftUI project. Hane lives in
+> `ortak/mobile/`. Everything below happens there.
 
 Every command block below is meant to be pasted whole. Copy the block, paste it,
 press Return. There are no comments inside the blocks to strip out.
@@ -25,82 +20,46 @@ On the Mac:
 
 - **Xcode** from the App Store. Open it once and let it install the command-line
   components, then `sudo xcode-select --install` if `git`/`clang` are missing.
-- **Node 22 or newer** — run `node -v` to check.
+- **Node 22.12 or newer** — run `node -v` to check.
 - **CocoaPods** — `sudo gem install cocoapods`, or `brew install cocoapods`.
 
 ---
 
 ## Step 1 — get the code onto the Mac
 
-Only needed once. Note the `--branch` flag; without it you get the wrong branch.
+Only needed once.
 
 ```bash
 cd ~
-git clone --branch claude/daily-life-collab-app-5g3p5p https://github.com/acanonur/iphoneapp.git
-cd iphoneapp/ortak/mobile
+git clone https://github.com/acanonur/iphoneapp.git hane-app
+cd hane-app/ortak/mobile
 ```
 
-If git answers `destination path 'iphoneapp' already exists and is not an empty
-directory`, a clone from an earlier attempt is in the way — and it is almost
-certainly on the default branch, which has no `ortak/` in it. Nothing after the
-failed clone will work, because the `cd` fails too and every later command then
-runs in your home folder.
-
-The simplest way out is to clone into a different folder and leave the old one
-alone:
+A version that has not been merged yet is on a branch of its own. To switch to
+one, put its name in place of `BRANCH`:
 
 ```bash
-cd ~
-git clone --branch claude/daily-life-collab-app-5g3p5p https://github.com/acanonur/iphoneapp.git ortak-app
-cd ortak-app/ortak/mobile
-```
-
-Or, to reuse the clone you already have:
-
-```bash
-cd ~/iphoneapp
-git fetch origin claude/daily-life-collab-app-5g3p5p
-git checkout -B claude/daily-life-collab-app-5g3p5p FETCH_HEAD
+cd ~/hane-app
+git fetch origin BRANCH
+git checkout -B BRANCH FETCH_HEAD
 cd ortak/mobile
 ```
 
 Confirm you are in the right place before going on. This must print a path
-ending in `ortak/mobile`, and must list `app.json`:
+ending in `ortak/mobile`, and must list `app.base.json`:
 
 ```bash
 pwd
-ls app.json
+ls app.base.json
 ```
 
 If `ls` says `No such file or directory`, stop — the clone or the `cd` did not
 do what you think, and running `npm ci` or `expo` from here will install into
-your home folder and fail confusingly. `npm ci` in `ortak/mobile` installs
-around 837 packages; a much smaller number is a sign you are somewhere else.
+your home folder and fail confusingly.
 
 ---
 
-## Step 2, the short way — no Xcode window needed
-
-From `ortak/mobile`:
-
-```bash
-npm ci
-npx expo run:ios
-```
-
-That generates the native project, installs the pods, builds, and launches the
-simulator. For a **physical iPhone**, plug it in and run:
-
-```bash
-npx expo run:ios --device
-```
-
-Xcode must be installed for this, but you never have to open it. This is the
-fastest path, and the one to try first.
-
----
-
-## Step 2, the other way — opening it in Xcode properly
+## Step 2 — generate the Xcode project
 
 From `ortak/mobile`:
 
@@ -111,29 +70,28 @@ open ios/Hane.xcworkspace
 ```
 
 `prebuild` is what writes the `ios/` folder and runs `pod install`; it takes a
-few minutes the first time.
+few minutes the first time. Run it again whenever `app.base.json`, a plugin or
+the installed packages have changed.
 
 **Open the `.xcworkspace`, not the `.xcodeproj`.** CocoaPods builds the
 dependencies into the workspace; the bare project will not link.
 
-### Start Metro first — Xcode will not do it for you
+---
+
+## Step 3 — start Metro, then press ▶
 
 A debug build does not contain any JavaScript. It asks the Metro bundler for it
-at launch, and **nothing in the Xcode project starts Metro**: the "Start
-Packager" build phase that older React Native templates carried is not in
-Expo's. `npx expo run:ios` starts Metro itself, which is why that route needs no
-second window — pressing ▶ in Xcode does not.
-
-So before pressing ▶, in a **separate terminal window**:
+at launch, and **nothing in the Xcode project starts Metro**. So first, in a
+**separate terminal window**:
 
 ```bash
-cd ~/ortak-app/ortak/mobile
+cd ~/hane-app/ortak/mobile
 npx expo start
 ```
 
 Leave it running for as long as you are working in Xcode.
 
-If you forget, the build now stops with
+If you forget, the build stops with
 
 > error: Metro is not running on port 8081, and a Debug build has no JavaScript
 > of its own.
@@ -148,16 +106,20 @@ Then in Xcode:
 
 1. Select the **Hane** project in the navigator.
 2. Target **Hane** → *Signing & Capabilities* → set **Team** to your Apple ID.
-3. Do the same for the **ShareExtension** target — it is a second target and
-   needs its own signing.
-4. If Xcode complains the bundle identifier is taken, change it to something of
-   your own in both targets, keeping the extension nested under the app:
-   - app: `com.yourname.ortak`
-   - extension: `com.yourname.ortak.ShareExtension`
-5. Pick your iPhone in the device menu and press ▶.
+   The simulator does not need this.
+3. If Xcode complains the bundle identifier is taken, see
+   [below](#bundle-identifiers).
+4. Pick a simulator or your iPhone in the device menu and press ▶.
 
 First run on a device: the phone will refuse to launch an untrusted developer.
 Settings → General → VPN & Device Management → trust your certificate.
+
+### The short way, up to Xcode 26
+
+`npx expo run:ios` does all of step 2 and 3 in one go, and `npx expo run:ios
+--device` does it for a phone that is plugged in. **With Xcode 27 it stops** with
+`Can't determine id of Simulator app`, because Xcode 27 has no Simulator app any
+more and this version of Expo looks for one. Use the steps above instead.
 
 ---
 
@@ -171,14 +133,14 @@ send a WhatsApp message straight into it — needs an **App Group**
 account ($99/yr). With a free "Personal Team", Xcode shows the group in red
 under Signing & Capabilities and the build fails.
 
-**So the extension is off by default.** `app.json` carries
+**So the extension is off by default.** `app.base.json` carries
 `"disableIOS": true` on the `expo-share-intent` plugin, which means a prebuilt
 project has no second target, an empty entitlements file, and signs cleanly with
 a free account.
 
 What that costs, and what it does not:
 
-- **Android is unaffected.** Tugce keeps the full share sheet either way; the
+- **Android is unaffected.** It has the full share sheet either way; the
   `disableIOS` flag is iOS-only.
 - **Sharing into Hane on iOS still works** through the Shortcut recipe in the
   main README. The `ortak://` scheme is still registered, so
@@ -186,61 +148,80 @@ What that costs, and what it does not:
 - You lose only Hane's own row in the iOS share sheet.
 
 **With a paid account**, turn it back on by removing `"disableIOS": true` from
-the `expo-share-intent` entry in `app.json` and running
+the `expo-share-intent` entry in `app.base.json` and running
 `npx expo prebuild --platform ios --clean`. Then sign the **ShareExtension**
-target as well as the app.
+target as well as the app, and keep its bundle identifier nested under the app's:
+`com.yourname.hane` and `com.yourname.hane.ShareExtension`.
 
 ---
 
 ## Bundle identifiers
 
-`com.canonur.ortak` is the identifier in `app.json`. Bundle identifiers are
+`com.canonur.ortak` is the identifier in `app.base.json`. Bundle identifiers are
 global across all of Apple's developers, so if Xcode says
 
 > Failed Registering Bundle Identifier — the app identifier "…" cannot be
 > registered to your development team because it is not available
 
 then somebody else has already claimed that string. Pick another one in
-`app.json` under `expo.ios.bundleIdentifier` — anything unlikely to collide,
+`app.base.json` under `expo.ios.bundleIdentifier` — anything unlikely to collide,
 such as a reversed domain or your own name — and run
 
 ```bash
 npx expo prebuild --platform ios --clean
 ```
 
-**Change it in `app.json`, not in Xcode.** The Xcode project is generated, so
+**Change it in `app.base.json`, not in Xcode.** The Xcode project is generated, so
 the next prebuild overwrites anything edited there.
 
 ---
 
-## Running it against the server
+## Sharing projects
 
-The app needs its server. In a **second terminal window**, from the repository:
+Hane works for one person as it is. To invite somebody, the app has to know where
+shared projects are kept, and that address goes in when the app is built. The app
+itself never asks for it.
+
+The address belongs in the file `ortak/mobile/.env`. `npm run setup` in
+[`ortak/cloud`](../cloud/README.md) writes it there after putting the sharing
+service online. For trying things out you can also run the service on your Mac, in
+a **second terminal window**:
 
 ```bash
-cd ~/iphoneapp/ortak/server
-npm install
+cd ~/hane-app/ortak/cloud
+npm ci
 npm run dev
 ```
 
-That serves `http://localhost:8788`. Leave it running.
+and put its address into the file, in place of the one that may be there:
 
-The app no longer asks for that address on its first screen. Bake it in when you
-build instead:
-
-```bash
-ORTAK_SERVER_URL=http://192.168.2.56:8788 npx expo run:ios
+```
+ORTAK_SERVER_URL=http://localhost:8787
 ```
 
-- **Physical iPhone** — use the Mac's address on your network, which
-  `ipconfig getifaddr en0` prints. Both devices must be on the same Wi-Fi.
-  `localhost` would mean the phone itself.
-- **Simulator** — `http://localhost:8788` works, since it shares the Mac's
-  network.
+That is for the simulator. On a real iPhone, `localhost` would mean the phone
+itself, so use the service that is online.
 
-Building from Xcode rather than the command line? Xcode does not see that
-variable, so either run once from the terminal with it set, or fill it in on the
-first screen under "Where this is kept" — it is remembered after that.
+After a change to `.env`, press ▶ in Xcode again. Every build takes the address
+from there.
+
+---
+
+## Sending it to the App Store
+
+1. **Put sharing online** first, with `npm run setup` in
+   [`ortak/cloud`](../cloud/README.md). An app that was built without it cannot
+   invite anybody, and people keep the version they have installed.
+2. Raise `buildNumber` in `app.base.json` with every upload, and `version` with
+   every release. Then run `npx expo prebuild --platform ios` again.
+3. In Xcode, choose **Any iOS Device (arm64)** in the device menu, then
+   **Product → Archive**. When it is done, press **Distribute App** and choose
+   App Store Connect.
+4. After a while the build shows up in App Store Connect. Try it with TestFlight
+   on a real phone before anybody else does, together with a second person: start
+   a project, invite them, and look whether both of you see the same.
+5. What App Store Connect wants to know about privacy, support and the review is
+   in [the guide to the sharing service](../cloud/README.md#what-app-store-connect-asks-for).
 
 ---
 
@@ -255,16 +236,20 @@ common:
   a command line is a comment to you, but the shell passes the words as
   filenames, which is what produces that error. Paste only the command.
 
-**`destination path 'iphoneapp' already exists`.** An earlier clone is in the
-way; see Step 1. Everything after that failure ran in your home folder rather
-than in the project, so start again from a working `cd`.
+**`destination path 'hane-app' already exists`.** You have cloned it before. Use
+that folder, or give the new one another name. Everything after that failure ran
+in your home folder rather than in the project, so start again from a working
+`cd`.
 
 **`Xcode project not found in project: /Users/you`.** `expo` was run outside
 `ortak/mobile`. Run `pwd` and go back to Step 1.
 
-**`no such file or directory: ortak/mobile`, or `ortak` not found.** You are on
-the wrong branch. Run `git branch --show-current` in the repository; it must say
-`claude/daily-life-collab-app-5g3p5p`.
+**`no such file or directory: ortak/mobile`.** You are not in the folder you
+cloned into, or on a branch without Hane. Run `git branch --show-current` there
+to see which one you are on.
+
+**"Not available yet" when you want to invite somebody.** This build does not know
+where shared projects are kept. See [Sharing projects](#sharing-projects).
 
 **A wall of `npm warn deprecated` lines, and an `npm audit` count.** Expected,
 and not worth acting on: they come from the React Native build toolchain's own
@@ -279,7 +264,7 @@ cd ios
 pod install --repo-update
 ```
 
-**A stale native project after changing `app.json` or adding a package.**
+**A stale native project after changing `app.base.json` or adding a package.**
 
 ```bash
 npx expo prebuild --platform ios --clean
@@ -323,18 +308,20 @@ is iOS 27 refusing an app that has not adopted the scene lifecycle.
 `plugins/withSceneLifecycle.js` adds it; as above, regenerate with
 `npx expo prebuild -p ios` so the plugin is applied.
 
-**`Can't determine id of Simulator app` from `npx expo run:ios`.** Expo's CLI
-looks for Simulator.app and gives up if it cannot find it. The build itself does
-not need it — from `ortak/mobile`:
+**`Can't determine id of Simulator app` from `npx expo run:ios`.** Xcode 27 has no
+Simulator app any more, and Expo's command looks for one. Build from Xcode as in
+Step 2 and 3, or without a window, from `ortak/mobile`:
 
 ```bash
 xcodebuild -workspace ios/Hane.xcworkspace -scheme Hane -configuration Release \
-  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
   -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-xcrun simctl boot "iPhone 17"
-xcrun simctl install "iPhone 17" build/Build/Products/Release-iphonesimulator/Hane.app
-xcrun simctl launch "iPhone 17" com.canonur.ortak
+xcrun simctl boot "iPhone 18 Pro"
+xcrun simctl install "iPhone 18 Pro" build/Build/Products/Release-iphonesimulator/Hane.app
+xcrun simctl launch "iPhone 18 Pro" com.canonur.ortak
 ```
+
+`xcrun simctl list devices available` shows which simulators you have.
 
 **Changes to `ortak/shared/` are not picked up.** That folder lives outside the
 app, so Metro is told about it in `metro.config.js`. Restart Metro with
@@ -345,8 +332,6 @@ app, so Metro is told about it in `metro.config.js`. Restart Metro with
 ## Why there is no committed Xcode project
 
 Expo calls this *continuous native generation*: `ios/` and `android/` are build
-output, derived from `app.json` plus the config plugins of each package. Adding
-`expo-share-intent` is what created the ShareExtension target — nobody wrote it
-by hand. Committing the folder would mean maintaining generated code and
+output, derived from `app.base.json` plus the config plugins of each package. Committing the folder would mean maintaining generated code and
 resolving merge conflicts in `project.pbxproj`, so it is in `.gitignore` and
 regenerated instead.

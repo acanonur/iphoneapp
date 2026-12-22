@@ -12,7 +12,7 @@
  */
 
 import type { PresenceEntry } from '../../shared/src/types.js';
-import type { Realtime } from './projectApi.js';
+import { PRESENCE_TTL_MS, type Realtime } from './projectApi.js';
 
 export type { PresenceEntry };
 
@@ -29,8 +29,6 @@ interface Client {
   name: string;
 }
 
-/** Presence older than this is dropped: someone has left the shop or the app. */
-const PRESENCE_TTL_MS = 90_000;
 const OPEN = 1;
 
 export class Hub implements Realtime {

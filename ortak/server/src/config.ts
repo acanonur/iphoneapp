@@ -1,3 +1,5 @@
+import type { Contact } from './pages.js';
+
 export interface Config {
   port: number;
   host: string;
@@ -17,8 +19,10 @@ export interface Config {
   maxImportBytes: number;
   /** Enables the link-preview fetcher, which makes outbound HTTP requests. */
   linkPreviews: boolean;
-  /** Where to get the app, for the page an invite link opens. */
+  /** Where to get the app, for the pages. */
   storeUrl: string | null;
+  /** Who to write to, for the pages. */
+  contact: Contact;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -34,5 +38,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxImportBytes: Number(env.MAX_IMPORT_BYTES ?? 25 * 1024 * 1024),
     linkPreviews: env.LINK_PREVIEWS !== 'false',
     storeUrl: env.STORE_URL || null,
+    contact: { name: env.CONTACT_NAME || null, email: env.CONTACT_EMAIL || null },
   };
 }

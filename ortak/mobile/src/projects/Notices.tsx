@@ -142,7 +142,7 @@ export function NextStep() {
     const things = PROJECT_KINDS.reduce((sum, kind) => sum + Object.keys(project.entities[kind]).length, 0);
     return things < SETTLED_IN ? (
       <Button
-        label="I have an invite"
+        label="Join with an invite"
         variant="ghost"
         onPress={() => router.push('/join')}
         style={{ marginTop: spacing.xl }}

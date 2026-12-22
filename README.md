@@ -3,7 +3,7 @@
 > | App | Folder | What it is |
 > |---|---|---|
 > | **AI Secretary** 📞 | [`ios/`](ios/) + [`backend/`](backend/) | Described below: an AI that makes phone calls for you and reports back in your language. |
-> | **Hane** (formerly Ortak) | [`ortak/`](ortak/README.md) | A shared daily-life app for a household on different phones: one calendar that writes into **both** your real calendars, collaborative to-do and shopping lists, recurring chores that take turns, notes, a searchable WhatsApp archive, and shared money for everyday costs and holidays. Runs on **iOS and Android** from one Expo codebase, against your own server. See the [Hane README](ortak/README.md). |
+> | **Hane** (formerly Ortak) | [`ortak/`](ortak/README.md) | A calendar, to-do lists and notes for yourself, and for what you do with others: start a project for your home or a trip, invite people, and share plans, lists, recurring chores that take turns, notes and money. Writes into **everybody's own** calendar and keeps a searchable WhatsApp archive. Runs on **iOS and Android** from one Expo codebase, works without a server, and shares through a small service you put online once. See the [Hane README](ortak/README.md). |
 > | **KnitStudio** 🧶 | [`ios-knitstudio/`](ios-knitstudio/) (Apple)<br>[`android/`](android/) (Android) | A knitting technique guide, pattern calculator, chart tool and yarn shopping list. Runs on **iPhone, iPad, Mac and Android**; fully on-device. The knitting engine exists twice — Swift and Kotlin — and both are tested against the same verified numbers. See [**how to run it on a Mac**](docs/running-on-your-mac.md), the [Apple README](ios-knitstudio/README.md), the [Android README](android/README.md), [how the numbers work](docs/knitstudio.md), and [how to release it](docs/platforms-and-release.md). |
 
 ---
@@ -106,26 +106,21 @@ ortak/     A separate app — see the table at the top
 
 ---
 
-## Also in this repo: Ortak 🏠
+## Also in this repo: Hane 🏠
 
 [`ortak/`](ortak/README.md) is an independent app that shares nothing with the
-secretary above except the repository: **a shared daily-life app for two people
-on two different phones**, running on iOS *and* Android from one Expo codebase,
-against your own server.
+secretary above except the repository: **a calendar, to-do lists and notes, for
+yourself and for what you do with others**, running on iOS *and* Android from one
+Expo codebase.
 
-Shared calendar that writes into each person's **own** calendar (Apple Calendar
-on one phone, Google Calendar on the other), shared notes with Apple Notes
-export, collaborative to-do and shopping lists that update live while you are
-both in the shop, a searchable archive of imported WhatsApp conversations, saved
-links, and Splitwise-style expense splitting for holidays.
+It opens on your own day and needs no account. Projects can be shared: plans are
+copied into each person's **own** calendar (Apple Calendar on one phone, Google
+Calendar on the other), lists update live while you are both in the shop, and
+expenses are split Splitwise-style. There is also a searchable archive of
+imported WhatsApp conversations, saved links, and export to Apple Notes.
 
-```bash
-cd ortak/server && npm install && npm run dev
-cd ortak/mobile && npm install && npx expo run:ios   # or run:android
-```
-
-Full setup, and an honest account of what the phone platforms do and don't
-allow, is in [`ortak/README.md`](ortak/README.md).
+How to build it and put sharing online, and an honest account of what the phone
+platforms do and don't allow, is in [`ortak/README.md`](ortak/README.md).
 
 ## Quickstart — backend (no keys needed)
 

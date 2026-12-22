@@ -1,11 +1,4 @@
-/**
- * The few web pages Hane has.
- *
- * An invite is sent as an ordinary link, because that is the only kind a chat
- * app makes tappable. This is what the link opens: the code, and a button that
- * hands it to the app. It is a page rather than a redirect so that somebody who
- * does not have the app yet sees something they can use.
- */
+/** The few web pages Hane has. The privacy policy is in privacy.ts. */
 
 import { buildJoinLink, normaliseInviteCode } from '../../shared/src/invite.js';
 
@@ -30,6 +23,16 @@ p, li { color:var(--muted); } strong { color:var(--text); } a { color:var(--acce
 .code { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:1.1rem; margin:1.5rem 0; text-align:center; font:600 1.9rem/1.2 ui-monospace, Menlo, monospace; letter-spacing:.08em; color:var(--text); }
 .button { display:block; background:var(--accent); color:var(--on); text-decoration:none; text-align:center; font-weight:600; border-radius:14px; padding:.95rem 1rem; }
 `;
+
+/** Who to write to. Told to the server when it is set up, and never kept in the code. */
+export interface Contact {
+  name: string | null;
+  email: string | null;
+}
+
+export function mailTo(email: string): string {
+  return `<a href="mailto:${escapeHtml(encodeURI(email))}">${escapeHtml(email)}</a>`;
+}
 
 /** Headers for every page: nothing runs, nothing is framed, nothing is kept. */
 export const PAGE_HEADERS: Record<string, string> = {
@@ -56,6 +59,34 @@ export function page(title: string, body: string): string {
 `;
 }
 
+/** The front door, and the page the App Store asks for where people can get help. */
+export function homePage(input: { contact: Contact; storeUrl?: string | null }): string {
+  const { email } = input.contact;
+  return page(
+    'Hane',
+    `<h1>Hane</h1>
+<p>A calendar, to-do lists and notes. For yourself, and for what you do with others.</p>
+${input.storeUrl ? `<p><a class="button" href="${escapeHtml(input.storeUrl)}">Get Hane</a></p>` : ''}
+<h2>Were you invited?</h2>
+<p>Open the link you were sent on your phone. Or open Hane, choose <strong>Join with an invite</strong> and type the code.</p>
+<h2>Help</h2>
+<p>${
+      email
+        ? `Is something not working, or is there something you would like to know? Write to ${mailTo(email)}.`
+        : 'Is something not working? Ask the person who runs this server.'
+    }</p>
+<p><a href="privacy">Privacy policy</a></p>`,
+  );
+}
+
+/**
+ * What an invite link opens.
+ *
+ * An invite is sent as an ordinary link, because that is the only kind a chat
+ * app makes tappable. Behind it is the code, and a button that hands it to the
+ * app. It is a page rather than a redirect so that somebody who does not have
+ * the app yet sees something they can use.
+ */
 export function invitePage(input: { code: string; serverUrl: string; storeUrl?: string | null }): {
   status: number;
   html: string;
@@ -85,7 +116,8 @@ export function invitePage(input: { code: string; serverUrl: string; storeUrl?: 
 <p><a class="button" href="${escapeHtml(buildJoinLink({ inviteCode: code, serverUrl: input.serverUrl }))}">Open in Hane</a></p>
 <p>Or open the app, choose <strong>Join with an invite</strong> and type this code:</p>
 <div class="code">${code}</div>
-<p>Don’t have the app yet? ${getTheApp}</p>`,
+<p>Don’t have the app yet? ${getTheApp}</p>
+<p><a href="../privacy">Privacy policy</a></p>`,
     ),
   };
 }

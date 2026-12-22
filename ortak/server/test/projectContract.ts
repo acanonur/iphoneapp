@@ -199,7 +199,15 @@ export function projectContract(host: HostUnderTest): void {
       for (let i = 0; i < rows.length; i += 400) {
         expect((await push(ada, { notes: rows.slice(i, i + 400) })).status).toBe(200);
       }
-      expect((await pull(ada)).changes.notes).toHaveLength(1200);
+      const arrived = new Set<string>();
+      for (let since = 0, more = true; more; ) {
+        const page = await pull(ada, since);
+        for (const { id } of page.changes.notes) arrived.add(id);
+        expect(page.rev).toBeGreaterThan(since);
+        since = page.rev;
+        more = page.more;
+      }
+      expect(arrived.size).toBe(rows.length);
     });
   });
 

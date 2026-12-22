@@ -6,6 +6,8 @@ node_modules/
 .env
 backend/data/
 ortak/server/data/
+.wrangler/
+.dev.vars
 
 # Expo
 ortak/mobile/.expo/

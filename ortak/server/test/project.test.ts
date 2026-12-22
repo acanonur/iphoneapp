@@ -1,6 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { buildApp, type App } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import { schemaVersion } from '../src/migrate.js';
+import { bearerToken } from '../src/projectApi.js';
+import { SCHEMA_VERSION } from '../src/schema.js';
 import { projectContract, type HostUnderTest } from './projectContract.js';
 
 let app: App;
@@ -131,6 +137,47 @@ describe('what only the Node server does', () => {
     expect((await attempt('built-in')).status).toBe(201);
   });
 
+  it('brings a database written by an older version up to date', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'ortak-'));
+    onTestFinished(() => rmSync(folder, { recursive: true }));
+    const restart = async () => {
+      await app.close();
+      serve({ DB_PATH: join(folder, 'ortak.db') });
+    };
+    await restart();
+    const { token } = await start('Home');
+    const write = (id: string) =>
+      host.request('POST', '/api/sync', {
+        token,
+        body: { changes: { notes: [{ id, updatedAt: 1, deleted: false, title: id, linkedEventId: 'e1' }] } },
+      });
+    await write('before');
+    app.ctx.db.exec("ALTER TABLE notes DROP COLUMN linked_event_id; UPDATE meta SET value = '1' WHERE key = 'schema_version'");
+
+    await restart();
+    expect((await write('after')).body.applied).toEqual({ notes: ['after'] });
+    const { body } = await host.request('GET', '/api/sync', { token });
+    expect(body.changes.notes.map((note: { id: string; linkedEventId: string | null }) => [note.id, note.linkedEventId])).toEqual([
+      ['before', null],
+      ['after', 'e1'],
+    ]);
+    expect(schemaVersion(app.ctx.db)).toBe(SCHEMA_VERSION);
+  });
+
+  it('has pages for help and for privacy', async () => {
+    expect((await host.request('GET', '/')).text).toContain('Ask the person who runs this server.');
+    expect((await host.request('GET', '/privacy')).text).toContain('The person who runs this server.');
+
+    await app.close();
+    serve({ CONTACT_NAME: 'Ada <& Sons>', CONTACT_EMAIL: 'help@example.com', STORE_URL: 'https://apps.example.com/hane' });
+    const home = await host.request('GET', '/');
+    expect(home.text).toContain('href="mailto:help@example.com"');
+    expect(home.text).toContain('href="https://apps.example.com/hane"');
+    const policy = await host.request('GET', '/privacy');
+    expect(policy.text).toContain('Ada &lt;&amp; Sons&gt;, <a href="mailto:help@example.com">');
+    expect(policy.text).toContain('Chats you import into a shared project are kept with that project');
+  });
+
   it('puts the address it was reached at on the invite page', async () => {
     const { code } = await start('Home');
     const page = await app.fastify.inject({
@@ -141,4 +188,9 @@ describe('what only the Node server does', () => {
     expect(page.payload).toContain(encodeURIComponent('https://hane.example.com'));
     expect(page.headers['content-security-policy']).toContain("default-src 'none'");
   });
+});
+
+it('reads a token however the header is written', () => {
+  for (const header of ['Bearer a.b', ' bearer   a.b ']) expect(bearerToken(header)).toBe('a.b');
+  for (const header of [undefined, null, '', 'a.b', 'Basic a.b', 'Bearer']) expect(bearerToken(header)).toBeUndefined();
 });

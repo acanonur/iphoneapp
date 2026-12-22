@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Copy the shared Hane notes into Apple Notes on a Mac.
+# Copy the notes of a shared Hane project into Apple Notes on a Mac.
 #
 # iOS gives no app write access to Apple Notes, but macOS does — through
 # AppleScript — so this is the one place the copy can be made automatically
@@ -8,8 +8,8 @@
 # so they never get mixed up with anything you wrote by hand.
 #
 # Usage:
-#   export ORTAK_URL=https://ortak.example.com
-#   export ORTAK_TOKEN=...            # from the phone that set the space up
+#   export ORTAK_URL=https://hane.example.com
+#   export ORTAK_TOKEN=...            # "A token for a script" in the README
 #   ./sync-notes-to-apple-notes.sh [folder-name]
 #
 # On a schedule, e.g. every 30 minutes:
@@ -24,7 +24,7 @@ FOLDER="${1:-Hane}"
 
 if [[ -z "${ORTAK_URL:-}" || -z "${ORTAK_TOKEN:-}" ]]; then
   echo "Set ORTAK_URL and ORTAK_TOKEN first." >&2
-  echo "  export ORTAK_URL=https://ortak.example.com" >&2
+  echo "  export ORTAK_URL=https://hane.example.com" >&2
   echo "  export ORTAK_TOKEN=your-token" >&2
   exit 1
 fi
@@ -40,10 +40,25 @@ done
 
 echo "Fetching notes from ${ORTAK_URL}…"
 
-response="$(curl -fsS \
-  -H "Authorization: Bearer ${ORTAK_TOKEN}" \
-  "${ORTAK_URL}/api/sync?since=0&kinds=notes")" || {
-  echo "Could not reach the server. Check ORTAK_URL and ORTAK_TOKEN." >&2
+# A big project comes in several answers. Each is one line here.
+fetch_notes() {
+  local since=0 answer
+  while [[ -n "$since" ]]; do
+    answer="$(curl -fsS \
+      -H "Authorization: Bearer ${ORTAK_TOKEN}" \
+      "${ORTAK_URL}/api/sync?since=${since}&kinds=notes")" || return 1
+    printf '%s\n' "$answer"
+    since="$(printf '%s' "$answer" | python3 -c '
+import json, sys
+
+data = json.load(sys.stdin)
+print(data["rev"] if data.get("more") else "")
+')" || return 1
+  done
+}
+
+answers="$(fetch_notes)" || {
+  echo "Could not get the notes. Check ORTAK_URL and ORTAK_TOKEN." >&2
   exit 1
 }
 
@@ -51,11 +66,14 @@ response="$(curl -fsS \
 # in the text itself, so titles and bodies containing newlines, quotes, emoji or
 # backslashes survive intact.
 extract_notes() {
-  printf '%s' "$response" | python3 -c '
+  printf '%s\n' "$answers" | python3 -c '
 import json, sys
 
-data = json.load(sys.stdin)
-notes = data.get("changes", {}).get("notes", [])
+notes = [
+    note
+    for answer in sys.stdin.buffer.read().splitlines()
+    for note in json.loads(answer).get("changes", {}).get("notes", [])
+]
 
 for note in notes:
     if note.get("deleted"):
