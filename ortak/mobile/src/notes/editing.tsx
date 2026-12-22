@@ -38,7 +38,8 @@ export function useNoteEditor(projectId: string, note: NoteItem | undefined): No
     clearTimeout(timer.current);
     const saved = id && (projects.get(projectId)?.entities.notes[id] as unknown as NoteItem | undefined);
     // Deleted from under us, it is not coming back because of a last word.
-    if (!saved || !(title.isUnsaved || body.isUnsaved)) return;
+    if (!saved) return;
+    // Also when they have taken back what they typed: others may have written meanwhile.
     const next = { title: title.settle(saved.title), body: body.settle(saved.body) };
     if (next.title !== saved.title || next.body !== saved.body) {
       hasWritten.current = true;

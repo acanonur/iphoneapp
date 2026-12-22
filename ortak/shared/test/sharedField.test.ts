@@ -20,6 +20,15 @@ describe('a field several people write in', () => {
     expect([field.shown, field.isUnsaved]).toEqual(['Tent\nPassports\nSun cream', false]);
   });
 
+  it('takes in what has come when what was typed is taken back', () => {
+    const field = new SharedField('Tent');
+    field.typed('Tents');
+    field.arrived('Tent\nPassports');
+    field.typed('Tent');
+    expect(field.settle('Tent\nPassports')).toBe('Tent\nPassports');
+    expect(field.shown).toBe('Tent\nPassports');
+  });
+
   it('does not take back what the others have deleted', () => {
     const field = new SharedField('Tent\nHats');
     field.typed('Tent!\nHats');
