@@ -12,7 +12,8 @@ import { count } from '../../src/projects/words.js';
 import { memberColor, memberName, projects, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
-import { summarizeTrip } from '../../../shared/src/split.js';
+import { deletePayment, guestFor, participantFor, payDebt } from '../../../shared/src/ledger.js';
+import { summarizeTrip, type Transfer } from '../../../shared/src/split.js';
 import { formatCents, parseAmountToCents } from '../../../shared/src/money.js';
 import type { Expense, Settlement, SplitMode, Trip, TripMember } from '../../../shared/src/types.js';
 import { MemberSquare, Button, Card, Tag, Field, Muted, Row } from '../../src/ui/components.js';
@@ -66,6 +67,9 @@ export default function TripScreen() {
     const member = members.find((m) => m.id === memberId);
     return member ? called(member) : 'Unknown';
   };
+  /** In words, nobody is called by their name on their own phone. */
+  const isMe = (memberId: string) => members.some((m) => m.id === memberId && m.userId === store.user.id);
+  const who = (memberId: string, you = 'You') => (isMe(memberId) ? you : nameOf(memberId));
   // They keep their own ink here too; friends who are only on this ledger take
   // the inks after the first two, in the order they were added.
   const guests = members.filter((m) => !m.userId);
@@ -79,26 +83,26 @@ export default function TripScreen() {
   /** Whoever joined the project after this ledger was begun. */
   const notOnIt = store.members.filter((person) => !members.some((m) => m.userId === person.id));
 
-  function addMember(name: string, userId: string | null = null, color = memberInk(2 + guests.length)) {
-    if (!name.trim()) return;
-    store.upsert('tripMembers', { id: newId('tm'), tripId: trip!.id, name: name.trim(), userId, color });
-  }
-
   function addGuest() {
-    addMember(newMember);
+    if (!newMember.trim()) return;
+    store.upsert('tripMembers', guestFor(trip!.id, newMember, members, memberInk(2 + guests.length)));
     setNewMember('');
   }
 
-  function settle(fromMemberId: string, toMemberId: string, amountCents: number) {
-    store.upsert('settlements', {
-      id: newId('st'),
-      tripId: trip!.id,
-      fromMemberId,
-      toMemberId,
-      amountCents,
-      settledAt: Date.now(),
-      note: null,
-    });
+  function askIfPaid(transfer: Transfer, says: string) {
+    Alert.alert('Mark as paid?', says, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Paid',
+        onPress: () => {
+          if (payDebt(projects, trip!.id, transfer)) return;
+          Alert.alert(
+            'This has just changed',
+            'Somebody else may have marked it as paid already. Have another look at what is owed now.',
+          );
+        },
+      },
+    ]);
   }
 
   function askToDelete() {
@@ -146,46 +150,38 @@ export default function TripScreen() {
           <Muted>Everyone’s square. Nothing to pay.</Muted>
         </Card>
       ) : (
-        summary.transfers.map((transfer) => (
-          <Card key={`${transfer.fromMemberId}-${transfer.toMemberId}`}>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <Row style={{ flex: 1 }}>
-                <MemberSquare name={nameOf(transfer.fromMemberId)} color={colorOf(transfer.fromMemberId)} size={24} />
-                <Text style={typography.body}>→</Text>
-                <MemberSquare name={nameOf(transfer.toMemberId)} color={colorOf(transfer.toMemberId)} size={24} />
-                <Text style={[typography.body, { flex: 1 }]} numberOfLines={1}>
-                  {nameOf(transfer.fromMemberId)} pays {nameOf(transfer.toMemberId)}
+        summary.transfers.map((transfer) => {
+          const { fromMemberId: from, toMemberId: to } = transfer;
+          const amount = formatCents(transfer.amountCents, trip.currency);
+          const says = `${who(from)} ${isMe(from) ? 'pay' : 'pays'} ${who(to, 'you')}`;
+          return (
+            <Card key={`${from}-${to}`}>
+              <View accessible accessibilityLabel={`${says}: ${amount}`}>
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <Row style={{ flex: 1 }}>
+                    <MemberSquare name={nameOf(from)} color={colorOf(from)} size={24} />
+                    <Text style={typography.body}>→</Text>
+                    <MemberSquare name={nameOf(to)} color={colorOf(to)} size={24} />
+                    <Text style={[typography.body, { flex: 1 }]} numberOfLines={2}>
+                      {says}
+                    </Text>
+                  </Row>
+                  <Text style={[typography.subheading, { color: colors.accent }]}>{amount}</Text>
+                </Row>
+              </View>
+              <Pressable
+                hitSlop={8}
+                accessibilityRole="button"
+                style={{ marginTop: spacing.sm }}
+                onPress={() => askIfPaid(transfer, `${says}: ${amount}`)}
+              >
+                <Text style={{ color: colors.text, fontSize: 13, fontFamily: fonts.headingSemi }}>
+                  Mark as paid
                 </Text>
-              </Row>
-              <Text style={[typography.subheading, { color: colors.accent }]}>
-                {formatCents(transfer.amountCents, trip.currency)}
-              </Text>
-            </Row>
-            <Pressable
-              hitSlop={8}
-              accessibilityRole="button"
-              style={{ marginTop: spacing.sm }}
-              onPress={() =>
-                Alert.alert(
-                  'Mark as paid?',
-                  `${nameOf(transfer.fromMemberId)} → ${nameOf(transfer.toMemberId)}: ${formatCents(transfer.amountCents, trip.currency)}`,
-                  [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Paid',
-                      onPress: () =>
-                        settle(transfer.fromMemberId, transfer.toMemberId, transfer.amountCents),
-                    },
-                  ],
-                )
-              }
-            >
-              <Text style={{ color: colors.text, fontSize: 13, fontFamily: fonts.headingSemi }}>
-                Mark as paid
-              </Text>
-            </Pressable>
-          </Card>
-        ))
+              </Pressable>
+            </Card>
+          );
+        })
       )}
 
       {settlements.map((payment) => (
@@ -193,7 +189,7 @@ export default function TripScreen() {
           <Row style={{ justifyContent: 'space-between' }}>
             <View style={{ flex: 1 }}>
               <Text style={typography.body}>
-                {nameOf(payment.fromMemberId)} paid {nameOf(payment.toMemberId)}
+                {who(payment.fromMemberId)} paid {who(payment.toMemberId, 'you')}
               </Text>
               <Text style={typography.tiny}>{relativeDay(payment.settledAt)}</Text>
             </View>
@@ -202,7 +198,7 @@ export default function TripScreen() {
           <DeleteLink
             question="Delete this payment?"
             what="What it settled is owed again."
-            onDelete={() => store.remove('settlements', payment.id)}
+            onDelete={() => deletePayment(projects, payment)}
           />
         </Card>
       ))}
@@ -226,7 +222,7 @@ export default function TripScreen() {
             <Row style={{ flex: 1 }}>
               <MemberSquare name={nameOf(balance.memberId)} color={colorOf(balance.memberId)} size={26} />
               <View style={{ flex: 1 }}>
-                <Text style={typography.body}>{nameOf(balance.memberId)}</Text>
+                <Text style={typography.body}>{who(balance.memberId)}</Text>
                 <Text style={typography.tiny}>
                   paid {formatCents(balance.paidCents, trip.currency)} · used{' '}
                   {formatCents(balance.owedCents, trip.currency)}
@@ -271,8 +267,10 @@ export default function TripScreen() {
           {notOnIt.map((person) => (
             <Tag
               key={person.id}
-              label={`+ ${person.name || 'Me'}`}
-              onPress={() => addMember(person.name || 'Me', person.id, person.color)}
+              label={`+ ${person.id === store.user.id ? 'You' : person.name}`}
+              onPress={() =>
+                store.upsert('tripMembers', participantFor(trip.id, person, members, store.members))
+              }
             />
           ))}
         </Row>
@@ -292,7 +290,7 @@ export default function TripScreen() {
         <AddExpense
           trip={trip}
           members={members}
-          called={called}
+          called={(member) => who(member.id)}
           onDone={() => setShowAdd(false)}
         />
       ) : null}
@@ -306,7 +304,7 @@ export default function TripScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={typography.body}>{expense.description}</Text>
                 <Text style={typography.tiny}>
-                  {nameOf(expense.paidBy)} paid · {relativeDay(expense.spentAt)} ·{' '}
+                  {who(expense.paidBy)} paid · {relativeDay(expense.spentAt)} ·{' '}
                   {expense.splits.length} way{expense.splits.length === 1 ? '' : 's'}
                 </Text>
               </View>
@@ -383,11 +381,11 @@ function AddExpense({
   onDone: () => void;
 }) {
   const store = useStore();
+  const me = members.find((m) => m.userId === store.user.id)?.id;
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
-  const [paidBy, setPaidBy] = useState<string>(
-    members.find((m) => m.userId === store.user.id)?.id ?? members[0]?.id ?? '',
-  );
+  /** Nobody, for somebody who is not on the ledger: `save` asks. */
+  const [paidBy, setPaidBy] = useState(me ?? '');
   const [mode, setMode] = useState<SplitMode>('equal');
   const [participants, setParticipants] = useState<string[]>(members.map((m) => m.id));
   /** As typed. Everybody has one until somebody says otherwise. */
@@ -482,7 +480,7 @@ function AddExpense({
               <Row key={member.id}>
                 <Text style={[typography.body, { flex: 1 }]}>{called(member)}</Text>
                 <Field
-                  accessibilityLabel={`Shares of ${called(member)}`}
+                  accessibilityLabel={member.id === me ? 'Your shares' : `Shares of ${called(member)}`}
                   keyboardType="decimal-pad"
                   value={shares[member.id] ?? '1'}
                   onChangeText={(text) => setShares((current) => ({ ...current, [member.id]: text }))}

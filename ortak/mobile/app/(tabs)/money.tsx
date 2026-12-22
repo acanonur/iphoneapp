@@ -17,6 +17,7 @@ import { TabHeader } from '../../src/projects/ProjectPill.js';
 import { count } from '../../src/projects/words.js';
 import { projects, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
+import { participantFor } from '../../../shared/src/ledger.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { summarizeTrip, personalView } from '../../../shared/src/split.js';
 import { formatCents } from '../../../shared/src/money.js';
@@ -91,14 +92,7 @@ export default function MoneyScreen() {
     projects.edit(
       project.id,
       'tripMembers',
-      people.map((person) => ({
-        id: newId('tm'),
-        tripId,
-        // Nobody has to say what they are called before they need to.
-        name: person.name || 'Me',
-        userId: person.id,
-        color: person.color,
-      })),
+      people.map((person) => participantFor(tripId, person, [], people)),
     );
 
     setName('');
@@ -174,7 +168,7 @@ export default function MoneyScreen() {
                     {formatCents(Math.abs(myNet), trip.currency)}
                   </Text>
                 ) : (
-                  <Text style={typography.tiny}>settled</Text>
+                  <Text style={typography.tiny}>{myNet === null ? 'you are not on it' : 'settled'}</Text>
                 )}
               </Row>
             </Card>
