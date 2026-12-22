@@ -7,7 +7,7 @@
  * form a column you can read straight down.
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -76,6 +76,11 @@ export default function CalendarScreen() {
   }, [events]);
   // The next project may not have the one that was chosen in the last.
   const activeSet = setTabs.some(({ value }) => value === chosenSet) ? chosenSet : 'all';
+  const planned = events.length > 0;
+  // Without the buttons nobody could tell that one of them is still chosen.
+  useEffect(() => {
+    if (!planned) setActiveSet('all');
+  }, [planned]);
 
   const days = useMemo(() => {
     const upcoming = events
@@ -136,14 +141,16 @@ export default function CalendarScreen() {
           containerStyle={{ marginBottom: 0 }}
         />
 
-        <TextTabs tabs={setTabs} value={activeSet} onChange={setActiveSet} />
+        {planned ? <TextTabs tabs={setTabs} value={activeSet} onChange={setActiveSet} /> : null}
 
         {/* Keyed, so that times found for one project are not booked in another. */}
         {alone ? null : <FindATime key={projectId} />}
 
         {days.length === 0 ? (
           <Text style={[typography.small, { marginTop: spacing.xl }]}>
-            {activeSet === 'all' ? 'Nothing planned yet.' : `Nothing planned under ${activeSet}.`}
+            {activeSet === 'all'
+              ? 'Nothing planned yet.'
+              : `Nothing planned under “${activeSet}”. A plan you add above while it is chosen goes here.`}
           </Text>
         ) : (
           days.map(([day, plans]) => (
