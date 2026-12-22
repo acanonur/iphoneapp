@@ -72,7 +72,7 @@ two months, and after that only what changes. When the allowance is used up,
 sharing pauses until midnight UTC. Nothing is lost: the phones keep what has
 changed, and send it once it goes on.
 
-A single project cannot use it up for everybody. After 20,000 rows in one day,
+A single project cannot use it up for everybody. After 40,000 rows in one day,
 the phones in that project keep what else changes there until midnight UTC, and
 all the others go on.
 

@@ -261,7 +261,7 @@ function WayOut() {
     }
     Alert.alert(
       `Leave ${project.name}?`,
-      'It goes from this phone, and your name comes off the list of people. Should what you have added stay for the others? Things they have changed and ledgers they have used stay either way.',
+      'It goes from this phone, and your name comes off the list of people. Should what you have added stay for the others?',
       [
         { text: 'Leave it there', onPress: () => void leave(false) },
         { text: 'Delete what I added', style: 'destructive', onPress: () => void leave(true) },
