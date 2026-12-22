@@ -140,7 +140,15 @@ export default function NoteScreen() {
     return () => clearTimeout(timer);
   }, [title, body, note, projectId]);
 
-  useEffect(() => () => unsaved.current?.(), []);
+  useEffect(
+    () => () => {
+      unsaved.current?.();
+      // One that is left empty is not worth finding again.
+      const left = id ? projects.get(projectId)?.entities.notes[id] : undefined;
+      if (left && !left.title && !left.body) projects.edit(projectId, 'notes', [], [left.id]);
+    },
+    [id, projectId],
+  );
 
   if (!note || note.deleted) {
     return (
@@ -363,10 +371,13 @@ export default function NoteScreen() {
         ) : null}
 
         <Card style={{ marginTop: spacing.lg }}>
-          <Text style={[typography.subheading, { marginBottom: spacing.sm }]}>Send to Apple Notes</Text>
+          <Text style={[typography.subheading, { marginBottom: spacing.sm }]}>
+            {Platform.OS === 'ios' ? 'Send to Apple Notes' : 'Send a copy'}
+          </Text>
           <Muted>
-            iOS doesn’t let any app write into Apple Notes directly — that’s an Apple restriction, not
-            something Hane can work around. These get a copy across in a couple of taps.
+            {Platform.OS === 'ios'
+              ? 'iOS doesn’t let any app write into Apple Notes directly — that’s an Apple restriction, not something Hane can work around. These get a copy across in a couple of taps.'
+              : 'To another notes app, or to somebody who is not in Hane.'}
           </Muted>
 
           <Button

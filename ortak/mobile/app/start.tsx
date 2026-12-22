@@ -82,7 +82,11 @@ export default function StartScreen() {
                 >
                   <Row gap={spacing.md}>
                     <View aria-hidden>
-                      <TickBox checked={bring.includes(group)} onPress={() => toggle(group)} />
+                      <TickBox
+                        label={count(counts![group], ...WHAT[group])}
+                        checked={bring.includes(group)}
+                        onPress={() => toggle(group)}
+                      />
                     </View>
                     <Text style={[typography.body, { flex: 1 }]}>{count(counts![group], ...WHAT[group])}</Text>
                   </Row>

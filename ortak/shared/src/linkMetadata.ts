@@ -15,6 +15,29 @@ export interface LinkPreview {
   siteName: string | null;
 }
 
+/** The first web address in a text, if there is one. */
+export function extractUrl(text: string): string | null {
+  let url = /https?:\/\/[^\s<>"']+/i.exec(text)?.[0] ?? null;
+  // The sentence around it goes on after the address, but a bracket belongs to
+  // the address if it was opened in there.
+  while (url && (/[.,;:]$/.test(url) || closesNothing(url, '(', ')') || closesNothing(url, '[', ']'))) {
+    url = url.slice(0, -1);
+  }
+  return url;
+}
+
+const closesNothing = (url: string, open: string, close: string): boolean =>
+  url.endsWith(close) && url.split(close).length > url.split(open).length;
+
+/**
+ * The address somebody typed or pasted, if it is one. People type
+ * "example.com/recipe", without what goes in front.
+ */
+export function addressIn(text: string): string | null {
+  const typed = text.trim();
+  return extractUrl(typed) ?? (/^[^\s:/@]+\.\p{L}[^\s.:/@]+([:/?#]\S*)?$/u.test(typed) ? `https://${typed}` : null);
+}
+
 /** The host a person would recognise, without the "www." in front. */
 export function siteNameOf(url: string): string | null {
   try {

@@ -145,8 +145,8 @@ export default function CalendarSettingsScreen() {
                 return (
                   <Fragment key={calendar.id}>
                     {index > 0 ? <Divider style={{ marginVertical: 0 }} /> : null}
-                    <Option choice={calendar} onPress={toggle}>
-                      <TickBox checked={counts} onPress={toggle} />
+                    <Option choice={calendar} role="checkbox" checked={counts} onPress={toggle}>
+                      <TickBox label={calendar.title} checked={counts} onPress={toggle} />
                     </Option>
                   </Fragment>
                 );
@@ -163,6 +163,7 @@ export default function CalendarSettingsScreen() {
                       </Text>
                     </View>
                     <TickBox
+                      label="Not on this phone"
                       checked
                       onPress={() =>
                         change({ availabilityCalendarIds: counting.filter((id) => !missing.includes(id)) })
@@ -238,7 +239,12 @@ function Picker({
     <>
       {gone ? <Muted style={{ marginBottom: spacing.sm }}>The one you chose is not there any more.</Muted> : null}
       <Card style={{ paddingVertical: spacing.xs, gap: 0 }}>
-        <Pressable onPress={() => onChoose(null)} accessibilityRole="button" style={{ paddingVertical: spacing.md }}>
+        <Pressable
+          onPress={() => onChoose(null)}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: chosen === null }}
+          style={{ paddingVertical: spacing.md }}
+        >
           <Row gap={spacing.md}>
             <Text style={[typography.body, { flex: 1 }]}>Do not copy</Text>
             {chosen === null ? tick : null}
@@ -247,7 +253,12 @@ function Picker({
         {choices.map((choice) => (
           <Fragment key={choice.id}>
             <Divider style={{ marginVertical: 0 }} />
-            <Option choice={choice} onPress={() => onChoose(choice.id)}>
+            <Option
+              choice={choice}
+              role="radio"
+              checked={choice.id === chosen}
+              onPress={() => onChoose(choice.id)}
+            >
               {choice.id === chosen ? tick : null}
             </Option>
           </Fragment>
@@ -259,15 +270,24 @@ function Picker({
 
 function Option({
   choice,
+  role,
+  checked,
   onPress,
   children,
 }: {
   choice: Choice;
+  role: 'radio' | 'checkbox';
+  checked: boolean;
   onPress: () => void;
   children: ReactNode;
 }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={{ paddingVertical: spacing.md }}>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole={role}
+      accessibilityState={{ checked }}
+      style={{ paddingVertical: spacing.md }}
+    >
       <Row gap={spacing.md}>
         <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: choice.color }} />
         <View style={{ flex: 1 }}>

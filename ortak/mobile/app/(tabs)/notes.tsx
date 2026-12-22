@@ -8,7 +8,7 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TabHeader } from '../../src/projects/ProjectPill.js';
@@ -16,6 +16,7 @@ import { saveLink } from '../../src/store/links.js';
 import { memberName, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
+import { addressIn } from '../../../shared/src/linkMetadata.js';
 import { buildTagTree, expandedTags, plainText } from '../../../shared/src/tags.js';
 import type { LinkItem, NoteItem } from '../../../shared/src/types.js';
 import {
@@ -247,9 +248,11 @@ function LinkList() {
 
   async function save() {
     if (!url.trim()) return;
+    const address = addressIn(url);
+    if (!address) return Alert.alert('That is not a web address', 'One looks like example.com/recipe.');
     setUrl('');
     setLooking(true);
-    await saveLink(projectId, url);
+    await saveLink(projectId, address);
     setLooking(false);
   }
 

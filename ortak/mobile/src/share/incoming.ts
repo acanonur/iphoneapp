@@ -9,11 +9,9 @@
  * Two mechanisms, because they cover different routes in:
  *
  *  - **A real share-sheet target**, via `expo-share-intent`. Its config plugin
- *    registers an Android `ACTION_SEND` filter and an iOS share extension, so
- *    Hane appears in the share sheet on both platforms. It needs a development
- *    build — the native side cannot exist in Expo Go — but the app already
- *    needs one for calendar access, so that costs nothing extra. The native
- *    module is loaded optionally, so a build without it still runs.
+ *    registers an Android `ACTION_SEND` filter, and could add an iOS share
+ *    extension. That one is off, because signing it takes a paid Apple account:
+ *    see "App Groups" in docs/running-in-xcode.md.
  *
  *  - **Deep links** (`ortak://save?text=…&url=…`), which is what an iOS
  *    Shortcut targets and what makes the "Save to Hane" recipe in the README
@@ -24,6 +22,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useShareIntent as useNativeShareIntent } from 'expo-share-intent';
+import { extractUrl } from '../../../shared/src/linkMetadata.js';
 
 export interface SharedFile {
   fileName: string;
@@ -65,12 +64,6 @@ export function parseShareUrl(incoming: string): SharedPayload | null {
   } catch {
     return null;
   }
-}
-
-/** The first http(s) URL inside a block of shared text, if there is one. */
-export function extractUrl(text: string): string | null {
-  const match = /https?:\/\/[^\s<>"']+/i.exec(text);
-  return match ? match[0].replace(/[.,;:)\]]+$/, '') : null;
 }
 
 /** A shared file that looks like a WhatsApp "Export chat" result. */

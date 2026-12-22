@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { count } from '../../src/projects/words.js';
-import { memberColor, memberName, useRecords, useStore } from '../../src/store/useStore.js';
+import { memberColor, memberName, projects, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { summarizeTrip } from '../../../shared/src/split.js';
@@ -34,7 +34,7 @@ export default function TripScreen() {
     [allExpenses, tripId],
   );
   const settlements = useMemo(
-    () => allSettlements.filter((s) => s.tripId === tripId),
+    () => allSettlements.filter((s) => s.tripId === tripId).sort((a, b) => b.settledAt - a.settledAt),
     [allSettlements, tripId],
   );
 
@@ -99,6 +99,27 @@ export default function TripScreen() {
       settledAt: Date.now(),
       note: null,
     });
+  }
+
+  function askToDelete() {
+    Alert.alert(
+      `Delete ${trip!.name}?`,
+      store.alone ? 'Its expenses go with it.' : 'Its expenses go with it, for everybody in the project.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            const all = { trips: [trip!], tripMembers: members, expenses, settlements };
+            for (const [kind, rows] of Object.entries(all)) {
+              projects.edit(store.project.id, kind as keyof typeof all, [], rows.map((row) => row.id));
+            }
+            navigation.goBack();
+          },
+        },
+      ],
+    );
   }
 
   return (
@@ -166,6 +187,25 @@ export default function TripScreen() {
           </Card>
         ))
       )}
+
+      {settlements.map((payment) => (
+        <Card key={payment.id}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <View style={{ flex: 1 }}>
+              <Text style={typography.body}>
+                {nameOf(payment.fromMemberId)} paid {nameOf(payment.toMemberId)}
+              </Text>
+              <Text style={typography.tiny}>{relativeDay(payment.settledAt)}</Text>
+            </View>
+            <Text style={typography.subheading}>{formatCents(payment.amountCents, trip.currency)}</Text>
+          </Row>
+          <DeleteLink
+            question="Delete this payment?"
+            what="What it settled is owed again."
+            onDelete={() => store.remove('settlements', payment.id)}
+          />
+        </Card>
+      ))}
 
       {summary.problems.length > 0 ? (
         <Card style={{ borderColor: colors.accent }}>
@@ -285,27 +325,48 @@ export default function TripScreen() {
                 ) : null}
               </View>
             </Row>
-            <Pressable
-              hitSlop={8}
-              accessibilityRole="button"
-              style={{ marginTop: spacing.xs }}
-              onPress={() =>
-                Alert.alert('Delete this expense?', expense.description, [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: () => store.remove('expenses', expense.id),
-                  },
-                ])
-              }
-            >
-              <Text style={{ color: colors.textFaint, fontSize: 12 }}>Delete</Text>
-            </Pressable>
+            <DeleteLink
+              question="Delete this expense?"
+              what={expense.description}
+              onDelete={() => store.remove('expenses', expense.id)}
+            />
           </Card>
         ))
       )}
+
+      <Button
+        label="Delete this ledger"
+        variant="ghost"
+        onPress={askToDelete}
+        style={{ marginTop: spacing.xl }}
+      />
     </ScrollView>
+  );
+}
+
+function DeleteLink({
+  question,
+  what,
+  onDelete,
+}: {
+  question: string;
+  what: string;
+  onDelete: () => void;
+}) {
+  return (
+    <Pressable
+      hitSlop={8}
+      accessibilityRole="button"
+      style={{ marginTop: spacing.xs }}
+      onPress={() =>
+        Alert.alert(question, what, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Delete', style: 'destructive', onPress: onDelete },
+        ])
+      }
+    >
+      <Text style={{ color: colors.textFaint, fontSize: 12 }}>Delete</Text>
+    </Pressable>
   );
 }
 
@@ -329,6 +390,8 @@ function AddExpense({
   );
   const [mode, setMode] = useState<SplitMode>('equal');
   const [participants, setParticipants] = useState<string[]>(members.map((m) => m.id));
+  /** As typed. Everybody has one until somebody says otherwise. */
+  const [shares, setShares] = useState<Record<string, string>>({});
 
   function toggleParticipant(memberId: string) {
     setParticipants((current) =>
@@ -354,7 +417,11 @@ function AddExpense({
       spentAt: Date.now(),
       category: null,
       splitMode: mode,
-      splits: participants.map((memberId) => ({ memberId })),
+      splits: participants.map((memberId) =>
+        mode === 'shares'
+          ? { memberId, weight: Number((shares[memberId] ?? '1').replace(',', '.')) || 0 }
+          : { memberId },
+      ),
       note: null,
     });
 
@@ -406,6 +473,27 @@ function AddExpense({
         <Tag label="Evenly" selected={mode === 'equal'} onPress={() => setMode('equal')} />
         <Tag label="By shares" selected={mode === 'shares'} onPress={() => setMode('shares')} />
       </Row>
+
+      {mode === 'shares' ? (
+        <View style={{ gap: spacing.sm, marginBottom: spacing.md }}>
+          {members
+            .filter((member) => participants.includes(member.id))
+            .map((member) => (
+              <Row key={member.id}>
+                <Text style={[typography.body, { flex: 1 }]}>{called(member)}</Text>
+                <Field
+                  accessibilityLabel={`Shares of ${called(member)}`}
+                  keyboardType="decimal-pad"
+                  value={shares[member.id] ?? '1'}
+                  onChangeText={(text) => setShares((current) => ({ ...current, [member.id]: text }))}
+                  selectTextOnFocus
+                  containerStyle={{ marginBottom: 0 }}
+                  style={{ width: 64, minHeight: 36, textAlign: 'right', paddingVertical: 6 }}
+                />
+              </Row>
+            ))}
+        </View>
+      ) : null}
 
       <Button label="Add expense" onPress={save} />
     </Card>

@@ -15,9 +15,6 @@ const TIMEOUT_MS = 8_000;
 /** What describes a page is at the top of it, and some pages never end. */
 const MAX_BYTES = 512 * 1024;
 
-/** People type "example.com/recipe", without what goes in front. */
-const address = (text: string): string => (/^[^\s:/]+\.\S+$/.test(text) ? `https://${text}` : text);
-
 async function lookAt(url: string): Promise<LinkPreview | null> {
   const giveUp = new AbortController();
   const timer = setTimeout(() => giveUp.abort(), TIMEOUT_MS);
@@ -56,11 +53,10 @@ async function lookAt(url: string): Promise<LinkPreview | null> {
 /** Resolves when the title is there, or is not going to be. */
 export async function saveLink(
   projectId: string,
-  text: string,
+  url: string,
   { title = null, note = null }: { title?: string | null; note?: string | null } = {},
 ): Promise<void> {
   const id = newId('link');
-  const url = address(text.trim());
   projects.edit(projectId, 'links', [
     {
       id,

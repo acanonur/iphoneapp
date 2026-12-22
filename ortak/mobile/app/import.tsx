@@ -125,7 +125,7 @@ export default function ImportScreen() {
         'Imported',
         `${result.addedCount.toLocaleString()} new message${result.addedCount === 1 ? '' : 's'} archived from ${result.chatName}.` +
           (result.duplicateCount > 0
-            ? `\n\n${result.duplicateCount.toLocaleString()} were already here and were skipped.`
+            ? `\n\n${result.duplicateCount.toLocaleString()} ${result.duplicateCount === 1 ? 'was' : 'were'} here already.`
             : ''),
         [{ text: 'Done', onPress: () => router.back() }],
       );

@@ -420,6 +420,7 @@ export function Seg<T extends string>({
             ]}
           >
             <Text
+              maxFontSizeMultiplier={1.2}
               style={{
                 fontFamily: active ? fonts.heading : fonts.headingSemi,
                 fontSize: 14,
@@ -516,8 +517,8 @@ export function TickBox({
 }: {
   checked: boolean;
   onPress: () => void;
-  /** What it ticks, for VoiceOver. Only left out where the row around it says so. */
-  label?: string;
+  /** What it ticks, for VoiceOver. */
+  label: string;
   size?: number;
   /** The tap target around it — 44 on the thumb side of a shopping list. */
   hitSize?: number;

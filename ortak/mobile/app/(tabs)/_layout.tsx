@@ -80,6 +80,7 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
               <tab.Icon size={21} color={tint} strokeWidth={focused ? 2.2 : 1.8} />
               <Text
                 numberOfLines={1}
+                maxFontSizeMultiplier={1.3}
                 style={{
                   fontFamily: focused ? fonts.heading : fonts.headingSemi,
                   fontSize: 10.5,

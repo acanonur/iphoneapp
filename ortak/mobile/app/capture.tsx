@@ -2,8 +2,8 @@
  * The landing pad for anything shared into Hane from another app — a WhatsApp
  * message someone forwarded, a link, an address.
  *
- * Reached from the share sheet on both platforms, from an `ortak://save?text=…`
- * deep link (what the iOS Shortcut recipe uses), or by opening it and pasting.
+ * Reached from the share sheet on Android, from an `ortak://save?text=…` link
+ * (what the Shortcut recipe for the iPhone uses), or by opening it and pasting.
  * A shared chat export skips this screen and goes straight to the importer.
  */
 
@@ -12,13 +12,14 @@ import { Alert, Platform, Text, View } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { TEXT_LIMITS, cutTo } from '../../shared/src/limits.js';
+import { addressIn, extractUrl } from '../../shared/src/linkMetadata.js';
 import { pendingCount } from '../../shared/src/projects.js';
 import { explain } from '../src/projects/words.js';
 import { newTodo } from '../src/store/create.js';
 import { saveLink } from '../src/store/links.js';
 import { projects, useStore } from '../src/store/useStore.js';
 import { newId } from '../src/util/id.js';
-import { chatExportFile, classifyShare, extractUrl, useSharedPayload } from '../src/share/incoming.js';
+import { chatExportFile, classifyShare, useSharedPayload } from '../src/share/incoming.js';
 import { Button, Card, Tag, Field, Muted, Row, Screen } from '../src/ui/components.js';
 import { spacing, typography } from '../src/ui/theme.js';
 
@@ -83,8 +84,9 @@ export default function CaptureScreen() {
   async function put(body: string, name: string): Promise<void> {
     switch (destination) {
       case 'link': {
-        const url = extractUrl(body) ?? body;
-        const note = body === url ? null : cutTo(body, TEXT_LIMITS.links.note);
+        const url = addressIn(body);
+        if (!url) throw new Error('There is no web address in it. Choose something else to save it as.');
+        const note = url.endsWith(body) ? null : cutTo(body, TEXT_LIMITS.links.note);
         // Kept already; only the title is still being looked up.
         void saveLink(projectId, url, { title: name || null, note });
         return;
@@ -121,7 +123,7 @@ export default function CaptureScreen() {
           'shoppingItems',
           lines.map((line, index) => ({
             id: newId('shop'),
-            name: line.slice(0, 200),
+            name: cutTo(line, TEXT_LIMITS.shoppingItems.name),
             quantity: null,
             category: null,
             store: null,

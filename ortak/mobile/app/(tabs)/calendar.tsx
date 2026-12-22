@@ -219,6 +219,8 @@ function InThePhonesCalendar() {
   );
 }
 
+const TIME_WIDTH = 74;
+
 function EventRow({
   event,
   expanded,
@@ -231,51 +233,58 @@ function EventRow({
   const store = useStore();
 
   return (
-    <Pressable
-      onPress={onToggle}
-      style={styles.eventRow}
-      accessibilityRole="button"
-      accessibilityState={{ expanded }}
-    >
-      <View style={{ width: 74 }}>
-        {event.allDay ? (
-          <Text style={styles.timeStart}>All day</Text>
-        ) : (
-          <>
-            <Text style={styles.timeStart}>{clockTime(event.startsAt)}</Text>
-            <Text style={typography.tiny}>{clockTime(event.endsAt)}</Text>
-          </>
+    <View style={styles.eventRow}>
+      <Pressable
+        onPress={onToggle}
+        style={styles.event}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+      >
+        <View style={{ width: TIME_WIDTH }}>
+          {event.allDay ? (
+            <Text style={styles.timeStart}>All day</Text>
+          ) : (
+            <>
+              <Text style={styles.timeStart}>{clockTime(event.startsAt)}</Text>
+              <Text style={typography.tiny}>{clockTime(event.endsAt)}</Text>
+            </>
+          )}
+        </View>
+
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text style={styles.eventTitle} numberOfLines={expanded ? undefined : 1}>
+            {event.title}
+          </Text>
+          {event.location ? <Text style={typography.tiny}>{event.location}</Text> : null}
+          {expanded && event.notes ? (
+            <Text style={[typography.body, { marginTop: spacing.sm }]}>{event.notes}</Text>
+          ) : null}
+        </View>
+
+        {store.alone ? null : (
+          <MemberSquare
+            name={memberName(store, event.createdBy)}
+            color={memberColor(store, event.createdBy)}
+            size={20}
+          />
         )}
-      </View>
+      </Pressable>
 
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={styles.eventTitle} numberOfLines={expanded ? undefined : 1}>
-          {event.title}
-        </Text>
-        {event.location ? <Text style={typography.tiny}>{event.location}</Text> : null}
-
-        {expanded ? (
-          <View style={{ marginTop: spacing.sm, gap: spacing.sm, alignItems: 'flex-start' }}>
-            {event.notes ? <Text style={typography.body}>{event.notes}</Text> : null}
-            <Button
-              label={store.alone ? 'Remove this plan' : 'Remove for everyone'}
-              variant="ghost"
-              onPress={() => store.remove('events', event.id)}
-              icon={<TrashIcon size={13} color={colors.accent700} />}
-              style={{ minHeight: 32 }}
-            />
-          </View>
-        ) : null}
-      </View>
-
-      {store.alone ? null : (
-        <MemberSquare
-          name={memberName(store, event.createdBy)}
-          color={memberColor(store, event.createdBy)}
-          size={20}
+      {expanded ? (
+        <Button
+          label={store.alone ? 'Remove this plan' : 'Remove for everyone'}
+          variant="ghost"
+          onPress={() => store.remove('events', event.id)}
+          icon={<TrashIcon size={13} color={colors.accent700} />}
+          style={{
+            minHeight: 32,
+            marginTop: spacing.sm,
+            marginLeft: TIME_WIDTH + spacing.md,
+            alignSelf: 'flex-start',
+          }}
         />
-      )}
-    </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -434,12 +443,11 @@ const styles = {
     paddingBottom: 6,
   },
   eventRow: {
-    flexDirection: 'row' as const,
-    gap: spacing.md,
     paddingVertical: spacing.md,
     borderBottomWidth: rules.row,
     borderBottomColor: colors.dividerSoft,
   },
+  event: { flexDirection: 'row' as const, gap: spacing.md },
   timeStart: {
     fontFamily: fonts.headingSemi,
     fontSize: 13,

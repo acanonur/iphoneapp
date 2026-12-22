@@ -7,7 +7,7 @@
  * than fading it out. Chores live in `src/chores/ChoresList.tsx`.
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -377,8 +377,25 @@ function ShoppingList() {
     });
   }
 
+  /** The price in a field that still has the keyboard, and so is in no record yet. */
+  const typing = useRef<{ id: string; text: string } | null>(null);
+
+  function savePrice(id: string, text: string): number | null {
+    typing.current = null;
+    const priceCents = parseAmountToCents(text, currency);
+    // Unless somebody took it off the list in the meantime.
+    if (everything.some((item) => item.id === id)) store.upsert('shoppingItems', { id, priceCents });
+    return priceCents;
+  }
+
   function finishRun() {
-    const { rows, totalCents } = closeShoppingRun(everything, newId('run'));
+    const last = typing.current;
+    const price = last && savePrice(last.id, last.text);
+    const { rows, totalCents } = closeShoppingRun(
+      everything,
+      newId('run'),
+      last && price ? { [last.id]: price } : {},
+    );
     projects.edit(
       store.project.id,
       'shoppingItems',
@@ -484,12 +501,10 @@ function ShoppingList() {
                 accessibilityLabel={`Price of ${item.name}`}
                 keyboardType="decimal-pad"
                 defaultValue={item.priceCents != null ? String(item.priceCents / 100) : ''}
-                onEndEditing={(e) =>
-                  store.upsert('shoppingItems', {
-                    id: item.id,
-                    priceCents: parseAmountToCents(e.nativeEvent.text, currency),
-                  })
-                }
+                onChangeText={(text) => {
+                  typing.current = { id: item.id, text };
+                }}
+                onEndEditing={(e) => savePrice(item.id, e.nativeEvent.text)}
                 containerStyle={{ marginBottom: 0 }}
                 style={{ width: 84, minHeight: 36, textAlign: 'right', paddingVertical: 6 }}
               />
