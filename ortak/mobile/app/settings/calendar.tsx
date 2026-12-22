@@ -62,8 +62,10 @@ export default function CalendarSettingsScreen() {
     if (latest) projects.setOnThisPhone(project.id, { settings: { ...latest.phone.settings, ...patch } });
   }
 
-  const writable = calendars?.filter((calendar) => calendar.writable) ?? [];
   const counting = settings.availabilityCalendarIds;
+  /** Without those that are switched off in the calendar app, unless they were chosen before. */
+  const listed = (...chosen: (string | null)[]): Choice[] =>
+    calendars?.filter((calendar) => !calendar.hidden || chosen.includes(calendar.id)) ?? [];
   // Ticked on another phone, or deleted from this one since.
   const missing = calendars ? counting.filter((id) => !calendars.some((calendar) => calendar.id === id)) : [];
 
@@ -91,11 +93,16 @@ export default function CalendarSettingsScreen() {
         />
       ) : (
         <Picker
-          choices={writable}
+          choices={listed(settings.calendarId).filter((calendar) => calendar.writable)}
           chosen={settings.calendarId}
           onChoose={(calendarId) => change({ calendarId })}
         />
       )}
+      {calendars && listed(settings.calendarId, ...counting).length < calendars.length ? (
+        <Muted style={{ marginTop: spacing.sm }}>
+          Calendars that are switched off in your calendar app are not listed: Hane cannot see what is in them.
+        </Muted>
+      ) : null}
       {settings.calendarId === null && project.phone.calendarCopies.length > 0 ? (
         <Muted>What has been copied already stays in your calendar.</Muted>
       ) : null}
@@ -134,7 +141,7 @@ export default function CalendarSettingsScreen() {
             />
           ) : (
             <Card style={{ paddingVertical: spacing.xs, gap: 0 }}>
-              {calendars.map((calendar, index) => {
+              {listed(...counting).map((calendar, index) => {
                 const counts = counting.includes(calendar.id);
                 const toggle = () =>
                   change({
@@ -295,7 +302,7 @@ function Option({
             {choice.title}
           </Text>
           <Text style={typography.tiny} numberOfLines={1}>
-            {choice.account}
+            {choice.hidden ? 'Switched off in your calendar app' : choice.account}
           </Text>
         </View>
         {children}

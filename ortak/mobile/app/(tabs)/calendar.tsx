@@ -8,17 +8,15 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { findFreeSlots, type Interval } from '../../../shared/src/availability.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { deviceOffset } from '../../../shared/src/localTime.js';
 import type { BusyBlock, EventItem, NoteItem } from '../../../shared/src/types.js';
-import { askForCalendar } from '../../src/calendar/deviceCalendar.js';
+import { CopyNotice } from '../../src/calendar/CopyNotice.js';
 import { useBusyTimes } from '../../src/calendar/useBusyTimes.js';
-import { useCopyTrouble } from '../../src/calendar/useDeviceCopies.js';
-import { Offer } from '../../src/projects/Notices.js';
 import { TabHeader } from '../../src/projects/ProjectPill.js';
 import { describePlan, nameList } from '../../src/projects/words.js';
 import { newPlan, readPlan } from '../../src/store/create.js';
@@ -30,7 +28,6 @@ import {
   Kicker,
   MemberSquare,
   Muted,
-  NoticeCard,
   Row,
   Rule,
   Seg,
@@ -164,58 +161,9 @@ export default function CalendarScreen() {
           ))
         )}
 
-        <InThePhonesCalendar />
+        <CopyNotice kind="calendar" />
       </ScrollView>
     </SafeAreaView>
-  );
-}
-
-/** Offers to copy plans into the calendar app, and says so when that fails. */
-function InThePhonesCalendar() {
-  const router = useRouter();
-  const trouble = useCopyTrouble('calendar');
-  const chosen = useStore((s) => s.project.phone.settings.calendarId !== null);
-
-  async function choose() {
-    if (await askForCalendar()) router.push('/settings/calendar');
-  }
-
-  if (trouble) {
-    const [what, label, act] = {
-      permission: [
-        'Hane may not use your calendar any more, so new plans are not copied into it.',
-        'Open Settings',
-        () => void Linking.openSettings(),
-      ],
-      gone: [
-        'The calendar that your plans were copied into is gone.',
-        'Choose another',
-        () => void choose(),
-      ],
-      failed: [
-        'Some plans could not be copied into your calendar. Hane tries again when you next open it.',
-        'Choose another calendar',
-        () => void choose(),
-      ],
-    }[trouble] as [string, string, () => void];
-
-    return (
-      <NoticeCard kicker="Your phone’s calendar" style={{ marginTop: spacing.xl }}>
-        <Text style={typography.body}>{what}</Text>
-        <Button label={label} variant="secondary" onPress={act} style={{ marginTop: spacing.sm }} />
-      </NoticeCard>
-    );
-  }
-
-  if (chosen) return null;
-  return (
-    <Offer
-      hint="calendar"
-      title="See these in your phone’s calendar too"
-      body="Hane can copy your plans into Apple Calendar, Google or Outlook, whichever you use, and keep them up to date there."
-    >
-      <Button label="Choose a calendar" variant="secondary" block onPress={() => void choose()} />
-    </Offer>
   );
 }
 
