@@ -348,6 +348,18 @@ class SentNotes {
       sent.updatedAt === note.updatedAt && ['body', ...Object.keys(BLANK_NOTE)].every((field) => same(sent[field], note[field]));
     return this.versions.get(note.id)?.some(isIt) ?? false;
   }
+
+  /**
+   * What somebody else has made `theirs` from: `origin`, but a title or a pin
+   * that was sent from here since and is in theirs has arrived there, even if
+   * no answer has. Lines are not that telling: they can have the same one.
+   */
+  baseOf(origin: ProjectRecord | undefined, theirs: ProjectRecord): ProjectRecord | undefined {
+    const sent = this.versions.get(theirs.id);
+    if (!origin || !sent) return origin;
+    const arrived = Object.keys(BLANK_NOTE).filter((field) => sent.some((version) => same(version[field], theirs[field])));
+    return { ...origin, ...Object.fromEntries(arrived.map((field) => [field, theirs[field]])) };
+  }
 }
 
 /** Which lines of the notes were written on this phone, as long as the app has been running. */
@@ -452,7 +464,7 @@ function withNews(
       const isOurs = kind === 'notes' && unanswered.includes(row);
       const hasArrived = isOurs && ours?.updatedAt === row.updatedAt;
       if (kind === 'notes' && ours && !hasArrived) {
-        const origin = isOurs ? row : noteOrigins[row.id];
+        const origin = isOurs ? row : unanswered.baseOf(noteOrigins[row.id], row);
         // What was in the backup has been here before, so ours was made from it.
         // Whoever has written anything else may not have known what was lost.
         const left =

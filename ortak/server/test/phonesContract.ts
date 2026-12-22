@@ -506,6 +506,29 @@ export function phonesContract(server: { url: () => string }): void {
       expect([deniz.note('n1'), ada.note('n1')]).toEqual(['Tent\nSun cream', 'Tent\nSun cream']);
     });
 
+    it('takes a pin off again that had arrived without an answer', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Tent' });
+      await settle(ada, deniz);
+
+      deniz.edit('notes', { id: 'n1', title: 'Packing list', pinned: true });
+      deniz.reception.beforePushArrives = () => {
+        throw new ApiError('No reception', 0);
+      };
+      await deniz.sync();
+      await ada.sync();
+      ada.edit('notes', { id: 'n1', body: 'Tent\nStove' });
+      await ada.sync();
+
+      deniz.reception.beforePushArrives = () => undefined;
+      deniz.edit('notes', { id: 'n1', title: 'Packing', pinned: false });
+      await settle(deniz, ada);
+      for (const phone of [ada, deniz]) {
+        const { title, pinned, body } = phone.active.entities.notes.n1!;
+        expect({ title, pinned, body }).toEqual({ title: 'Packing', pinned: false, body: 'Tent\nStove' });
+      }
+    });
+
     it('remembers over a restart what a note was before it was changed', async () => {
       const { ada, deniz } = await together();
       ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Tent\nHats' });
