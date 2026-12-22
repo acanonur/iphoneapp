@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import { BricolageGrotesque_600SemiBold, BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque';
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
+import { ShareListener } from '../src/share/ShareListener';
 import { useStore } from '../src/store/useStore';
 import { colors, scheme } from '../src/ui/theme';
 
@@ -45,9 +46,11 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="recipe/[id]" />
-        <Stack.Screen name="edit/[id]" options={{ presentation: 'modal' }} />
+        {/* A swipe would throw the form away without asking; its close button asks. */}
+        <Stack.Screen name="edit/[id]" options={{ presentation: 'modal', gestureEnabled: false }} />
         <Stack.Screen name="cook/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
       </Stack>
+      <ShareListener />
       {ScreenshotDriver ? <ScreenshotDriver /> : null}
     </SafeAreaProvider>
   );

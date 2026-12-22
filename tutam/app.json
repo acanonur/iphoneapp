@@ -2,7 +2,7 @@
   "expo": {
     "name": "Tutam",
     "slug": "tutam",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "scheme": "tutam",
     "userInterfaceStyle": "automatic",
@@ -35,13 +35,19 @@
       "expo-localization",
       "expo-font",
       "./plugins/withPodDeploymentTarget",
-      "./plugins/withSceneLifecycle"
+      "./plugins/withSceneLifecycle",
+      "./plugins/withShareExtension"
     ],
     "experiments": {
       "typedRoutes": false
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "75066c4b-3f70-4165-8a0e-b30e5232d9ba"
+      }
     }
   }
 }

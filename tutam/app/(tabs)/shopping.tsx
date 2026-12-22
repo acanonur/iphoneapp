@@ -11,7 +11,18 @@ import { formatNumber, usesFractions } from '../../src/logic/quantity';
 import { unitLabel } from '../../src/logic/units';
 import type { Lang } from '../../src/model/types';
 import { useLang, useStore, useT, type ShoppingItem } from '../../src/store/useStore';
-import { Button, Card, EmptyState, Field, Header, Hairline, IconButton, Label, Screen, Tick } from '../../src/ui/components';
+import {
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  Header,
+  Hairline,
+  IconButton,
+  Label,
+  Screen,
+  Tick,
+} from '../../src/ui/components';
 import { PlusIcon, ShareIcon } from '../../src/ui/icons';
 import { colors, fonts, spacing, type } from '../../src/ui/theme';
 
@@ -37,13 +48,16 @@ export default function ShoppingScreen() {
   function add() {
     const text = draft.trim();
     if (!text) return;
-    const parsed = parseIngredient(text);
-    addShopping([{ name: parsed.name, qty: parsed.qty, unit: parsed.unit, recipes: [] }]);
+    const { name, qty, upTo, unit } = parseIngredient(text);
+    // "2–3 lemons": buy enough.
+    addShopping([{ name, qty: upTo ?? qty, unit, recipes: [] }]);
     setDraft('');
   }
 
   function share() {
-    const message = toBuy.map((item) => `• ${amountOf(item, lang)} ${item.name}`.replace(/\s+/g, ' ').trim()).join('\n');
+    const message = toBuy
+      .map((item) => `• ${amountOf(item, lang)} ${item.name}`.replace(/\s+/g, ' ').trim())
+      .join('\n');
     void Share.share({ message });
   }
 

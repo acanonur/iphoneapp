@@ -1,16 +1,22 @@
 /**
- * Settings: language, units, and getting your own recipes in and out. There is
- * no account, so export and import are how recipes move between phones.
+ * Settings: language, units, how recipes get in from other apps, and getting
+ * your own recipes in and out. There is no account, so export and import are
+ * how recipes move between phones.
  */
 
 import { useState } from 'react';
-import { Share, Text, View } from 'react-native';
+import { Linking, Platform, Share, Text, View } from 'react-native';
 import Constants from 'expo-constants';
 import type { Recipe } from '../../src/model/types';
 import { useStore, useT } from '../../src/store/useStore';
 import { Button, Card, Chip, Field, Header, Label, Screen, Seg } from '../../src/ui/components';
 import { ShareIcon } from '../../src/ui/icons';
 import { colors, fonts, spacing, type } from '../../src/ui/theme';
+
+const PRIVACY = 'https://sites.google.com/view/tutam-app/privacy';
+const HELP = 'https://sites.google.com/view/tutam-app/support';
+
+const open = (address: string) => void Linking.openURL(address).catch(() => undefined);
 
 export default function SettingsScreen() {
   const t = useT();
@@ -62,7 +68,12 @@ export default function SettingsScreen() {
 
       <Label>{t('settings.language')}</Label>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-        <Chip label={t('settings.language.system')} tone="accent" selected={lang === null} onPress={() => setLang(null)} />
+        <Chip
+          label={t('settings.language.system')}
+          tone="accent"
+          selected={lang === null}
+          onPress={() => setLang(null)}
+        />
         {/* Each language is named in itself, so it can be found whatever the app is currently in. */}
         <Chip label="English" tone="accent" selected={lang === 'en'} onPress={() => setLang('en')} />
         <Chip label="Türkçe" tone="accent" selected={lang === 'tr'} onPress={() => setLang('tr')} />
@@ -79,6 +90,12 @@ export default function SettingsScreen() {
         onChange={setSystem}
       />
       <Text style={[type.small, { marginTop: spacing.sm }]}>{t('settings.units.hint')}</Text>
+
+      <Label style={{ marginTop: spacing.xl }}>{t('settings.share')}</Label>
+      <Card style={{ gap: spacing.sm }}>
+        {Platform.OS === 'ios' ? <Text style={type.body}>{t('settings.share.body')}</Text> : null}
+        <Text style={type.body}>{t('settings.share.other')}</Text>
+      </Card>
 
       <Label style={{ marginTop: spacing.xl }}>{t('settings.data')}</Label>
       <Card>
@@ -100,12 +117,7 @@ export default function SettingsScreen() {
           autoCorrect={false}
           containerStyle={{ marginTop: spacing.lg }}
         />
-        <Button
-          label={t('settings.import.button')}
-          variant="quiet"
-          disabled={!pasted.trim()}
-          onPress={importPasted}
-        />
+        <Button label={t('settings.import.button')} variant="quiet" disabled={!pasted.trim()} onPress={importPasted} />
         {message ? (
           <Text
             style={[
@@ -136,6 +148,11 @@ export default function SettingsScreen() {
 
       <Label style={{ marginTop: spacing.xl }}>{t('settings.about')}</Label>
       <Text style={[type.body, { color: colors.textMuted }]}>{t('settings.about.body')}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md }}>
+        <Chip label={t('settings.privacy')} onPress={() => open(PRIVACY)} />
+        <Chip label={t('settings.help')} onPress={() => open(HELP)} />
+      </View>
+      <Text style={[type.small, { marginTop: spacing.md }]}>{t('settings.trademarks')}</Text>
       <Text style={[type.small, { marginTop: spacing.sm }]}>
         {t('settings.version', { version: Constants.expoConfig?.version ?? '0.1.0' })}
       </Text>

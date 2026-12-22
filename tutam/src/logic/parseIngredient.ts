@@ -4,13 +4,22 @@
  * name and note.
  *
  * Used for lines typed into the editor and for every ingredient of an
- * imported recipe, so it has to cope with English, Turkish and German.
+ * imported recipe, so it has to cope with English, Turkish and German, and
+ * with the way people write under a video: "yarım kilo kıyma", "Mehl 500g",
+ * "a pinch of salt", "1-1/2 cups".
+ *
+ * One rule runs through it: **when in doubt, leave the words alone.** A line
+ * that is not understood keeps its text as the name and reads exactly as it
+ * was written; a line that is misunderstood puts a wrong amount in someone's
+ * bowl.
  */
 
 import type { Unit } from '../model/types';
 
 export interface ParsedIngredient {
   qty: number | null;
+  /** The upper end of a range: 3 in "2-3 tomatoes". */
+  upTo?: number;
   unit: Unit | null;
   name: string;
   note?: string;
@@ -19,31 +28,40 @@ export interface ParsedIngredient {
 /** Unit words in English, Turkish and German, lower-case, mapped to a Unit. Exported for tests. */
 export const UNIT_ALIASES: Readonly<Record<string, Unit>> = {
   // weight
-  g: 'g', gr: 'g', gram: 'g', grams: 'g', gramm: 'g', gramme: 'g', grammes: 'g',
+  g: 'g', gr: 'g', gm: 'g', gram: 'g', grams: 'g', gramm: 'g', gramme: 'g', grammes: 'g',
   kg: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg', kilogramm: 'kg',
   oz: 'oz', ounce: 'oz', ounces: 'oz',
-  lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb', pfund: 'lb',
+  lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb',
   // volume
-  ml: 'ml', milliliter: 'ml', milliliters: 'ml', millilitre: 'ml', millilitres: 'ml', mililitre: 'ml',
+  ml: 'ml', milliliter: 'ml', milliliters: 'ml', millilitre: 'ml', millilitres: 'ml', mililitre: 'ml', cc: 'ml',
   cl: 'cl', centiliter: 'cl', centilitre: 'cl',
-  l: 'l', liter: 'l', liters: 'l', litre: 'l', litres: 'l',
-  tsp: 'tsp', teaspoon: 'tsp', teaspoons: 'tsp', tl: 'tsp', teelöffel: 'tsp',
-  'çay kaşığı': 'tsp', 'tatlı kaşığı': 'tsp',
-  tbsp: 'tbsp', tbs: 'tbsp', tablespoon: 'tbsp', tablespoons: 'tbsp', el: 'tbsp', esslöffel: 'tbsp',
-  'yemek kaşığı': 'tbsp',
-  cup: 'cup', cups: 'cup', tasse: 'cup', tassen: 'cup', 'su bardağı': 'cup', bardak: 'cup',
+  l: 'l', lt: 'l', ltr: 'l', liter: 'l', liters: 'l', litre: 'l', litres: 'l',
+  tsp: 'tsp', tsps: 'tsp', tspn: 'tsp', teaspoon: 'tsp', teaspoons: 'tsp', 'tea spoon': 'tsp', 'tea spoons': 'tsp', tl: 'tsp', teelöffel: 'tsp',
+  'çay kaşığı': 'tsp', çk: 'tsp',
+  tbsp: 'tbsp', tbsps: 'tbsp', tbspn: 'tbsp', tbs: 'tbsp', tbl: 'tbsp', tbls: 'tbsp', tablespoon: 'tbsp', tablespoons: 'tbsp',
+  'table spoon': 'tbsp', 'table spoons': 'tbsp',
+  el: 'tbsp', esslöffel: 'tbsp', eßlöffel: 'tbsp', 'yemek kaşığı': 'tbsp', 'çorba kaşığı': 'tbsp', yk: 'tbsp',
+  cup: 'cup', cups: 'cup', c: 'cup',
   'fl oz': 'floz', floz: 'floz', 'fl. oz': 'floz', 'fluid ounce': 'floz', 'fluid ounces': 'floz',
   // counts
-  piece: 'piece', pieces: 'piece', pc: 'piece', pcs: 'piece', stück: 'piece', stk: 'piece', adet: 'piece', tane: 'piece',
+  piece: 'piece', pieces: 'piece', pc: 'piece', pcs: 'piece', ea: 'piece', stück: 'piece', stk: 'piece', adet: 'piece', tane: 'piece',
   clove: 'clove', cloves: 'clove', zehe: 'clove', zehen: 'clove', diş: 'clove',
   slice: 'slice', slices: 'slice', scheibe: 'slice', scheiben: 'slice', dilim: 'slice',
-  bunch: 'bunch', bunches: 'bunch', bund: 'bunch', demet: 'bunch',
-  sprig: 'sprig', sprigs: 'sprig', zweig: 'sprig', zweige: 'sprig', dal: 'sprig',
+  bunch: 'bunch', bunches: 'bunch', bund: 'bunch', demet: 'bunch', bağ: 'bunch',
+  sprig: 'sprig', sprigs: 'sprig', zweig: 'sprig', zweige: 'sprig', stiel: 'sprig', stiele: 'sprig', dal: 'sprig',
   leaf: 'leaf', leaves: 'leaf', blatt: 'leaf', blätter: 'leaf', yaprak: 'leaf',
-  pinch: 'pinch', pinches: 'pinch', prise: 'pinch', prisen: 'pinch', tutam: 'pinch',
-  dash: 'dash', dashes: 'dash', spritzer: 'dash', schuss: 'dash',
+  pinch: 'pinch', pinches: 'pinch', prise: 'pinch', prisen: 'pinch', pr: 'pinch', tutam: 'pinch', çimdik: 'pinch',
+  dash: 'dash', dashes: 'dash', schuss: 'dash', spritzer: 'dash', damla: 'dash',
   can: 'can', cans: 'can', dose: 'can', dosen: 'can', kutu: 'can',
   stick: 'stick', sticks: 'stick', stange: 'stick', stangen: 'stick', çubuk: 'stick',
+  // measures from the cupboard: never converted, because every cupboard has its own
+  glass: 'glass', glasses: 'glass', 'su bardağı': 'glass', bardak: 'glass', sb: 'glass', tasse: 'glass', tassen: 'glass',
+  'tea glass': 'teaglass', 'tea glasses': 'teaglass', 'çay bardağı': 'teaglass', çb: 'teaglass', teeglas: 'teaglass', teegläser: 'teaglass',
+  'coffee cup': 'coffeecup', 'coffee cups': 'coffeecup', 'kahve fincanı': 'coffeecup', fincan: 'coffeecup',
+  mokkatasse: 'coffeecup', mokkatassen: 'coffeecup',
+  dessertspoon: 'dessertspoon', dessertspoons: 'dessertspoon', 'tatlı kaşığı': 'dessertspoon', dessertlöffel: 'dessertspoon',
+  handful: 'handful', handfuls: 'handful', avuç: 'handful', handvoll: 'handful', 'hand voll': 'handful',
+  packet: 'packet', packets: 'packet', paket: 'packet', päckchen: 'packet', pck: 'packet',
 };
 
 const VULGAR: Readonly<Record<string, number>> = {
@@ -54,14 +72,18 @@ const VULGAR: Readonly<Record<string, number>> = {
 const VULGAR_CLASS = '[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]';
 
 // One number in any form a recipe writes it, longest form first:
-// "1 1/2", "1 ½", "1½", "1/2", "1.5", "1,5", "½", "2". "⁄" is the Unicode fraction slash.
+// "1 1/2", "1 ½", "1½", "1/2", "1.5", "1,5", ".5", "½", "2". "⁄" is the Unicode fraction slash.
 const NUMBER = new RegExp(
-  `^(?:(\\d+)\\s+(\\d+)\\s*[/⁄]\\s*(\\d+)|(\\d+)\\s*(${VULGAR_CLASS})|(\\d+)\\s*[/⁄]\\s*(\\d+)|(\\d+(?:[.,]\\d+)?)|(${VULGAR_CLASS}))`,
+  `^(?:(\\d+)\\s+(\\d+)\\s*[/⁄]\\s*(\\d+)|(\\d+)\\s*(${VULGAR_CLASS})|(\\d+)\\s*[/⁄]\\s*(\\d+)|(\\d+(?:[.,]\\d+)?|[.,]\\d+)|(${VULGAR_CLASS}))`,
 );
-// The second half of a range: "-3", " – 3", "—3".
-const RANGE_TAIL = /^\s*[-–—]\s*/;
 
-function readNumber(text: string): { value: number; length: number } | null {
+interface Read {
+  value: number;
+  /** How much of the text it took. */
+  length: number;
+}
+
+function readNumber(text: string): Read | null {
   const m = NUMBER.exec(text);
   if (!m) return null;
   const [all, mixedWhole, mixedTop, mixedBottom, wholeBeforeVulgar, vulgarAfterWhole, top, bottom, decimal, vulgar] = m;
@@ -71,7 +93,12 @@ function readNumber(text: string): { value: number; length: number } | null {
   } else if (wholeBeforeVulgar !== undefined && vulgarAfterWhole !== undefined) {
     value = Number(wholeBeforeVulgar) + (VULGAR[vulgarAfterWhole] ?? 0);
   } else if (top !== undefined && Number(bottom) > 0) {
-    value = Number(top) / Number(bottom);
+    // "11/2 cups" is 1½ with its space lost, never eleven halves.
+    const lost = /^(\d)(\d)$/.exec(top);
+    value =
+      lost && /^[2348]$/.test(bottom!) && Number(lost[2]) < Number(bottom)
+        ? Number(lost[1]) + Number(lost[2]) / Number(bottom)
+        : Number(top) / Number(bottom);
   } else if (decimal !== undefined) {
     value = Number(decimal.replace(',', '.'));
   } else if (vulgar !== undefined) {
@@ -85,93 +112,330 @@ function readNumber(text: string): { value: number; length: number } | null {
   return { value, length: all.length };
 }
 
-/** Reads the amount at the start of an ingredient line, and returns what follows it. Null when the line does not start with a number. */
-export function parseQuantity(text: string): { qty: number; rest: string } | null {
-  const start = text.trimStart();
-  const first = readNumber(start);
-  if (!first) return null;
+/** Numbers written as words. "a" and "an" are not here: they count only in front of a measure (see `readWord`). */
+const WORDS: Readonly<Record<string, number>> = {
+  yarım: 0.5, çeyrek: 0.25, bir: 1, iki: 2, üç: 3, dört: 4, beş: 5, altı: 6, yedi: 7, sekiz: 8, dokuz: 9,
+  half: 0.5, quarter: 0.25, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  halbe: 0.5, halber: 0.5, halbes: 0.5, halben: 0.5, ein: 1, eine: 1, einen: 1, einer: 1, anderthalb: 1.5, eineinhalb: 1.5,
+  zwei: 2, zweieinhalb: 2.5, drei: 3, vier: 4, fünf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10,
+};
 
-  let rest = start.slice(first.length);
-  // "2-3 tomatoes": buy for the first number, skip the rest of the range.
-  const dash = RANGE_TAIL.exec(rest);
-  if (dash) {
-    const second = readNumber(rest.slice(dash[0].length));
-    if (second) rest = rest.slice(dash[0].length + second.length);
+/** These start like a number and are none: "ein paar Blätter", "bir miktar un", "half and half", "altı için" ("for the base"). */
+const NO_NUMBER = /^(?:half\s*(?:and|&)|ein\s+(?:paar|wenig|bisschen|bißchen|klein)|bir\s+(?:miktar|kaç|az|parça|de)|altı\s+için)(?!\p{L})/iu;
+/** "on adet", "on iki adet": ten and twelve in Turkish, but only in front of a measure — "on top" is English. */
+const TURKISH_TEN = /^on\s+(?:(bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz)\s+)?(?=(?:adet|tane|dilim|yaprak|diş|dal|gram|gr|g|ml|yemek|çay|tatlı|çorba|su)(?!\p{L}))/iu;
+const FIRST_WORD = /^(\p{L}+)\s+(?=\p{L}|[(\d]|[½⅓⅔¼¾⅛])/u;
+/** "half a teacup", "a quarter of an onion", "yarım" needs nothing. */
+const OF_A = /^(?:(?:a|an|of(?:\s+an?)?)\s+)/i;
+/** What may stand between "a" and the measure: "a generous handful", "a small pinch". */
+const SIZE = /^(?:(?:small|large|big|good|generous|tiny|heaped|level|scant|rounded)\s+)?/i;
+
+/** The Turkish capital İ has no plain lower case ("i̇ki"), so it is lowered by hand first. */
+const lower = (word: string) => word.replace(/İ/g, 'i').toLowerCase();
+
+function wordValue(word: string): number | undefined {
+  return WORDS[lower(word)] ?? WORDS[word.toLocaleLowerCase('tr')];
+}
+
+function readWord(text: string): Read | null {
+  if (NO_NUMBER.test(text)) return null;
+
+  const ten = TURKISH_TEN.exec(text);
+  if (ten) return { value: 10 + (ten[1] ? (wordValue(ten[1]) ?? 0) : 0), length: ten[0].length };
+
+  const article = /^an?\s+/i.exec(text);
+  if (article) {
+    // "a half cup", "a pinch of salt", "an egg" — but not "a little salt" or "a few leaves".
+    const rest = text.slice(article[0].length);
+    const part = /^(half|quarter)\s+/i.exec(rest);
+    if (part) {
+      const of = OF_A.exec(rest.slice(part[0].length));
+      return { value: wordValue(part[1]!)!, length: article[0].length + part[0].length + (of ? of[0].length : 0) };
+    }
+    const measured = rest.slice(SIZE.exec(rest)![0].length).split(' ');
+    if (lookUpUnit(measured.slice(0, 1)) || lookUpUnit(measured.slice(0, 2)) || !rest.includes(' ')) {
+      return { value: 1, length: article[0].length };
+    }
+    return null;
   }
-  return { qty: first.value, rest: rest.trimStart() };
+
+  const first = FIRST_WORD.exec(text);
+  const value = first ? wordValue(first[1]!) : undefined;
+  if (!first || value === undefined) return null;
+  let length = first[0].length;
+
+  if (value < 1) {
+    const of = OF_A.exec(text.slice(length));
+    return { value, length: length + (of ? of[0].length : 0) };
+  }
+  // "eine halbe Zwiebel" is half an onion.
+  const half = /^halbe[rsn]?\s+/i.exec(text.slice(length));
+  if (half && value === 1) return { value: 0.5, length: length + half[0].length };
+  return { value, length };
+}
+
+/** "½" after a whole number, in the ways it is written: "2 and 1/4", "1 & ½", "one and a half", "1 buçuk", "1-1/2", "1 einhalb". */
+const AND_A_PART = /^\s*(?:(?:and|und|\+|&)\s*(?:an?\s+|eine?\s+)?|-\s*(?=\d+\s*[/⁄]|[½⅓⅔¼¾⅛⅜⅝⅞]))/i;
+const PART_WORD = /^\s*(buçuk|einhalb|half|halb(?:e[rsn]?)?|quarter|viertel)(?!\p{L})\s*(?:an?\s+|of\s+)?/iu;
+
+function readPart(text: string): Read | null {
+  const joined = AND_A_PART.exec(text);
+  const start = joined ? joined[0].length : 0;
+  const rest = text.slice(start);
+  const word = PART_WORD.exec(rest);
+  if (word) {
+    // "1 half onion" says half an onion, not one and a half: English and German need the "and".
+    const alone = /^(?:buçuk|einhalb)$/i.test(word[1]!);
+    if (!joined && !alone) return null;
+    return { value: /^(?:quarter|viertel)$/i.test(word[1]!) ? 0.25 : 0.5, length: start + word[0].length };
+  }
+  if (!joined) return null;
+  const number = readNumber(rest);
+  return number && number.value < 1 ? { value: number.value, length: start + number.length } : null;
+}
+
+// The second half of a range: "-3", " – 3", "—3", " to 3", " bis 3", " veya 3".
+const RANGE = /^\s*(?:[-–—]|(?:to|or|bis|oder|veya|ila|ya\s+da)(?=\s))\s*/i;
+/** "ca. 200 g", "yaklaşık 2 su bardağı", "about 1 cup", "je 1 TL": said about the amount, and nothing to keep. */
+const ABOUT = /^(?:ca\.?|circa|etwa|ungefähr|yaklaşık(?:\s+olarak)?|approx\.?|approximately|about|roughly|je|jeweils|\+\s*\/\s*-|±|~|≈)\s*(?=[\d.,½⅓⅔¼¾⅛]|\p{L}+\s)/iu;
+/** "ggf. 3 EL Zucker", "evtl. 1 Ei", "optional: 2 tbsp honey": not needed, and kept as a note. */
+const MAYBE = /^(ggf\.?|evtl\.?|eventuell|optional)\s*:?\s+(?=[\d½⅓⅔¼¾⅛])/i;
+/** "1.000 g", "1,500 ml": the separator before three digits groups the thousands of a small measure. */
+const THOUSANDS = /^([1-9]\d{0,2})[.,](\d{3})(?=\s?(?:g|gr|gramm?|ml|cc)(?!\p{L}))/iu;
+
+export interface Quantity {
+  qty: number;
+  /** The upper end of a range, when there is one above `qty`. */
+  upTo?: number;
+  rest: string;
+}
+
+/** Reads the amount at the start of an ingredient line, and returns what follows it. Null when the line does not start with one. */
+export function parseQuantity(text: string): Quantity | null {
+  const start = text.trimStart();
+
+  const thousands = THOUSANDS.exec(start);
+  if (thousands) {
+    return { qty: Number(thousands[1]! + thousands[2]!), rest: start.slice(thousands[0].length).trimStart() };
+  }
+
+  const first = readNumber(start) ?? readWord(start);
+  if (!first) return null;
+  let qty = first.value;
+  let rest = start.slice(first.length);
+
+  if (Number.isInteger(qty)) {
+    const part = readPart(rest);
+    if (part) {
+      qty += part.value;
+      rest = rest.slice(part.length);
+    }
+  }
+
+  // "2-3 tomatoes", "iki veya üç": the second number is the upper end.
+  let upTo: number | undefined;
+  const dash = RANGE.exec(rest);
+  if (dash) {
+    const behind = rest.slice(dash[0].length);
+    const second = readNumber(behind) ?? readWord(behind);
+    if (second) {
+      let length = second.length;
+      const part = Number.isInteger(second.value) ? readPart(behind.slice(length)) : null;
+      if (part) length += part.length;
+      upTo = second.value + (part?.value ?? 0);
+      rest = behind.slice(length);
+    }
+  } else if (/^\s*\p{L}/u.test(rest) && !/^\d/.test(start)) {
+    // "beş altı yaprak nane": two number words in a row are a range as well.
+    const second = readWord(rest.trimStart());
+    if (second && second.value > qty && qty >= 1 && !/^(?:an?|ein\p{L}*)\s/iu.test(rest.trimStart())) {
+      upTo = second.value;
+      rest = rest.trimStart().slice(second.length);
+    }
+  }
+
+  rest = rest.trimStart();
+  return upTo !== undefined && upTo > qty ? { qty, upTo, rest } : { qty, rest };
 }
 
 /** A word or phrase as a unit, or null: "Tbsp." -> tbsp, "YEMEK KAŞIĞI" -> tbsp. */
 function lookUpUnit(words: readonly string[]): Unit | null {
-  const phrase = words.join(' ').replace(/\.$/, '');
+  const phrase = words.join(' ').replace(/[.,]+$/, '');
+  // Handwritten American shorthand, where the case is all that tells them apart.
+  if (phrase === 'T') return 'tbsp';
+  if (phrase === 't') return 'tsp';
   // Plain lower-casing turns Turkish "I" into "i", so also try the Turkish rules ("KAŞIĞI" -> "kaşığı").
   return UNIT_ALIASES[phrase.toLowerCase()] ?? UNIT_ALIASES[phrase.toLocaleLowerCase('tr')] ?? null;
 }
 
-/** Index of the first comma that is not inside parentheses, or -1. */
+/** The unit in the next one, two or three words, longest first, and what follows it. */
+function readUnit(text: string): { unit: Unit | null; written: string; rest: string } {
+  const words = text.split(' ').filter(Boolean);
+  for (let n = Math.min(3, words.length); n >= 1; n--) {
+    const unit = lookUpUnit(words.slice(0, n));
+    if (unit) return { unit, written: words.slice(0, n).join(' '), rest: words.slice(n).join(' ') };
+  }
+  return { unit: null, written: '', rest: words.join(' ') };
+}
+
+/** Index of the first comma that is neither inside parentheses nor inside a number, or -1. */
 function firstTopLevelComma(text: string): number {
   let depth = 0;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (ch === '(') depth++;
     else if (ch === ')') depth = Math.max(0, depth - 1);
-    else if (ch === ',' && depth === 0) return i;
+    else if (ch === ',' && depth === 0 && !/\d,\d/.test(text.slice(Math.max(0, i - 1), i + 2))) return i;
   }
   return -1;
 }
 
-/** Splits "onion, finely chopped" and "tomatoes (canned)" into name and note. */
-function splitNote(text: string): { name: string; note?: string } {
+/** What follows the comma in "salt, to taste" or "Petersilie, gehackt", as opposed to "salt, pepper, paprika". */
+const REMARK =
+  /^\(|^(?:to|for|or|as|like|such|e\.g|optional|fresh|plus|nach|zum|zur|für|oder|wie|z\.\s?b|evtl|frisch|fein|grob|isteğe|arzuya|damak|veya)(?!\p{L})|\p{L}(?:ed|ly)(?!\p{L})|(?:^|\s)ge\p{L}+(?:t|en)(?!\p{L})|(?:için|göre|bağlı|m[ıiuü]ş|kadar)$/iu;
+
+/** Whether a part between two commas names another ingredient: short, and no remark about the one before. */
+function isOneMore(part: string): boolean {
+  if (part.includes(':') || part.split(' ').length > 5) return false;
+  return !REMARK.test(part) || /(?:pepper|pfeffer|biber)$/i.test(part);
+}
+
+/**
+ * Splits "onion, finely chopped" and "tomatoes (canned)" into name and note.
+ *
+ * Without an amount a comma can also join a list — "Salz, Pfeffer, Paprika",
+ * "tuz, karabiber" — and cutting that at the comma would leave all but the
+ * first thing off the shopping list. So there the rest must read like a remark.
+ */
+function splitNote(text: string, counted: boolean): { name: string; note?: string } {
   let name = text;
   const notes: string[] = [];
 
   const comma = firstTopLevelComma(name);
   if (comma !== -1) {
-    notes.push(name.slice(comma + 1).trim());
+    const behind = name.slice(comma + 1).trim();
+    if (!counted && behind.replace(/\.$/, '').split(/\s*,\s*/).some(isOneMore)) return { name };
+    notes.push(behind.replace(/^\(([^()]*)\)$/, '$1'));
     name = name.slice(0, comma).trim();
   }
   const paren = /^(.*?)\s*\(([^()]*)\)$/.exec(name);
-  if (paren) {
+  if (paren && paren[1]) {
     // "tomatoes (canned), drained": the bracket is a note too, and comes first.
     notes.unshift(paren[2]!.trim());
-    name = paren[1]!.trim();
+    name = paren[1].trim();
   }
 
   const note = notes.filter(Boolean).join(', ');
   return note ? { name, note } : { name };
 }
 
+const AMOUNT = `(?:\\d+\\s+\\d+\\s*[/⁄]\\s*\\d+|\\d+\\s*${VULGAR_CLASS}|\\d+\\s*[/⁄]\\s*\\d+|\\d+(?:[.,]\\d+)?|${VULGAR_CLASS})(?:\\s*[-–—]\\s*\\d+(?:[.,]\\d+)?)?`;
+/** "Mehl: 500 g", "Eggs – 4 medium": a list in two columns. */
+const LISTED = new RegExp(`^(\\p{L}[^:\\d]*?(?:\\s*\\([^)]*\\))?)\\s*(?::|\\s[-–—])\\s*(${AMOUNT})(?!\\d|[.,]\\d|\\s*[%°])\\s*(.*)$`, 'u');
+/** "Mehl 500g", "Zeytinyağı 5 yemek kaşığı", "Vanilla (2 tsp)": trusted only when the line ends in a unit. */
+const TRAILING = new RegExp(`^(\\p{L}[^\\d:()]*?)(?:\\s+|\\s*(?=\\())(?:ca\\.?\\s*)?\\(?(${AMOUNT})\\s*(\\p{L}+\\.?(?:\\s\\p{L}+)?)\\)?$`, 'u');
+
+/** The same line with the amount moved to the front, when it stands behind the name; otherwise null. */
+function amountFirst(text: string): string | null {
+  const listed = LISTED.exec(text);
+  if (listed) {
+    const [, name, amount, behind] = listed as unknown as [string, string, string, string];
+    const { unit, written, rest } = readUnit(behind);
+    const note = rest.replace(/^[,\s]+/, '').replace(/^\(([^()]*)\)$/, '$1');
+    return `${amount} ${unit ? `${written} ` : ''}${name}${note ? `, ${note}` : ''}`;
+  }
+  const trailing = TRAILING.exec(text);
+  if (trailing) {
+    const { unit, rest } = readUnit(trailing[3]!);
+    if (unit && !rest) return `${trailing[2]} ${trailing[3]} ${trailing[1]!.trim()}`;
+  }
+  return null;
+}
+
+/** What a line starts with in a pasted list: a dash, a bullet, a tick box, a little picture. */
+const BULLET = /^(?:[\s\-•*–—·◦‣○●▢□▪▫■☐☑✓✔➤►▶→]|\p{Extended_Pictographic}|[\uFE0F\u200D]|[\u{1F3FB}-\u{1F3FF}])+/u;
+/** How full the spoon is: said between the number and the unit ("1 gehäufter TL"), and kept as a note. */
+const SPOONFUL = /^(gestr(?:\.|ichene[rsn]?)|geh(?:\.|äufte[rsn]?)|heap(?:ed|ing)|level|rounded|scant|generous|silme|tepeleme|dolu)\s+/i;
+/** The same amount in the other system: "100g/3½oz", "250ml/9fl oz". The app converts by itself. */
+const OTHER_SYSTEM =
+  /^(kg|g|ml|cl|l|cm|oz|lb)\s*\/\s*[\d½⅓⅔¼¾⅛][\d½⅓⅔¼¾⅛.,\s]*(?:lb\s*[\d½¼¾]*\s*oz|fl\.?\s?oz|oz|lb|pints?|pt|cups?|in(?:ch)?|g|kg|ml|l)\b\.?\s*/i;
+/** "2 tbsp (30 g) ghee", "1 (14 oz) can": the size in brackets, between the amount and the name. */
+const SIZE_IN_BRACKETS = /^\(([^()]*)\)\s*(?=\p{L})/u;
+/** "250 gMehl", "2 ELÖl": the unit and the name run together. */
+const GLUED_UNIT = /^(kg|g|ml|cl|l|EL|TL)(?=\p{Lu}\p{Ll})/u;
+/** What may touch a number without a unit after it: "2x eggs", "100g/3½oz butter", "250gMehl". */
+const MEASURED = /^(?:x\s|(?:kg|g|ml|cl|l|EL|TL)(?:\s*\/|\p{Lu}\p{Ll}))/u;
+
 /** Reads one ingredient line — typed, pasted or imported — into quantity, unit, name and note. */
 export function parseIngredient(line: string): ParsedIngredient {
   const text = line
-    .trim()
-    .replace(/^[-•*–—·]\s*/, '')
+    .replace(BULLET, '')
+    // Notes some plugins put in brackets twice: "((Type 405))".
+    .replace(/\({2,}/g, '(')
+    .replace(/\){2,}/g, ')')
+    // A footnote star, or the full stop of a list written like a sentence.
+    .replace(/\s*\*+$/, '')
+    .replace(/(\p{L}{3})\.\s*$/u, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 
-  const quantity = parseQuantity(text);
-  if (!quantity) return { qty: null, unit: null, ...splitNote(text) };
+  const maybe = MAYBE.exec(text);
+  const amount = text.slice(maybe?.[0].length ?? 0).replace(ABOUT, '');
+  let quantity = parseQuantity(amount);
+  // "7UP", "3in1": digits that belong to a name.
+  if (quantity && /^\d+\p{L}/u.test(amount) && !MEASURED.test(quantity.rest) && !readUnit(quantity.rest).unit) quantity = null;
+  if (!quantity) {
+    const turned = amountFirst(text);
+    quantity = turned ? parseQuantity(turned) : null;
+  }
+  if (!quantity) return { qty: null, unit: null, ...splitNote(text, false) };
 
-  // The unit is the next one, two or three words, longest first. "200g" and
-  // "2EL" need nothing special: parseQuantity already returns "g flour" / "EL Olivenöl".
-  const words = quantity.rest.split(' ').filter(Boolean);
-  let unit: Unit | null = null;
-  let unitWords = 0;
-  for (let n = Math.min(3, words.length); n >= 1; n--) {
-    unit = lookUpUnit(words.slice(0, n));
-    if (unit) {
-      unitWords = n;
-      break;
-    }
+  const notes: string[] = maybe ? [maybe[1]!] : [];
+  let rest = quantity.rest
+    // "2 x onion": a times sign that multiplies nothing.
+    .replace(/^[x×]\s+(?!\d)/i, '')
+    .replace(GLUED_UNIT, '$1 ');
+  // "1 Zwiebel(n)", "2 Knoblauchzehe(n)": the ending belongs to the word.
+  const many = quantity.qty > 1;
+  rest = rest.replace(/(\p{L})\((\p{L}{1,3})\)/gu, (_, letter: string, ending: string) => (many ? letter + ending : letter));
+  const other = OTHER_SYSTEM.exec(rest);
+  if (other) rest = `${other[1]} ${rest.slice(other[0].length)}`;
+  const spoonful = SPOONFUL.exec(rest);
+  if (spoonful && readUnit(rest.slice(spoonful[0].length)).unit) {
+    notes.push(spoonful[1]!);
+    rest = rest.slice(spoonful[0].length);
+  }
+  const size = SIZE_IN_BRACKETS.exec(rest);
+  if (size && readUnit(rest.slice(size[0].length)).unit) {
+    notes.push(size[1]!.trim());
+    rest = rest.slice(size[0].length);
   }
 
-  const afterUnit = words.slice(unitWords).join(' ').replace(/^of (the )?/i, '');
-  const { name, note } = splitNote(afterUnit);
+  // The note goes first: in "2 cloves, crushed" the cloves are the ingredient.
+  const split = splitNote(rest, true);
+  // "200g" and "2EL" need nothing special: parseQuantity already returns "g flour" / "EL Olivenöl".
+  const { unit, written, rest: named } = readUnit(split.name);
 
-  // "2 cloves": the word was the ingredient, not a unit.
+  let { qty, upTo } = quantity;
+  let measure = unit;
+  let name = named.replace(/^of (the )?/i, '');
+  const again = unit ? SIZE_IN_BRACKETS.exec(name) : null;
+  if (again) {
+    notes.push(again[1]!.trim());
+    name = name.slice(again[0].length);
+  }
   if (unit && !name) {
-    const word = words.slice(0, unitWords).join(' ');
-    return note ? { qty: quantity.qty, unit: null, name: word, note } : { qty: quantity.qty, unit: null, name: word };
+    // "2 cloves": the word was the ingredient, not a unit.
+    measure = null;
+    name = written;
+  } else if (!unit && /^pfund(?!\p{L})/iu.test(name)) {
+    // A German pound is 500 g, not the 454 g of an English one.
+    measure = 'g';
+    qty *= 500;
+    if (upTo !== undefined) upTo *= 500;
+    name = name.replace(/^pfund\s*/i, '') || name;
   }
-  return note ? { qty: quantity.qty, unit, name, note } : { qty: quantity.qty, unit, name };
+
+  const note = [split.note, ...notes].filter(Boolean).join(', ');
+  return { qty, ...(upTo !== undefined ? { upTo } : {}), unit: measure, name, ...(note ? { note } : {}) };
 }

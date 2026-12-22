@@ -1,0 +1,399 @@
+/**
+ * A small, forgiving HTML reader: just enough structure to find a recipe on a
+ * page. No dependency, no DOM — the app runs on Hermes, which has neither.
+ *
+ * parseHtml builds a tree; textLines turns (part of) it into the lines a
+ * person sees, each with what a reader needs to know about it: is it a
+ * heading, a list item, bold.
+ */
+
+export interface El {
+  tag: string;
+  /** The raw attribute text; read with attr(). Parsed on demand, most tags are never asked. */
+  raw: string;
+  children: (El | string)[];
+  parent: El | null;
+}
+
+const VOID = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+]);
+/** Elements whose content is not page text; skipped as a whole. */
+const SKIPPED = new Set([
+  'script',
+  'style',
+  'noscript',
+  'template',
+  'svg',
+  'iframe',
+  'textarea',
+  'select',
+  'object',
+  'video',
+  'audio',
+  'canvas',
+  'math',
+]);
+/** Elements that start a new line. */
+const BLOCK = new Set([
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'body',
+  'button',
+  'caption',
+  'center',
+  'dd',
+  'details',
+  'dialog',
+  'div',
+  'dl',
+  'dt',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hr',
+  'label',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'summary',
+  'table',
+  'tbody',
+  'td',
+  'tfoot',
+  'th',
+  'thead',
+  'tr',
+  'ul',
+]);
+/** Opening one of these closes an open <p>. */
+const CLOSES_P = new Set([
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'details',
+  'div',
+  'dl',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hr',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'table',
+  'ul',
+]);
+/** Opening the key closes an open element of the listed kinds, looking no further up than the listed fences. */
+const CLOSES: Readonly<Record<string, readonly [readonly string[], readonly string[]]>> = {
+  li: [['li'], ['ul', 'ol']],
+  dt: [['dt', 'dd'], ['dl']],
+  dd: [['dt', 'dd'], ['dl']],
+  tr: [['tr'], ['table']],
+  td: [
+    ['td', 'th'],
+    ['tr', 'table'],
+  ],
+  th: [
+    ['td', 'th'],
+    ['tr', 'table'],
+  ],
+  option: [['option'], ['select']],
+};
+
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  shy: '',
+  ndash: '–',
+  mdash: '—',
+  hellip: '…',
+  bull: '•',
+  middot: '·',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  bdquo: '„',
+  sbquo: '‚',
+  laquo: '«',
+  raquo: '»',
+  deg: '°',
+  times: '×',
+  frac12: '½',
+  frac14: '¼',
+  frac34: '¾',
+  frac13: '⅓',
+  frac23: '⅔',
+  frac15: '⅕',
+  frac18: '⅛',
+  frasl: '⁄',
+  euro: '€',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  auml: 'ä',
+  ouml: 'ö',
+  uuml: 'ü',
+  szlig: 'ß',
+  eacute: 'é',
+  egrave: 'è',
+  ecirc: 'ê',
+  agrave: 'à',
+  aacute: 'á',
+  acirc: 'â',
+  ccedil: 'ç',
+  icirc: 'î',
+  iuml: 'ï',
+  ocirc: 'ô',
+  ucirc: 'û',
+  ntilde: 'ñ',
+  oacute: 'ó',
+  iacute: 'í',
+  uacute: 'ú',
+  scedil: 'ş',
+  gbreve: 'ğ',
+  inodot: 'ı',
+  imath: 'ı',
+};
+const NAMED_UPPER: Readonly<Record<string, string>> = {
+  Auml: 'Ä',
+  Ouml: 'Ö',
+  Uuml: 'Ü',
+  Eacute: 'É',
+  Ccedil: 'Ç',
+  Scedil: 'Ş',
+  Gbreve: 'Ğ',
+  Idot: 'İ',
+};
+
+/** Character references as characters, in one pass so "&amp;lt;" becomes "&lt;" and not "<". */
+export function decodeEntities(text: string): string {
+  if (!text.includes('&')) return text;
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (entity, body: string) => {
+    if (body[0] === '#') {
+      const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+      return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+    }
+    return NAMED_UPPER[body] ?? NAMED_ENTITIES[body.toLowerCase()] ?? entity;
+  });
+}
+
+const TAG = /<(\/?)([a-z][a-z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|<!--[\s\S]*?-->|<![^>]*>|<\?[^>]*>/gi;
+
+/** The page as a tree under a made-up root element. Never throws: anything can come from the web. */
+export function parseHtml(html: string): El {
+  const root: El = { tag: '#root', raw: '', children: [], parent: null };
+  let open = root;
+  let at = 0;
+  TAG.lastIndex = 0;
+  for (let m = TAG.exec(html); m; m = TAG.exec(html)) {
+    if (m.index > at) open.children.push(html.slice(at, m.index));
+    at = TAG.lastIndex;
+    if (m[2] === undefined) continue; // a comment, doctype or processing instruction
+    const tag = m[2].toLowerCase();
+
+    if (m[1] === '/') {
+      // Close up to the matching open tag; a stray closing tag is ignored.
+      let up: El | null = open;
+      while (up && up.tag !== tag) up = up.parent;
+      if (up && up.parent) open = up.parent;
+      continue;
+    }
+
+    const raw = m[3] ?? '';
+    if (SKIPPED.has(tag)) {
+      if (raw.endsWith('/')) continue;
+      const end = new RegExp(`</${tag}\\s*>`, 'gi');
+      end.lastIndex = at;
+      const closed = end.exec(html);
+      if (closed) {
+        at = end.lastIndex;
+        TAG.lastIndex = at;
+      } else if (tag === 'script' || tag === 'style') {
+        at = html.length;
+        break;
+      }
+      continue;
+    }
+
+    if (open.tag === 'p' && CLOSES_P.has(tag) && open.parent) open = open.parent;
+    const rule = CLOSES[tag];
+    if (rule) {
+      for (let up: El | null = open; up && up.parent && !rule[1].includes(up.tag); up = up.parent) {
+        if (rule[0].includes(up.tag)) {
+          open = up.parent;
+          break;
+        }
+      }
+    }
+
+    const el: El = { tag, raw, children: [], parent: open };
+    open.children.push(el);
+    if (!VOID.has(tag) && !raw.endsWith('/')) open = el;
+    // "<div/>" is an open tag in HTML; only void elements may close themselves.
+    else if (!VOID.has(tag) && BLOCK.has(tag)) open = el;
+  }
+  if (at < html.length) open.children.push(html.slice(at));
+  return root;
+}
+
+const ATTRIBUTE = new Map<string, RegExp>();
+
+/** An attribute's decoded value, "" for one without a value, null when absent. */
+export function attr(el: El, name: string): string | null {
+  if (!el.raw) return null;
+  let pattern = ATTRIBUTE.get(name);
+  if (!pattern) {
+    pattern = new RegExp(`(?:^|[\\s"'/])${name}(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))|(?=[\\s/>]|$))`, 'i');
+    ATTRIBUTE.set(name, pattern);
+  }
+  const m = pattern.exec(el.raw);
+  return m ? decodeEntities(m[1] ?? m[2] ?? m[3] ?? '') : null;
+}
+
+/** Calls visit for every element, parents first; return false to stay out of an element. */
+export function walk(el: El, visit: (el: El) => boolean | void): void {
+  for (const child of el.children) {
+    if (typeof child === 'string') continue;
+    if (visit(child) !== false) walk(child, visit);
+  }
+}
+
+export interface Line {
+  text: string;
+  /** The element the line belongs to: "h2", "li", "p", "tr", "div" … */
+  tag: string;
+  /** All of the text is bold. */
+  bold: boolean;
+  /** The block element itself, for questions about where the line sits. */
+  el: El;
+}
+
+const isBold = (tag: string) => tag === 'b' || tag === 'strong';
+
+function firstText(el: El): string {
+  for (const child of el.children) {
+    const text = typeof child === 'string' ? child : firstText(child);
+    if (text.trim()) return text;
+  }
+  return '';
+}
+
+/** A table row whose cells are plain text reads as one line ("500 g" + "Mehl"). */
+function isPlainRow(row: El): boolean {
+  let cells = 0;
+  let amounts = 0;
+  let plain = true;
+  walk(row, (el) => {
+    if (el.tag === 'td' || el.tag === 'th') {
+      cells++;
+      // Two ingredients side by side stay two lines.
+      if (/^\s*[\d½⅓⅔¼¾]/.test(firstText(el))) amounts++;
+    } else if (el.tag === 'li' || el.tag === 'table' || el.tag === 'br' || /^h[1-6]$/.test(el.tag)) plain = false;
+    return plain;
+  });
+  return plain && cells > 1 && amounts <= 1;
+}
+
+/** The text of an element as lines, the way it breaks on the page. */
+export function textLines(root: El, options?: { skip?: ReadonlySet<string> }): Line[] {
+  const lines: Line[] = [];
+  let text = '';
+  let boldLength = 0;
+  let bold = 0;
+
+  const flush = (el: El) => {
+    const clean = decodeEntities(text)
+      .replace(/[\s\u00a0\u200b\u200e\u200f\ufeff]+/g, ' ')
+      .trim();
+    if (clean) {
+      const letters = text.replace(/[\s:.;-]+/g, '').length;
+      lines.push({ text: clean, tag: el.tag, bold: letters > 0 && boldLength >= letters, el });
+    }
+    text = '';
+    boldLength = 0;
+  };
+
+  const visit = (el: El, line: El, inRow: boolean) => {
+    for (const child of el.children) {
+      if (typeof child === 'string') {
+        text += child;
+        if (bold > 0) boldLength += child.replace(/[\s:.;-]+/g, '').length;
+        continue;
+      }
+      const { tag } = child;
+      if (tag === 'br') {
+        flush(line);
+      } else if (tag === 'head' || options?.skip?.has(tag)) {
+        continue;
+      } else if (inRow) {
+        text += ' ';
+        visit(child, line, true);
+        text += ' ';
+      } else if (tag === 'tr' && isPlainRow(child)) {
+        flush(line);
+        visit(child, child, true);
+        flush(child);
+      } else if (BLOCK.has(tag)) {
+        flush(line);
+        visit(child, child, false);
+        flush(child);
+      } else if (isBold(tag)) {
+        bold++;
+        visit(child, line, false);
+        bold--;
+      } else {
+        visit(child, line, false);
+      }
+    }
+  };
+  visit(root, root, false);
+  flush(root);
+  return lines;
+}

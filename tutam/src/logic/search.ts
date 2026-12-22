@@ -146,7 +146,8 @@ export function buildShoppingLines(
         line = { key, name, qty: null, unit, recipeIds: [] };
         lines.set(key, line);
       }
-      if (ingredient.qty !== null) line.qty = (line.qty ?? 0) + ingredient.qty * factor;
+      // "2–3 tomatoes": better one too many in the basket.
+      if (ingredient.qty !== null) line.qty = (line.qty ?? 0) + (ingredient.upTo ?? ingredient.qty) * factor;
       if (!line.recipeIds.includes(recipe.id)) line.recipeIds.push(recipe.id);
     }
   }

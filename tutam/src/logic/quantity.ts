@@ -2,13 +2,16 @@
  * Quantities: scaling a recipe, converting its units, and writing numbers the
  * way a cookbook does.
  *
- * Three decisions run through this file:
+ * Four decisions run through this file:
  *
  *  - **Spoons stay spoons.** A teaspoon is a teaspoon in Berlin, Istanbul and
  *    Boston, so tsp and tbsp are never converted — only weights and the larger
  *    volumes are.
  *  - **Centilitres stay centilitres** in metric, because that is the unit a bar
  *    measure is marked in; they become fluid ounces in US units.
+ *  - **A glass is somebody's glass.** Su bardağı, çay bardağı, Tasse, a
+ *    handful: these are counts here. They scale, and are never turned into
+ *    millilitres they were never measured in.
  *  - **Round to what can be measured.** 283.495 g is not a quantity anyone can
  *    weigh out. After scaling and converting, amounts are rounded to steps a
  *    kitchen scale, a measuring jug or a spoon set actually has.
@@ -103,17 +106,28 @@ export function roundAmount(qty: number, unit: Unit | null): number {
     case 'oz':
     case 'floz':
       return qty < 10 ? toStep(qty, 0.25) : toStep(qty, 0.5);
-    case 'tsp':
-    case 'tbsp':
-    case 'cup':
-      return qty < 1 ? toStep(qty, 0.125) : toStep(qty, 0.25);
     case 'pinch':
     case 'dash':
       return toStep(qty, 1);
+    case 'tsp':
+    case 'tbsp':
+    case 'cup':
+    case 'glass':
+    case 'teaglass':
+    case 'coffeecup':
+    case 'dessertspoon':
+      return third(qty) ?? (qty < 1 ? toStep(qty, 0.125) : toStep(qty, 0.25));
     default:
       // Counts: half an onion and a quarter of a cabbage both survive.
-      return toStep(qty, 0.25);
+      return third(qty) ?? toStep(qty, 0.25);
   }
+}
+
+/** "⅓ cup" and "1⅔ cups" are measures of their own; the nearest eighth would be another amount. */
+function third(qty: number): number | null {
+  const whole = Math.floor(qty);
+  const part = [1 / 3, 2 / 3].find((fraction) => Math.abs(qty - whole - fraction) < 0.02);
+  return part === undefined ? null : whole + part;
 }
 
 const FRACTIONS: readonly (readonly [number, string])[] = [
@@ -147,15 +161,19 @@ export function formatNumber(value: number, lang: Lang, options: { fractions?: b
   return whole === 0 ? match[1] : `${whole}${match[1]}`;
 }
 
-/** True for units whose quantities read best as fractions: spoons, cups and anything counted. */
+/** True for units whose quantities read best as fractions: spoons, cups, glasses and anything counted. */
 export function usesFractions(unit: Unit | null): boolean {
   if (unit === null) return true;
   return unit === 'tsp' || unit === 'tbsp' || unit === 'cup' || unitFamily(unit) === 'count';
 }
 
-/** An ingredient's quantity — scaled, converted, rounded and formatted. Empty for "to taste". */
+/**
+ * An ingredient's quantity — scaled, converted, rounded and formatted. Empty
+ * for "to taste". A range is written "2–3", and its `qty` is the upper end:
+ * that is what the plural goes by, and what to have in the house.
+ */
 export function displayQuantity(
-  ingredient: Pick<Ingredient, 'qty' | 'unit'>,
+  ingredient: Pick<Ingredient, 'qty' | 'upTo' | 'unit'>,
   options: { factor: number; system: UnitSystem; lang: Lang },
 ): { text: string; qty: number | null; unit: Unit | null } {
   if (ingredient.qty === null) return { text: '', qty: null, unit: null };
@@ -165,21 +183,33 @@ export function displayQuantity(
     ingredient.unit === null
       ? { qty: scaled, unit: null }
       : convertAmount({ qty: scaled, unit: ingredient.unit }, options.system);
+  const fractions = usesFractions(converted.unit);
   const qty = roundAmount(converted.qty, converted.unit);
+  const text = formatNumber(qty, options.lang, { fractions });
 
-  return {
-    text: formatNumber(qty, options.lang, { fractions: usesFractions(converted.unit) }),
-    qty,
-    unit: converted.unit,
-  };
+  if (ingredient.upTo !== undefined && ingredient.upTo > ingredient.qty && scaled > 0) {
+    // Both ends in the unit the lower one asks for: "800–1200 g", not "800 g–1.2 kg".
+    const upper = roundAmount(ingredient.upTo * options.factor * (converted.qty / scaled), converted.unit);
+    if (upper > qty) {
+      return { text: `${text}–${formatNumber(upper, options.lang, { fractions })}`, qty: upper, unit: converted.unit };
+    }
+  }
+  return { text, qty, unit: converted.unit };
 }
 
-/** "25 min", "1 h", "1 h 30 min". Empty for nothing. */
-export function formatMinutes(minutes: number): string {
+const TIME_UNITS: Record<Lang, readonly [string, string]> = {
+  en: ['h', 'min'],
+  tr: ['sa', 'dk'],
+  de: ['Std.', 'Min.'],
+};
+
+/** "25 min", "1 h", "1 h 30 min"; "1 sa 30 dk", "1 Std. 30 Min.". Empty for nothing. */
+export function formatMinutes(minutes: number, lang: Lang): string {
   if (!(minutes > 0)) return '';
+  const [hour, minute] = TIME_UNITS[lang];
   const whole = Math.round(minutes);
   const hours = Math.floor(whole / 60);
   const rest = whole % 60;
-  if (hours === 0) return `${rest} min`;
-  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+  if (hours === 0) return `${rest} ${minute}`;
+  return rest === 0 ? `${hours} ${hour}` : `${hours} ${hour} ${rest} ${minute}`;
 }

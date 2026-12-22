@@ -1,0 +1,876 @@
+/**
+ * Reading a recipe the way a person does: by its headings.
+ *
+ * For pages without recipe data — most Turkish news sites, old blogs, shops.
+ * The page is a list of lines; "Malzemeler", "Zutaten" or "Ingredients" starts
+ * the ingredients, "Yapılışı", "Zubereitung" or "Method" the steps. The result
+ * is a draft for the user to check, so a missed tip matters less than a
+ * paragraph of the site's own text in the recipe.
+ */
+
+import { attr, textLines, walk, type El, type Line } from './html';
+import { parseIngredient, parseQuantity, UNIT_ALIASES } from '../parseIngredient';
+import { fold } from '../search';
+
+export interface PageRecipe {
+  title: string;
+  ingredients: string[];
+  /** Names of parts ("Für den Teig"), each with the index of its first ingredient. */
+  groups: { at: number; name: string }[];
+  steps: string[];
+  /** Tips and notes under the steps. */
+  notes: string[];
+  /** Null when the page does not say. */
+  servings: number | null;
+  prepMinutes: number;
+  cookMinutes: number;
+  totalMinutes: number;
+}
+
+// ---------------------------------------------------------------- one line --
+
+interface Row extends Line {
+  /** The text folded for comparing, without bullets, numbering and end punctuation. */
+  key: string;
+  /** Looks like a heading: a heading tag, all bold, or a short line that ends in a colon. */
+  heading: boolean;
+  amount: boolean;
+  /** The text without what stands in brackets: how long the line really is. */
+  core: string;
+}
+
+const BULLET = /^(?:[-–—•●○◦▪■□▢►▸▶✓✔✅☑︎*·~»›➤👉]+\s*)+/u;
+const NUMBERING =
+  /^(?:(?:adim|schritt|step)\s*\d{1,2}\s*(?:[.):]|[-–]\s)|\d{1,2}(?:\s*[.):](?!\d)|[-–]\s|\s+[-–]\s(?!\s*\d)))\s*/i;
+
+/** "2. …", "Schritt 2 – …", "Step 2". */
+const NUMBERED = new RegExp(`${NUMBERING.source}|^(?:schritt|step|adim)\\s*\\d`);
+
+const MONTHS =
+  'ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik|januar|februar|marz|april|mai|juni|juli|august|september|oktober|november|dezember|january|february|march|may|june|july|october|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|okt|dez';
+/** Lines that start with a number and are no ingredient: dates, times, counters, nutrition. */
+const NOT_AMOUNT = new RegExp(
+  `^\\d{1,2}\\.?\\s+(?:${MONTHS})\\b|^\\d{1,2}[./]\\d{1,2}[./]\\d{2,4}|^\\d{1,2}:\\d{2}|^\\d+\\s*(?:yorum|yanit|comments?|kommentare?|antworten|responses?|replies|views|kisilik|kisi|portionen|personen|servings?|dk|dakika|min|minuten|minutes?|std|stunden?|hours?|saat|kcal|kalori|gun|tage|days)\\b|^\\d+(?:[.,]\\d+)?\\s*(?:%|/\\s*\\d+\\s*$)`,
+);
+const ONLY_A_YIELD =
+  /^(?:ca\.? |fur )?\d+(?:\s*[-–]\s*\d+)?\s*(?:portion(?:en)?|person(?:en)?|gla(?:s|ser)|stucke?|kisilik|porsiyon|servings?|adet)$/;
+const NUMBER_WORD =
+  'yarim|ceyrek|bir|iki|uc|dort|bes|alti|birkac|biraz|bolca|aldigi|bucuk|ein|eine|einen|zwei|drei|vier|funf|sechs|halbe?[rsn]?|etwas|einige|wenig|one|two|three|four|five|six|half|some|a few|an? (?:handful|pinch|dash|splash|bunch|knob|little|small|large|squeeze|drizzle|cup|tablespoon|teaspoon|can|clove|piece|slice|sprig|stick)|pinch|dash|handful|juice|zest|prise';
+const AMOUNT = new RegExp(
+  `^(?:(?:ca|etwa|ungefahr|about|approx|yaklasik|gut|je|max|min|ggf|evtl|eventuell|optional)[.:]?\\s+)?(?:\\d|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|(?:${NUMBER_WORD})\\b)`,
+);
+
+const HEADING_TAG = /^h[1-6]$|^(?:dt|th|caption|summary)$/;
+
+function toRow(line: Line): Row {
+  const bare = line.text.replace(BULLET, '');
+  const key = fold(bare)
+    .replace(/[\s:;.,!…*~_–—-]+$/u, '')
+    .replace(NUMBERING, '');
+  const start = fold(bare);
+  return {
+    ...line,
+    text: bare.trim(),
+    key,
+    core: bare.replace(/\s*\([^()]*\)?/g, '').trim(),
+    heading:
+      line.text.length <= 120 &&
+      (HEADING_TAG.test(line.tag) || line.bold || (/[:;]\s*$/.test(line.text) && line.text.length <= 70)),
+    amount:
+      AMOUNT.test(start) &&
+      !NOT_AMOUNT.test(start) &&
+      !ONLY_A_YIELD.test(key) &&
+      bare.replace(/\s*\([^()]*\)?/g, '').length <= 160,
+  };
+}
+
+// ---------------------------------------------------------------- headings --
+
+const INGREDIENTS_WORD = /\b(?:ingredients?|zutaten(?:liste)?|malzeme(?:ler|leri|lerimiz|si|lerin)?|icindekiler)\b/;
+const INGREDIENTS_PHRASE =
+  /^(?:(?:what )?you(?:'|’)?(?:ll| will)? need|what (?:you|we) need|(?:das |was |dafur |dazu |wir )?(?:brauchst|braucht|brauchen|benotigst|benotigen|benotigt)\b.{0,20}|(?:du|ihr|sie|man) (?:brauchst|braucht|brauchen|benotigst|benotigt|benotigen)\b.{0,20}|neler (?:lazim|gerekli)|gerekenler)$/;
+
+const STEPS_WORD =
+  '(?:directions?|instructions?|method|preparation(?: method)?|procedure|how to (?:make|prepare|cook)\\b.*|steps?|zubereitung(?:sschritte)?|anleitung|arbeitsschritte|zubereiten|(?:und )?so (?:geht|wird|machst|backen|bereiten|gelingt|schnell|einfach)\\b.*|die zubereitung\\b.*|yapilis(?:i|lari)?|hazirlanis(?:i|lari)?|hazirlanma(?:si)?|hazirlama(?:si)?|yapim(?:i| asamalari)?|hazirlik asamasi|yapma sekli|tarif(?:i)?|pisirilmesi|uygulanisi)';
+/** Says "how it is made" and no more, so it never names a dish: "Zubereitung", "Kremanın Yapılışı". */
+const ONLY_STEPS =
+  /(?:^|\s)(?:yapilis\w*|hazirlanis\w*|hazirlanma\w*|zubereitung|anleitung|method|preparation|procedure|directions?|instructions?|steps?)\??$/;
+/** The whole line is a heading for the steps, a dish name in front allowed: "Karnıyarık Nasıl Yapılır?". */
+const STEPS_HEADING = new RegExp(
+  `^(?:.{0,60}\\s)?(?:${STEPS_WORD}|.{2,60}\\bnasil (?:yapilir|hazirlanir|pisirilir)\\b.{0,20})\\??$`,
+);
+/** The heading and the first step share a line: "Yapılışı: Yumurta ve şekeri çırpın." */
+const STEPS_INLINE = new RegExp(`^${STEPS_WORD}\\s*[:;–-]\\s*(?=\\S)`);
+
+/**
+ * Where a recipe's text is over: tips, sharing, comments, sources. Several of these words also open a step — "Tip the
+ * flour into a bowl", "Teilen Sie den Teig", "Weitere 10 Minuten backen", "Diğer taraftan" — so they count only as a
+ * heading or together with a word about the site.
+ */
+const END =
+  /^(?:afiyet (?:seker )?olsun|puf nokta|(?:.{0,40} )?puf noktalari|onemli not|ipuclari|ipucu|servis onerisi|guten appetit|enjoy\b|bon appetit|not(?:lar)?(?:$|\s*:)|notes?(?:$|\s*:)|tipps?\b|tips\b|tip(?:$|\s*:)|hinweis|anmerkung|nahrwert|nutrition|besin deger|kalori|utensilien|equipment|etiketler|labels|tags\b|schlagwort|posted (?:by|in|at)|gonderen|eingestellt von|verfasst von|diesen post|bunu (?:e-?posta|paylas)|share(?:$|\s*:| (?:this|on|via|with|or|and|your|recipe|post|article)\b)|teilen(?:$|\s*:| (?:auf|mit|via|per)\b)|paylas(?:in|iniz|im)?\b|sosyal medya|kaynak\b|quellen?(?:$|\s*:)|source\b|yorum|\d+ (?:yorum|kommentar|comment|yanit|antwort)|kommentar|comments?\b|leave a (?:reply|comment)|schreibe einen|click here|\d+ begen|tweet|facebook|bir (?:yanit|cevap|yorum)|related|you (?:might|may) also|das konnte|mehr zum|weitere (?:\S+ ){0,2}(?:rezept|artikel|beitrag|info|them|link|news|nachricht|idee|produkt|bild|video)|ahnliche|lesen sie|lies auch|lesenswert|ilgini(?:zi)? cek|benzer (?!sekilde)|(?:\S+[ -]){0,3}e.?ticaret (?:sistem|paket|altyapi|yazilim)|diger (?:\S+ )?(?:haber|tarif|yazi|icerik|konu|gonderi|urun|kategori)|onceki yazi|sonraki yazi|newer post|neuerer post|daha yeni|subscribe|newsletter|abonnieren|liebe gruss|alles liebe|lg\b|xoxo|viel spass|sevgiler|video(?:lu)? |rezept (?:download|drucken)|print\b|drucken|storage\b|aufbewahrung|variation)/;
+
+/** Lines inside a recipe that belong to the site, not to the recipe. */
+const NOISE =
+  /^(?:reklam|anzeige|werbung(?: uberspringen)?|haberin devami|advertisement|(?:mehr|weniger) anzeigen|\[?\s*(?:edit|bearbeiten|degistir)\b.*|(?:jump|skip) to .{1,30}|zu(?:m rezept| den zutaten)|(?:tarife|malzemelere) git|print recipe|not ekle.*|tarifi yazdir|image source.*|foto(?:graf)?s?\s*:.*|©.*|bild\s*:.*|quelle: .*|daha fazla.*goster|devamini oku|tumunu gor|metric|us customary|.*\bnewsletter\b.*|cook mode.*|umrechnen|1x|2x|3x|.{0,30}einkaufsliste.{0,20}|bei google.*|.{0,30}(?:speichern|kaydet))$/;
+/** "Schritt 2", "3 / 5" on a line of its own only counts the steps. */
+const STEP_LABEL =
+  /^(?:(?:schritt|step|adim)?\s*\d{1,2}(?:\s*(?:\/|von|of)\s*\d{1,2})?|\d{1,2}\.? (?:adim|schritte?|steps?)|schritt|step|adim)$/;
+
+/** "Backzeit: ca. 20 Minuten", "Hazırlama süresi: 10 dk": facts about the recipe, not a step. */
+const ONLY_A_TIME =
+  /^(?:[a-z/ -]{3,30}\s*:\s*)?(?:ca\.?|etwa|yaklasik|about)?\s*\d+(?:\s*(?:-|–|bis|to)\s*\d+)?\s*(?:°\s*c?\b.{0,30}|dk|dakika|min(?:uten|utes|s)?|std|stunden?|hours?|saat)\.?$/;
+
+/** Lists beside the ingredients that are not eaten. */
+const TOOLS =
+  /^(?:tools?|equipment|utensils|special equipment|you(?:'|’)ll also need|(?:kuchen)?utensilien|zubehor|kuchengerate|gerekli (?:araclar|aletler)|kullanilan (?:araclar|aletler))$/;
+
+/** Headings after which the steps go on. */
+const GOES_ON =
+  /^(?:garnish|to serve|serving|serve|servieren|anrichten|garnitur|deko(?:ration)?|servis(?:i)?|sunum(?:u)?|assembly|assemble|finish)$/;
+
+const isIngredientsHeading = (row: Row) =>
+  row.key.length <= 90 &&
+  // "Skip to ingredients" is a button.
+  !NOISE.test(row.key) &&
+  !/^(?:schritt|step|adim)\s*\d/.test(fold(row.text)) &&
+  !row.amount &&
+  (INGREDIENTS_WORD.test(row.key) || INGREDIENTS_PHRASE.test(row.key)) &&
+  // In running text the word means nothing; as a short line of its own it does.
+  (row.heading || row.key.split(' ').length <= 5 || /[:]\s*$/.test(row.text));
+
+/** "Zutaten für die Füllung", "Kreması için malzemeler": the ingredients of a part, not of another dish. */
+const PART_OF_INGREDIENTS = new RegExp(
+  '^(?:zutaten|ingredients) (?:fur (?:den|die|das|ein(?:en|e)?)|for the) (?:\\S+ )?\\S*(?:teig|fullung|belag|streusel|guss|glasur|sosse|sauce|creme|krem|topping|dressing|marinade|deko(?:ration)?|fertigstellung|boden|verzierung|dough|filling|frosting|glaze|crust|icing|garnish|syrup)$|' +
+    '^(?:ic |dis |ust )?(?:kremasi|hamuru?|serbeti|sosu|uzeri|harci|dolgusu|tabani?|suslemesi|suslemek|keki|servisi?|marinesi) icin (?:gerekli )?malzemeler',
+);
+
+/** "Filling:", "Für die Creme", "Şerbeti için". */
+const PART_NAME =
+  /^(?:(?:fur|for|the|den|die|das)\s+)*\S*(?:teig|fullung|belag|streusel|guss|glasur|sosse|sauce|creme|topping|dressing|marinade|dough|filling|frosting|glaze|crust|icing|syrup)$|^(?:ic |ust )?(?:kremasi|hamuru?|serbeti|sosu|uzeri|harci|dolgusu|tabani?|keki)(?: icin)?$/;
+
+/** "How to prepare Espresso Martini", "So wird der Teig gemacht" say what follows even without heading tags. */
+const HOW_TO = /^(?:how to (?:make|prepare)|so (?:geht|wird|gelingt))\b/;
+/** "Klasik Limonata Tarifi", "Vişneli Limonata Yapımı", "Milkshake Nasıl Yapılır": the title of one dish among several. */
+const NAMES_A_DISH = /^.{3,}\s(?:tarifi|yapimi|nasil (?:yapilir|hazirlanir))[?: ]*(?:\([^)]*\))?$/;
+const FIRST_STEP = /^(?:schritt|step|adim)\s*1\b|^1\.\s*(?:schritt|adim)\b/;
+const isStepsHeading = (row: Row) =>
+  (row.key.length <= 90 &&
+    STEPS_HEADING.test(row.key) &&
+    !row.amount &&
+    (row.heading || row.key.split(' ').length <= (HOW_TO.test(row.key) && !/[.!,:]$/.test(row.text) ? 7 : 4))) ||
+  (row.heading && FIRST_STEP.test(fold(row.text)));
+
+const FOR_A_PART = /^(?:fur (?:den|die|das|ein|eine)|for the|zum|zur)\b|\bicin$/;
+
+/** "Für den Teig", "Kreması için", "For the sauce", "Üzeri:", or any short heading. */
+function isGroup(row: Row): boolean {
+  if (row.amount || row.key.length > 70 || !row.key) return false;
+  return row.heading || FOR_A_PART.test(row.key);
+}
+
+const isSentence = (row: Row) => row.core.length >= 90 || (row.core.length >= 45 && /[.!?]["”’)]?$/.test(row.text));
+
+// --------------------------------------------------------------- structure --
+
+function ancestors(el: El): El[] {
+  const list: El[] = [];
+  for (let up: El | null = el; up; up = up.parent) list.push(up);
+  return list;
+}
+
+/** The smallest element that holds both. */
+function common(a: El, b: El): El {
+  const above = new Set(ancestors(a));
+  return ancestors(b).find((el) => above.has(el))!;
+}
+
+const inside = (el: El, box: El) => ancestors(el).includes(box);
+
+/** The list a line is an item of, or null. */
+function listOf(el: El): El | null {
+  let up: El | null = el;
+  for (let n = 0; up && n < 5; n++, up = up.parent) {
+    if (up.tag === 'ul' || up.tag === 'ol') return up;
+  }
+  return null;
+}
+
+// ----------------------------------------------------------------- reading --
+
+interface Found {
+  start: number;
+  /** Index of the row after the last one used for the ingredients. */
+  end: number;
+  ingredients: string[];
+  groups: { at: number; name: string }[];
+  amounts: number;
+}
+
+/** Only a number and maybe a unit: the name is in the next cell of a grid. */
+function isAmountOnly(text: string): boolean {
+  const amount = parseQuantity(text);
+  if (!amount) return false;
+  const unit = amount.rest.replace(/\.$/, '');
+  return (
+    unit === '' ||
+    UNIT_ALIASES[unit.toLowerCase()] !== undefined ||
+    UNIT_ALIASES[unit.toLocaleLowerCase('tr')] !== undefined ||
+    /^(?:pck|päckchen|paket|msp|stk|çorba kaşığı|çay bardağı)$/i.test(unit)
+  );
+}
+
+/** A table that names the ingredient first ("Kartoffeln | 1 kg"), the amount moved to the front. */
+function amountFirst(row: Row): string {
+  if (row.tag !== 'tr' || row.amount) return row.text;
+  const m =
+    /^([^\d½¼¾]{3,70}?)\s+((?:ca\. )?[\d½¼¾][\d.,/ –-]*\s*(?:(?:su|çay) bardağı|(?:yemek|çay|tatlı|çorba) kaşığı|[a-zäöüğışç.]{0,12}))$/i.exec(
+      row.text,
+    );
+  return m ? `${m[2]} ${m[1]}` : row.text;
+}
+
+function readIngredients(rows: readonly Row[], start: number, headed: boolean): Found {
+  const found: Found = { start, end: start, ingredients: [], groups: [], amounts: 0 };
+  let junk = 0;
+  let list: El | null = null;
+  const add = (text: string, i: number) => {
+    found.ingredients.push(text);
+    found.end = i + 1;
+  };
+  for (let i = start; i < rows.length; i++) {
+    const row = rows[i]!;
+    if (
+      NOISE.test(row.key) ||
+      row.tag === 'button' ||
+      (row.tag === 'label' && !row.amount && found.ingredients.length === 0)
+    )
+      continue;
+    if (isStepsHeading(row) || (row.text.length > 40 && STEPS_INLINE.test(fold(row.text)))) break;
+    if (found.ingredients.length > 0 && END.test(row.key)) break;
+    if (TOOLS.test(row.key)) {
+      if (found.ingredients.length > 0) break;
+      continue;
+    }
+
+    const itemOf = listOf(row.el);
+    const sameList =
+      itemOf !== null && (list ? itemOf === list || itemOf.parent === list.parent : found.ingredients.length === 0);
+    const plainItem = itemOf !== null && itemOf === list && !/[:;]$/.test(row.text) && !/\bicin$/.test(row.key);
+    if (isGroup(row) && !plainItem) {
+      // A heading belongs to the list only when more ingredients follow it.
+      const next = rows.slice(i + 1, i + 6).filter((r) => !NOISE.test(r.key));
+      const more =
+        next[0]?.amount ||
+        next[1]?.amount ||
+        (next[0] && listOf(next[0].el) && !isSentence(next[0]) && !isStepsHeading(next[0]));
+      // "Servis için: limon, marul": what belongs to a part needs no amounts.
+      const loose =
+        found.ingredients.length > 0 &&
+        FOR_A_PART.test(row.key) &&
+        next[0] !== undefined &&
+        !next[0].heading &&
+        next[0].text.length <= 60 &&
+        !isSentence(next[0]) &&
+        !isStepsHeading(next[0]) &&
+        !END.test(next[0].key);
+      if (
+        (more || loose) &&
+        (found.ingredients.length === 0 || !isIngredientsHeading(row) || row.key.split(' ').length > 1)
+      ) {
+        if (found.groups.at(-1)?.at === found.ingredients.length) found.groups.pop();
+        // "Malzemeler" right under "İçindekiler" names nothing.
+        if (!isIngredientsHeading(row) || row.key.split(' ').length > 1)
+          found.groups.push({ at: found.ingredients.length, name: row.text.replace(/\s*[:;,]\s*$/, '') });
+        continue;
+      }
+      if (found.ingredients.length > 0 || ++junk > 6) break;
+      continue;
+    }
+
+    // "1 tatlı kaşığı salçayı … kavurun." starts with an amount and is a step all the same.
+    const step =
+      isSentence(row) &&
+      !(sameList && found.ingredients.length > 0) &&
+      (row.core.length > 110 || /[.!]$/.test(row.text));
+    if (row.tag === 'tr' && !row.amount && amountFirst(row) !== row.text) {
+      add(amountFirst(row), i);
+      found.amounts++;
+      continue;
+    }
+    if (row.amount && !step) {
+      add(row.text, i);
+      found.amounts++;
+      list ??= itemOf;
+      continue;
+    }
+    const previous = found.ingredients.at(-1);
+    if (previous !== undefined && isAmountOnly(previous) && !isSentence(row)) {
+      found.ingredients[found.ingredients.length - 1] = `${previous} ${row.text}`;
+      found.end = i + 1;
+      continue;
+    }
+    // Without an amount ("Tuz, karabiber"): an item of the same list, or a short line among other ingredients.
+    if (sameList && row.core.length <= 140 && !(isSentence(row) && /[.!]$/.test(row.text))) {
+      add(row.text, i);
+      list ??= itemOf;
+      continue;
+    }
+    if (
+      found.ingredients.length > 0 &&
+      list === null &&
+      itemOf === null &&
+      row.text.length <= 100 &&
+      !/[.!?]$/.test(row.text)
+    ) {
+      add(row.text, i);
+      continue;
+    }
+    if (found.ingredients.length > 0 || ++junk > 6) break;
+  }
+  if (found.ingredients.length >= 2 || !headed) return found;
+
+  // No amounts anywhere ("Hazır kahve", "Şeker", "Süt"): everything between the two headings, if it is all short.
+  const between: string[] = [];
+  for (let i = start; i < Math.min(rows.length, start + 40); i++) {
+    const row = rows[i]!;
+    if (NOISE.test(row.key) || row.tag === 'button' || row.tag === 'label') continue;
+    if (isStepsHeading(row))
+      return between.length >= 2 ? { ...found, end: i, ingredients: between, groups: [], amounts: 1 } : found;
+    if (row.text.length > 80 || isSentence(row) || row.heading) break;
+    between.push(row.text);
+  }
+  return found;
+}
+
+/** A step without its bullet and number. "1.5 Liter" and "10 - 15 Minuten" begin with an amount, "4- 6 bardak su" does not. */
+const stepText = (text: string) =>
+  text
+    .replace(BULLET, '')
+    .replace(
+      /^(?:(?:adım|schritt|step)\s*\d{1,2}\s*[.):–-]?|\d{1,2}(?:\s*[.):](?!\d)|[-–]\s|\s+[-–]\s(?!\s*\d)))\s*/i,
+      '',
+    )
+    .trim();
+
+/** "Çilekli Limonata Tarifi", a line about it, "Malzemeler": a heading with ingredients of its own is the next dish. */
+function isNextDish(rows: readonly Row[], i: number): boolean {
+  const row = rows[i]!;
+  // "2- Evde Salep Yapımı" is a number and a dish, not an amount.
+  if (!row.heading || (row.amount && !NUMBERED.test(fold(row.text))) || ONLY_STEPS.test(row.key)) return false;
+  let seen = 0;
+  for (let j = i + 1; j < rows.length && seen < 3; j++) {
+    if (NOISE.test(rows[j]!.key)) continue;
+    if (isIngredientsHeading(rows[j]!)) return true;
+    seen++;
+  }
+  return false;
+}
+
+/** The heading over the steps: soon after the ingredients, or further down if it is a real heading. */
+function findStepsHeading(rows: readonly Row[], from: number): { at: number; first: string } | null {
+  let found: { at: number; first: string } | null = null;
+  for (let j = from; j < Math.min(rows.length, from + 80); j++) {
+    const row = rows[j]!;
+    if (found && j > found.at + 10) break;
+    if (isIngredientsHeading(row) && j > from) break;
+    if (isStepsHeading(row) && (j < from + 12 || HEADING_TAG.test(row.tag))) {
+      // The steps came without a heading, and this one already names the next dish.
+      if (!found && rows.slice(from, j).some(isSentence) && isNextDish(rows, j)) break;
+      // "How to make" and, a line or two later, "Method": the inner one holds the steps.
+      if (!found || !FIRST_STEP.test(fold(row.text))) found = { at: j, first: '' };
+      continue;
+    }
+    if (!found && j < from + 12 && row.text.length > 30 && STEPS_INLINE.test(fold(row.text))) {
+      return { at: j, first: row.text.slice(row.text.search(/[:;–-]/) + 1) };
+    }
+    // Real steps have begun under the heading found.
+    if (found && isSentence(row)) break;
+  }
+  return found;
+}
+
+/** 2 in "Schritt 2 – Sahne vermengen"; NaN without a number. */
+const stepNumber = (row: Row) => Number(/^(?:(?:schritt|step|adim)\s*)?(\d{1,2})\b/.exec(fold(row.text))?.[1] ?? NaN);
+
+/** 3 in "3. Irish Coffee", for pages that number their dishes; NaN without a number. */
+const numberOf = (row: Row) =>
+  HEADING_TAG.test(row.tag) ? Number(/^(\d{1,2})\s*[.)]/.exec(row.text)?.[1] ?? NaN) : NaN;
+
+/** "Not:", "Püf noktaları", "Tipps": what follows is worth keeping, but it is no step. */
+const NOTES =
+  /^(?:not(?:lar)?|onemli not|(?:.{0,40} )?puf nokta(?:si|lari)|ipucu|ipuclari|notes?|(?:mein |unser )?tipps?|tip|tips(?: .{0,30})?|hinweise?|anmerkung(?:en)?)$/;
+const TEMPERATURE = /\d\s*(?:°|degrees?\b|grad\b|derece)/;
+const NOTE_INLINE =
+  /^(?:not(?:lar)?|puf nokta(?:si|lari)|ipucu|notes?|(?:mein |unser )?tipp|tip|hinweis|anmerkung)\s*:\s*(?=\S)/;
+
+function readNotes(rows: readonly Row[], at: number, box: El | null): string[] {
+  const row = rows[at];
+  if (!row) return [];
+  if (NOTE_INLINE.test(fold(row.text))) return [row.text];
+  if (!NOTES.test(row.key)) return [];
+  const notes: string[] = [];
+  let length = 0;
+  for (let i = at + 1; i < rows.length && notes.length < 8 && length < 900; i++) {
+    const next = rows[i]!;
+    if (NOISE.test(next.key) || next.tag === 'button') continue;
+    if (next.heading || END.test(next.key) || (box && !inside(next.el, box))) break;
+    notes.push(stepText(next.text));
+    length += next.text.length;
+  }
+  return notes;
+}
+
+function readSteps(
+  rows: readonly Row[],
+  from: number,
+  dish: Row | null = null,
+): { steps: string[]; notes: string[]; end: number } {
+  const steps: string[] = [];
+  const notes: string[] = [];
+  const heading = findStepsHeading(rows, from);
+  let headingRow = heading ? rows[heading.at]! : null;
+  if (heading?.first) steps.push(stepText(heading.first));
+
+  let box: El | null = null;
+  let list: El | null = null;
+  let i = heading ? heading.at + 1 : from;
+  const settle = (row: Row) => {
+    list = listOf(row.el);
+    if (!headingRow) return;
+    box = common(headingRow.el, row.el);
+    // Heading and first step share a paragraph: the steps go on in the next ones.
+    while (box.parent && (box.tag === 'p' || box.tag === 'li' || HEADING_TAG.test(box.tag) || box === row.el))
+      box = box.parent;
+  };
+  if (!heading) {
+    // No heading over the steps: a list of sentences close by is them, not the stray paragraph before it.
+    const at = rows
+      .slice(from, from + 8)
+      .findIndex(
+        (row, n) =>
+          listOf(row.el) !== null &&
+          isSentence(row) &&
+          !row.amount &&
+          listOf(rows[from + n + 1]?.el ?? row.el) === listOf(row.el),
+      );
+    if (at > 0) {
+      i = from + at;
+      // The first step of the list may be a short one, "Rotwein und Gewürze erhitzen.", or begin with an amount.
+      list = listOf(rows[i]!.el);
+      while (i > from && listOf(rows[i - 1]!.el) === list && (!rows[i - 1]!.amount || isSentence(rows[i - 1]!))) i--;
+    }
+  }
+  for (; i < rows.length; i++) {
+    const row = rows[i]!;
+    if (NOISE.test(row.key) || STEP_LABEL.test(row.key) || row.tag === 'button' || row.tag === 'label' || !row.key)
+      continue;
+    const itemOf = listOf(row.el);
+    if (isIngredientsHeading(row)) break;
+    if (
+      steps.length > 0 &&
+      (isNextDish(rows, i) || (dish && row.tag === dish.tag && numberOf(row) === numberOf(dish) + 1))
+    )
+      break;
+    // Amounts again, line after line: the next part of the recipe has begun.
+    if (steps.length > 0 && isNextPart(rows, i)) break;
+    if (END.test(row.key)) {
+      // "Tipp: …" between two steps of the same list is not the end of them.
+      const next = rows[i + 1];
+      // "NOTE: cut a slit." and then "Cook in a 350 degree F oven": the baking must not get lost.
+      const baking =
+        next !== undefined &&
+        !next.heading &&
+        !END.test(next.key) &&
+        NOTE_INLINE.test(fold(row.text)) &&
+        TEMPERATURE.test(fold(next.text));
+      const later = baking || rows.slice(i + 1, i + 3).some((other) => list !== null && listOf(other.el) === list);
+      if (!later) break;
+      notes.push(stepText(row.text));
+      continue;
+    }
+    if (headingRow && row.heading && row.tag === headingRow.tag && stepNumber(row) === stepNumber(headingRow) + 1) {
+      // "Schritt 2 – …" after "Schritt 1 – …" goes on, however deep the page nests its boxes.
+      headingRow = row;
+      box = list = null;
+    }
+    if (box && !inside(row.el, box)) {
+      // Every step in a box of its own: go on as long as the next box is a neighbour and holds a sentence.
+      const wider = common(box, row.el);
+      const near = ancestors(box).indexOf(wider) <= 2 && ancestors(row.el).indexOf(wider) <= 5;
+      const part =
+        row.heading &&
+        (isStepsHeading(row) || NUMBERED.test(fold(row.text)) || /:$/.test(row.text)) &&
+        rows[i + 1] !== undefined &&
+        isSentence(rows[i + 1]!);
+      if (!near || !(part || (isSentence(row) && /[.!)]$/.test(row.text)))) break;
+      box = wider;
+    }
+    if (steps.length > 0 && isStepsHeading(row) && row.heading) {
+      // "Hazırlanışı" in bold, its steps, then a real heading "Saf Salep Nasıl Yapılır?": the next dish.
+      if (headingRow && !HEADING_TAG.test(headingRow.tag) && HEADING_TAG.test(row.tag) && NAMES_A_DISH.test(row.key))
+        break;
+      continue;
+    }
+    if (ONLY_A_TIME.test(fold(row.text))) continue;
+
+    const numbered = NUMBERED.test(fold(row.text));
+    if (row.heading && !numbered && row.text.length <= 90 && !(row.bold && itemOf)) {
+      const next = rows[i + 1];
+      // A part's name before more steps of the same kind stays out; anything else ends the recipe.
+      const goesOn =
+        next &&
+        !next.heading &&
+        !END.test(next.key) &&
+        (GOES_ON.test(row.key) || (list ? listOf(next.el) !== null : /:\s*$/.test(row.text)));
+      if (steps.length === 0 || goesOn) continue;
+      break;
+    }
+    if (row.heading && numbered && HEADING_TAG.test(row.tag)) {
+      // "Schritt 2 – Sahne vermengen" over a paragraph of its own.
+      const next = rows[i + 1];
+      if (next && !next.heading) continue;
+    }
+    if (steps.length > 0 && list && itemOf === null) {
+      // One stray line (a caption, an advertisement) between two items of a list.
+      const next = rows[i + 1];
+      if (next && listOf(next.el) === list) continue;
+      if (rows[i - 1] && GOES_ON.test(rows[i - 1]!.key)) {
+        steps.push(stepText(row.text));
+        continue;
+      }
+      break;
+    }
+    if (!heading && steps.length === 0 && !isSentence(row) && !(list && itemOf === list)) {
+      if (i - from > 4) break;
+      continue;
+    }
+    if (row.text.length < 4) continue;
+    if (isLink(row)) continue;
+    if (!box && !list) settle(row);
+    // Pages that carry a phone and a desktop version say everything twice.
+    const text = stepText(row.text);
+    if (!steps.includes(text)) steps.push(text);
+  }
+  notes.push(...readNotes(rows, i, box?.parent ?? null));
+  return { steps: steps.filter(Boolean), notes, end: i };
+}
+
+/** The whole line is a link: another article the site wants read, never a step. */
+function isLink(row: Row): boolean {
+  if (
+    ancestors(row.el)
+      .slice(0, 4)
+      .some((el) => el.tag === 'a')
+  )
+    return true;
+  let link = false;
+  walk(row.el, (el) => {
+    if (
+      el.tag === 'a' &&
+      textLines(el)
+        .map((line) => line.text)
+        .join(' ').length >=
+        row.text.length - 2
+    )
+      link = true;
+    return !link;
+  });
+  return link;
+}
+
+/** At this row (or under the part's name in it) three or more short lines with amounts follow each other. */
+function isNextPart(rows: readonly Row[], i: number): boolean {
+  const at = isGroup(rows[i]!) && !rows[i]!.amount ? i + 1 : i;
+  let amounts = 0;
+  for (const row of rows.slice(at, at + 4))
+    if (row.amount && !isSentence(row) && row.text.length <= 80 && measured(row.text)) amounts++;
+  return rows[at]?.amount === true && amounts >= 3;
+}
+
+/** A known unit, or a number and a plain word ("3 yumurta"): not a date, a price or a version. */
+const measured = (text: string) => parseIngredient(text).unit !== null || /^\d+ \p{L}{3,}/u.test(text);
+
+/** Measured in something a kitchen has: grams, cups, spoons, slices. */
+const hasUnit = (text: string) => parseIngredient(text).unit !== null;
+
+/** A run of lines that start with amounts, for pages without a heading over the ingredients. */
+function denseRuns(rows: readonly Row[]): number[] {
+  const starts: number[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (!rows[i]!.amount) continue;
+    let amounts = 0;
+    let j = i;
+    let gap = 0;
+    for (; j < rows.length && gap <= 1; j++) {
+      const row = rows[j]!;
+      if (row.amount && !isSentence(row)) {
+        amounts++;
+        gap = 0;
+      } else gap++;
+    }
+    // Numbered headlines, prices and version tables have numbers but no units.
+    if (amounts >= 3 && rows.slice(i, j).filter((row) => row.amount && hasUnit(row.text)).length >= 2) starts.push(i);
+    i = j;
+  }
+  return starts;
+}
+
+// ------------------------------------------------------- servings and times --
+
+const COUNT_WORDS: Readonly<Record<string, number>> = {
+  bir: 1,
+  iki: 2,
+  uc: 3,
+  dort: 4,
+  bes: 5,
+  alti: 6,
+  sekiz: 8,
+  on: 10,
+  ein: 1,
+  eine: 1,
+  einen: 1,
+  zwei: 2,
+  drei: 3,
+  vier: 4,
+  funf: 5,
+  sechs: 6,
+  acht: 8,
+  zehn: 10,
+  zwolf: 12,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  eight: 8,
+  ten: 10,
+  twelve: 12,
+};
+const COUNT = `(\\d{1,3}|${Object.keys(COUNT_WORDS).join('|')})`;
+const SERVINGS = [
+  new RegExp(`\\b${COUNT}(?:\\s*(?:-|–|ila|veya|bis|to|oder)\\s*\\d+)?\\s*(?:kisilik|kisi\\b|porsiyon|kisiye)`),
+  new RegExp(
+    `\\b${COUNT}(?:\\s*(?:-|–|bis|oder)\\s*\\d+)?\\s*(?:portion(?:en)?|person(?:en)?|stucke?|muffins|glaser|platzchen)\\b`,
+  ),
+  new RegExp(`\\b(?:serves|servings?|makes|yields?)\\s*:?\\s*(?:about\\s+|approx\\.?\\s+)?${COUNT}\\b`),
+  new RegExp(`\\b${COUNT}(?:\\s*(?:-|–|to|or)\\s*\\d+)?\\s*(?:servings?|people|portions)\\b`),
+];
+
+function readServings(rows: readonly Row[]): number | null {
+  for (const pattern of SERVINGS) {
+    for (const row of rows) {
+      if (row.text.length > 160) continue;
+      const m = pattern.exec(fold(row.text));
+      if (m) {
+        const n = COUNT_WORDS[m[1]!] ?? Number(m[1]);
+        if (n > 0 && n <= 100) return n;
+      }
+    }
+  }
+  return null;
+}
+
+const SPAN =
+  '((?:ca\\.?|etwa|yaklasik|about)?\\s*[\\d½¼,. ]+\\s*(?:-|–|bis|to)?\\s*\\d*\\s*(?:saat|std\\.?|stunden?|hours?|hrs?|h|gun|dakika|dak\\.?|dk\\.?|minuten?|minutes?|mins?\\.?)(?:\\s*(?:und|ve|and)?\\s*\\d+\\s*(?:dakika|dk|minuten?|minutes?|mins?))?)';
+const PREP = new RegExp(
+  `(?:hazirlama|hazirlik|hazirlanma|vorbereitung(?:szeit)?|arbeitszeit|prep(?:aration)?)(?: suresi| zamani| time)?\\s*:?\\s*${SPAN}`,
+);
+const COOK = new RegExp(
+  `(?:pisirme|pisme|kochzeit|backzeit|garzeit|koch-?/?backzeit|cook(?:ing)?|bak(?:e|ing))(?: suresi| zamani| time)?\\s*:?\\s*${SPAN}`,
+);
+const TOTAL = new RegExp(
+  `(?:toplam|gesamtzeit|zubereitungszeit|zubereitung|total|time|dauer|sure)(?: sure| suresi| time)?\\s*:?\\s*${SPAN}`,
+);
+
+/** "1 saat 20 dk", "ca. 45 Min.", "1½ hours" in minutes. */
+export function minutesFromWords(text: string): number {
+  const t = fold(text)
+    .replace(/½/g, '.5')
+    .replace(/¼/g, '.25')
+    .replace(/(\d) \.(\d)/g, '$1.$2')
+    .replace(/,/g, '.');
+  const of = (unit: string) => {
+    const m = new RegExp(`(\\d*\\.?\\d+)(?:\\s*(?:-|–|bis|to)\\s*\\d*\\.?\\d+)?\\s*(?:${unit})\\b`).exec(t);
+    return m ? Number(m[1]) : 0;
+  };
+  const minutes =
+    of('gun|tage?n?|days?') * 1440 +
+    of('saat|std|stunden?|hours?|hrs?|h') * 60 +
+    of('dakika|dak|dk|minuten?|minutes?|mins?|m');
+  return Number.isFinite(minutes) ? Math.round(minutes) : 0;
+}
+
+const AMOUNT_OF_TIME = '(\\d+\\s*(?:saat|std\\.?|dk\\.?|dakika|min\\.?|minuten|minutes))';
+const PREP_BEFORE = new RegExp(`${AMOUNT_OF_TIME}\\s*(?:hazirlik|hazirlama|vorbereitung|prep)`);
+const COOK_BEFORE = new RegExp(`${AMOUNT_OF_TIME}\\s*(?:pisirme|pisme|kochen|backen|cook|bake)`);
+
+function readTimes(rows: readonly Row[]): { prepMinutes: number; cookMinutes: number; totalMinutes: number } {
+  const find = (...patterns: RegExp[]) => {
+    for (const pattern of patterns)
+      for (const row of rows) {
+        if (row.text.length > 160) continue;
+        const m = pattern.exec(fold(row.text));
+        if (m) return minutesFromWords(m[1]!);
+      }
+    return 0;
+  };
+  return { prepMinutes: find(PREP_BEFORE, PREP), cookMinutes: find(COOK_BEFORE, COOK), totalMinutes: find(TOTAL) };
+}
+
+// ------------------------------------------------------------------- title --
+
+function metaContent(page: El, name: string): string {
+  let content = '';
+  walk(page, (el) => {
+    if (content) return false;
+    if (el.tag === 'meta' && el.raw.includes(name) && (attr(el, 'property') === name || attr(el, 'name') === name))
+      content = attr(el, 'content') ?? '';
+    return el.tag !== 'body';
+  });
+  return content.trim();
+}
+
+/** The page's own title, without the name of the site. */
+export function pageTitle(page: El): string {
+  const site = fold(metaContent(page, 'og:site_name'));
+  let title = metaContent(page, 'og:title');
+  if (!title) {
+    walk(page, (el) => {
+      if (!title && el.tag === 'title')
+        title = textLines(el)
+          .map((l) => l.text)
+          .join(' ');
+      return !title;
+    });
+  }
+  const parts = title.split(/\s+[|–—»·]\s+|\s+-\s+/);
+  // A heading on the page that the title starts with is the title without the additions.
+  let heading = '';
+  walk(page, (el) => {
+    if (!heading && /^h[1-3]$/.test(el.tag)) {
+      const text = textLines(el)
+        .map((l) => l.text)
+        .join(' ');
+      if (text.length >= 5 && fold(title).startsWith(fold(text))) heading = text;
+    }
+    return !heading;
+  });
+  if (heading) return heading;
+  while (
+    parts.length > 1 &&
+    (parts.length > 2 || (site && fold(parts.at(-1)!).includes(site)) || parts.at(-1)!.split(' ').length <= 3)
+  )
+    parts.pop();
+  return parts.join(' - ').trim();
+}
+
+/** The nearest heading above the ingredients that names a dish. */
+function headingAbove(rows: readonly Row[], index: number): Row | null {
+  for (let i = index - 1; i >= Math.max(0, index - 15); i--) {
+    const row = rows[i]!;
+    if (
+      /^(?:yields?|servings?|serves|brew time|(?:prep|cook|total|active)(?:ing|aration)? ?time|portionen|zeit|kac kisilik|sure|glass|difficulty|zorluk)\b/.test(
+        row.key,
+      )
+    )
+      continue;
+    if (!row.heading || row.key.length < 4 || isIngredientsHeading(row) || END.test(row.key)) continue;
+    if (NAMES_A_DISH.test(row.key)) return row;
+    // The steps of the dish before: what stands above them is not the name of this one.
+    if (isStepsHeading(row)) return null;
+    if (row.key.length <= 90 && !row.text.endsWith('?')) return row;
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ a page --
+
+/** Every recipe the page's text spells out, in page order. */
+export function textRecipes(page: El): PageRecipe[] {
+  const rows = textLines(page, { skip: SITE_PARTS })
+    .map(toRow)
+    .filter((row) => row.key !== '' || row.text !== '');
+  const title = pageTitle(page);
+
+  const titles = new Map<PageRecipe, Row>();
+  const read = (starts: readonly number[], headed: boolean): PageRecipe[] => {
+    const recipes: PageRecipe[] = [];
+    let used = 0;
+    for (const start of starts) {
+      if (start < used) continue;
+      const found = readIngredients(rows, headed ? start + 1 : start, headed);
+      if (found.ingredients.length < 2 || found.amounts < 1) continue;
+      const dish = headingAbove(rows, start);
+      const read = readSteps(rows, found.end, dish);
+      const { steps, notes } = read;
+      let end = read.end;
+      // "Şerbeti için … Keki için …": the next part follows its own steps under no new heading, or under a part's name.
+      for (let part = 0; part < 4 && steps.length > 0; part++) {
+        const next = rows[end];
+        if (!next) break;
+        const named = isIngredientsHeading(next) && PART_OF_INGREDIENTS.test(next.key);
+        // Under a heading of its own it is another dish, not another part.
+        const another = rows
+          .slice(Math.max(found.end, end - 3), end + 1)
+          .some((row) => row.heading && !row.amount && !PART_NAME.test(row.key));
+        if (!named && (another || !isNextPart(rows, end))) break;
+        const more = readIngredients(rows, named || !next.amount ? end + 1 : end, false);
+        if (more.ingredients.length < 2) break;
+        const rest = readSteps(rows, more.end);
+        if (named || !next.amount)
+          found.groups.push({ at: found.ingredients.length, name: next.text.replace(/\s*:\s*$/, '') });
+        found.ingredients.push(...more.ingredients);
+        steps.push(...rest.steps);
+        notes.push(...rest.notes);
+        end = Math.max(rest.end, more.end);
+      }
+      const before = recipes.at(-1);
+      if (before && dish && PART_NAME.test(dish.key) && start - used < 8) {
+        // "FILLING:" with ingredients and steps of its own belongs to the dish above it.
+        before.groups.push({ at: before.ingredients.length, name: dish.text.replace(/\s*:\s*$/, '') });
+        before.ingredients.push(...found.ingredients);
+        before.steps.push(...steps);
+        before.notes.push(...notes);
+        used = Math.max(end, found.end);
+        continue;
+      }
+      const near = rows.slice(Math.max(0, start - 14), Math.max(end, found.end));
+      recipes.push({
+        title: dish?.text.replace(/^\d{1,2}\s*[.)]\s+/, '').replace(/\s*:\s*$/, '') ?? '',
+        ingredients: found.ingredients,
+        groups: found.groups,
+        steps,
+        notes,
+        servings: readServings(near),
+        ...readTimes(near),
+      });
+      if (dish) titles.set(recipes.at(-1)!, dish);
+      used = Math.max(end, found.end);
+    }
+    return recipes;
+  };
+
+  const headings = rows.flatMap((row, i) => (isIngredientsHeading(row) ? [i] : []));
+  let recipes = read(headings, true).filter((r) => r.steps.length > 0 || r.ingredients.length >= 3);
+  if (recipes.some((r) => r.steps.length > 0)) recipes = recipes.filter((r) => r.steps.length > 0);
+  if (!recipes.some((r) => r.steps.length > 0)) {
+    const loose = read(denseRuns(rows), false).filter((r) => r.steps.length > 0);
+    if (loose.length > 0) recipes = loose;
+  }
+  // One recipe: the page's title names it. Several: each has a heading of its own, usually with the same tag.
+  const names = (text: string) => /\b(?:recipe|rezept|tarifi?)\b/.test(fold(text));
+  const [first, second] = recipes;
+  if (first) {
+    const [mine, next] = [titles.get(first), second && titles.get(second)];
+    const own = second
+      ? mine && (names(first.title) || (HEADING_TAG.test(mine.tag) && mine.tag === next?.tag))
+      : mine && !isStepsHeading(mine) && names(first.title) && !names(title);
+    if (!own) first.title = title || first.title;
+  }
+  for (const r of recipes) r.title ||= title;
+  return recipes;
+}
+
+const SITE_PARTS: ReadonlySet<string> = new Set(['nav', 'footer']);

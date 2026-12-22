@@ -20,6 +20,7 @@ describe('unitFamily and baseFactor', () => {
       ml: 'volume', cl: 'volume', l: 'volume', tsp: 'volume', tbsp: 'volume', cup: 'volume', floz: 'volume',
       piece: 'count', clove: 'count', slice: 'count', bunch: 'count', sprig: 'count',
       leaf: 'count', pinch: 'count', dash: 'count', can: 'count', stick: 'count',
+      glass: 'count', teaglass: 'count', coffeecup: 'count', dessertspoon: 'count', handful: 'count', packet: 'count',
     });
   });
 
@@ -98,6 +99,8 @@ describe('convertAmount', () => {
       expect(convertAmount({ qty: 1, unit: 'tbsp' }, system)).toEqual({ qty: 1, unit: 'tbsp' });
       expect(convertAmount({ qty: 0.5, unit: 'tsp' }, system)).toEqual({ qty: 0.5, unit: 'tsp' });
       expect(convertAmount({ qty: 3, unit: 'piece' }, system)).toEqual({ qty: 3, unit: 'piece' });
+      // Su bardağı, Tasse: nobody can say how many millilitres are in someone else's glass.
+      expect(convertAmount({ qty: 2, unit: 'glass' }, system)).toEqual({ qty: 2, unit: 'glass' });
     }
   });
 });
@@ -138,6 +141,14 @@ describe('roundAmount', () => {
     expect(roundAmount(1.3, 'clove')).toBe(1.25);
     expect(roundAmount(2.4, null)).toBe(2.5);
     expect(roundAmount(1.4, 'pinch')).toBe(1);
+  });
+
+  it('keeps thirds, which are measures of their own', () => {
+    expect(roundAmount(1 / 3, 'cup')).toBeCloseTo(1 / 3, 5);
+    expect(roundAmount(1 + 2 / 3, 'glass')).toBeCloseTo(1 + 2 / 3, 5);
+    expect(roundAmount(0.33, null)).toBeCloseTo(1 / 3, 5);
+    expect(roundAmount(1 / 3, 'pinch')).toBe(1);
+    expect(roundAmount(100 / 3, 'g')).toBe(33);
   });
 
   it('never rounds a real amount away to nothing', () => {
@@ -181,7 +192,7 @@ describe('formatNumber', () => {
 
 describe('usesFractions', () => {
   it('is true for spoons, cups and counts, false for measured units', () => {
-    for (const unit of ['tsp', 'tbsp', 'cup', 'piece', 'clove', null] as const) expect(usesFractions(unit)).toBe(true);
+    for (const unit of ['tsp', 'tbsp', 'cup', 'glass', 'piece', 'clove', null] as const) expect(usesFractions(unit)).toBe(true);
     for (const unit of ['g', 'kg', 'ml', 'cl', 'l', 'oz', 'floz'] as const) expect(usesFractions(unit)).toBe(false);
   });
 });
@@ -199,6 +210,20 @@ describe('displayQuantity', () => {
 
   it('is empty for "to taste"', () => {
     expect(displayQuantity({ qty: null, unit: null }, metric)).toEqual({ text: '', qty: null, unit: null });
+  });
+
+  it('writes a range, scaled at both ends, and counts with the upper one', () => {
+    expect(displayQuantity({ qty: 2, upTo: 3, unit: 'clove' }, metric)).toEqual({ text: '2–3', qty: 3, unit: 'clove' });
+    expect(displayQuantity({ qty: 2, upTo: 3, unit: 'clove' }, { ...metric, factor: 0.5 })).toEqual({ text: '1–1½', qty: 1.5, unit: 'clove' });
+  });
+
+  it('keeps both ends of a range in one unit', () => {
+    expect(displayQuantity({ qty: 800, upTo: 1200, unit: 'g' }, metric)).toEqual({ text: '800–1200', qty: 1200, unit: 'g' });
+    expect(displayQuantity({ qty: 100, upTo: 120, unit: 'g' }, { ...metric, system: 'us' })).toEqual({ text: '3.5–4.25', qty: 4.25, unit: 'oz' });
+  });
+
+  it('writes one number when both ends round to it', () => {
+    expect(displayQuantity({ qty: 101, upTo: 102, unit: 'g' }, metric)).toEqual({ text: '100', qty: 100, unit: 'g' });
   });
 
   it('scales a bare count', () => {
@@ -225,7 +250,13 @@ describe('formatMinutes', () => {
   it.each([[0, ''], [-5, ''], [25, '25 min'], [60, '1 h'], [90, '1 h 30 min'], [135, '2 h 15 min']])(
     '%i minutes reads as "%s"',
     (minutes, text) => {
-      expect(formatMinutes(minutes)).toBe(text);
+      expect(formatMinutes(minutes, 'en')).toBe(text);
     },
   );
+
+  it('speaks the language of the app', () => {
+    expect(formatMinutes(90, 'tr')).toBe('1 sa 30 dk');
+    expect(formatMinutes(25, 'tr')).toBe('25 dk');
+    expect(formatMinutes(90, 'de')).toBe('1 Std. 30 Min.');
+  });
 });

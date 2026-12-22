@@ -13,6 +13,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { categoriesIn, filterRecipes } from '../../src/logic/search';
 import type { Category, Kind } from '../../src/model/types';
+import { WaitingLine } from '../../src/share/WaitingLine';
 import { useLang, useRecipes, useT } from '../../src/store/useStore';
 import { RecipeCard } from '../../src/ui/RecipeCard';
 import { Button, Chip, ChipRow, EmptyState, Field, Header, IconButton, Seg } from '../../src/ui/components';
@@ -83,6 +84,7 @@ export default function RecipesScreen() {
                 </IconButton>
               }
             />
+            <WaitingLine />
             <Field
               placeholder={t('home.search')}
               value={query}
@@ -113,7 +115,9 @@ export default function RecipesScreen() {
                 tone="mark"
                 selected={favouritesOnly}
                 onPress={() => setFavouritesOnly((v) => !v)}
-                icon={<HeartIcon size={15} color={favouritesOnly ? colors.onMark : colors.mark} filled={favouritesOnly} />}
+                icon={
+                  <HeartIcon size={15} color={favouritesOnly ? colors.onMark : colors.mark} filled={favouritesOnly} />
+                }
               />
               <Chip
                 label={t('home.quick')}

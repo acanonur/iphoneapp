@@ -1,104 +1,74 @@
 /**
- * The editor for a new or existing recipe, with import from a website.
+ * The editor for a new or existing recipe.
  *
- * The form keeps everything as plain strings and only builds a Recipe on save,
- * so half-typed numbers never end up in the store. Ingredients and steps are
- * typed one per line and read back with the same parser the shopping list uses.
+ * A new one can come from a link, a text, or the share menu: the card at the
+ * top reads it, and the form below takes it over for the cook to check. What
+ * the fields hold and how they become a recipe is in `logic/recipeForm.ts`.
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Switch, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { importFromHtml } from '../../src/logic/importRecipe';
-import { parseIngredient } from '../../src/logic/parseIngredient';
-import { formatNumber } from '../../src/logic/quantity';
-import { localise } from '../../src/logic/text';
+import type { Found } from '../../src/import/findRecipe';
+import { BLANK, fillForm, formOf, losesTyped, recipeFrom, type RecipeForm } from '../../src/logic/recipeForm';
 import { DRINK_CATEGORIES, FOOD_CATEGORIES } from '../../src/model/types';
-import type { Category, Ingredient, Kind, Lang, Recipe } from '../../src/model/types';
+import type { Kind } from '../../src/model/types';
+import { useInbox } from '../../src/share/inbox';
 import { newId, useLang, useStore, useT } from '../../src/store/useStore';
-import { Button, Card, Chip, EmptyState, Field, Header, IconButton, Label, Screen, Seg } from '../../src/ui/components';
-import { CloseIcon, LinkIcon } from '../../src/ui/icons';
+import { ImportCard } from '../../src/ui/ImportCard';
+import { Button, Chip, EmptyState, Field, Header, IconButton, Label, Screen, Seg } from '../../src/ui/components';
+import { CloseIcon } from '../../src/ui/icons';
 import { colors, fonts, spacing, type } from '../../src/ui/theme';
 
-type Difficulty = '1' | '2' | '3';
-
-/** One ingredient as a typed line. Raw unit codes and '.' decimals, because that is what parseIngredient reads back. */
-function ingredientToLine(ingredient: Ingredient, lang: Lang): string {
-  const name = localise(ingredient.name, lang);
-  const note = localise(ingredient.note, lang);
-  const parts = [
-    ingredient.qty !== null ? formatNumber(ingredient.qty, 'en') : '',
-    ingredient.unit !== null && ingredient.unit !== 'piece' ? ingredient.unit : '',
-    name,
-  ].filter(Boolean);
-  return parts.join(' ') + (note ? `, ${note}` : '');
-}
-
-function ingredientsToText(recipe: { ingredients: Ingredient[] }, lang: Lang): string {
-  return recipe.ingredients.map((ing) => ingredientToLine(ing, lang)).join('\n');
-}
-
-function stepsToText(recipe: Pick<Recipe, 'steps'>, lang: Lang): string {
-  return recipe.steps.map((step) => localise(step.text, lang)).join('\n');
-}
-
-/** The first duration mentioned in a step, in minutes. */
-function timerFrom(text: string): number | undefined {
-  const match = text.match(
-    /(\d+)(?:\s*[-–—]\s*\d+)?\s*(minutes|minuten|minute|mins|min|dakika|dk|hours|hour|stunden|stunde|saat)\b/i,
-  );
-  if (!match) return undefined;
-  const amount = parseInt(match[1] ?? '', 10);
-  if (Number.isNaN(amount) || amount <= 0) return undefined;
-  const unit = (match[2] ?? '').toLowerCase();
-  const isHours = unit.startsWith('hour') || unit.startsWith('stunde') || unit === 'saat';
-  return isHours ? amount * 60 : amount;
-}
-
-function toNumber(text: string, fallback: number): number {
-  const n = parseInt(text, 10);
-  return Number.isNaN(n) || n <= 0 ? fallback : n;
-}
-
-function toMinutes(text: string): number {
-  const n = parseInt(text, 10);
-  return Number.isNaN(n) ? 0 : Math.max(0, n);
-}
-
 export default function EditScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, shared } = useLocalSearchParams<{ id: string; shared?: string }>();
+  const [saved, setSaved] = useState('');
+  // Another shared recipe is another form.
+  return <Editor key={shared ?? id} id={id ?? 'new'} shared={shared} saved={saved} onSaved={setSaved} />;
+}
+
+function Editor({
+  id,
+  shared,
+  saved,
+  onSaved,
+}: {
+  id: string;
+  /** The recipe from the share menu that this form is for. */
+  shared: string | undefined;
+  /** The name of the one saved just before it. */
+  saved: string;
+  onSaved: (title: string) => void;
+}) {
   const router = useRouter();
   const t = useT();
   const lang = useLang();
   const isNew = id === 'new';
-  const existing = useStore((s) => (isNew || !id ? undefined : s.recipes[id]));
+  const existing = useStore((s) => (isNew ? undefined : s.recipes[id]));
   const saveRecipe = useStore((s) => s.saveRecipe);
+  const inbox = useInbox((s) => s.items);
+  const removeShared = useInbox((s) => s.remove);
+  const waiting = inbox.filter((item) => item.id !== shared);
 
   // Seeded once: later store changes must not wipe what is being typed.
-  const [title, setTitle] = useState(() => (existing ? localise(existing.title, lang) : ''));
-  const [summary, setSummary] = useState(() => (existing ? localise(existing.summary, lang) : ''));
-  const [kind, setKind] = useState<Kind>(existing?.kind ?? 'food');
-  const [category, setCategory] = useState<Category>(existing?.category ?? 'main');
-  const [servings, setServings] = useState(existing ? String(existing.servings) : '2');
-  const [prep, setPrep] = useState(existing ? String(existing.prepMinutes) : '10');
-  const [cook, setCook] = useState(existing ? String(existing.cookMinutes) : '0');
-  const [difficulty, setDifficulty] = useState<Difficulty>(existing ? (String(existing.difficulty) as Difficulty) : '1');
-  const [ingredientsText, setIngredientsText] = useState(() => (existing ? ingredientsToText(existing, lang) : ''));
-  const [stepsText, setStepsText] = useState(() => (existing ? stepsToText(existing, lang) : ''));
-  const [notes, setNotes] = useState(() => (existing ? localise(existing.notes, lang) : ''));
-  const [alcoholic, setAlcoholic] = useState(existing?.alcoholic ?? false);
-  const [source, setSource] = useState<string | undefined>(existing?.source);
+  const [start] = useState(() => inbox.find((item) => item.id === shared));
+  const [form, setForm] = useState<RecipeForm>(() => (existing ? formOf(existing, lang) : BLANK));
+  const set = (change: Partial<RecipeForm>) => setForm((now) => ({ ...now, ...change }));
 
-  const [url, setUrl] = useState('');
-  const [importing, setImporting] = useState(false);
-  const [message, setMessage] = useState<{ text: string; tone: 'ok' | 'bad' } | null>(null);
+  const opened = useRef(form);
+  /** What the last import wrote, and the form it found: another recipe of the same page starts from there. */
+  const filled = useRef(form);
+  const before = useRef(form);
+  // Reading takes seconds, and the cook may go on typing meanwhile.
+  const latest = useRef(form);
+  latest.current = form;
 
   if (!isNew && !existing) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
         <View style={{ padding: spacing.lg, flexDirection: 'row' }}>
-          <IconButton label={t('common.cancel')} onPress={() => router.back()}>
+          <IconButton label={t('common.cancel')} onPress={leave}>
             <CloseIcon />
           </IconButton>
         </View>
@@ -107,105 +77,85 @@ export default function EditScreen() {
     );
   }
 
-  function changeKind(next: Kind) {
-    if (next === kind) return;
-    setKind(next);
-    // A food category means nothing on a drink, so the category follows the kind.
-    setCategory(next === 'food' ? 'main' : 'cocktail');
+  function take(found: Found, isChoice: boolean): Promise<boolean> {
+    const now = latest.current;
+    if (!isChoice) before.current = now;
+    const next = fillForm(before.current, found, (url) => t('import.post', { url }));
+    const put = () => {
+      filled.current = next;
+      setForm(next);
+      return true;
+    };
+    if (!losesTyped(now, filled.current, next)) return Promise.resolve(put());
+    return new Promise((resolve) => {
+      Alert.alert(t('import.replace.title'), t('import.replace.body'), [
+        { text: t('import.replace.no'), style: 'cancel', onPress: () => resolve(false) },
+        { text: t('import.replace.yes'), style: 'destructive', onPress: () => resolve(put()) },
+      ]);
+    });
   }
 
-  async function runImport() {
-    let address = url.trim();
-    if (!address) return;
-    if (!address.startsWith('http')) address = `https://${address}`;
-    setImporting(true);
-    setMessage(null);
-    try {
-      const response = await fetch(address);
-      const html = await response.text();
-      const draft = importFromHtml(html, address);
-      if (!draft) {
-        setMessage({ text: t('edit.import.failed'), tone: 'bad' });
-        return;
-      }
-      setTitle(localise(draft.title, lang));
-      setSummary(localise(draft.summary, lang));
-      setKind(draft.kind);
-      setCategory(draft.category);
-      setServings(String(draft.servings));
-      setPrep(String(draft.prepMinutes));
-      setCook(String(draft.cookMinutes));
-      setDifficulty(String(draft.difficulty) as Difficulty);
-      setIngredientsText(ingredientsToText(draft, lang));
-      setStepsText(stepsToText(draft, lang));
-      setNotes(localise(draft.notes, lang));
-      setAlcoholic(Boolean(draft.alcoholic));
-      setSource(address);
-      setMessage({ text: t('edit.import.done'), tone: 'ok' });
-    } catch {
-      setMessage({ text: t('edit.import.offline'), tone: 'bad' });
-    } finally {
-      setImporting(false);
-    }
+  function changeKind(kind: Kind) {
+    if (kind === form.kind) return;
+    // A food category means nothing on a drink, so the category follows the kind.
+    set({ kind, category: kind === 'food' ? 'main' : 'cocktail' });
+  }
+
+  function leave() {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }
+
+  function openShared(item: string) {
+    router.setParams({ shared: item });
   }
 
   function save() {
-    if (!title.trim()) {
+    if (!form.title.trim()) {
       Alert.alert(t('edit.needsName'));
       return;
     }
-    const recipe: Recipe = {
-      id: existing?.id ?? newId('recipe'),
-      kind,
-      category,
-      title: title.trim(),
-      summary: summary.trim(),
-      servings: toNumber(servings, 1),
-      prepMinutes: toMinutes(prep),
-      cookMinutes: toMinutes(cook),
-      difficulty: Number(difficulty) as 1 | 2 | 3,
-      ingredients: ingredientsText
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const parsed = parseIngredient(line);
-          return {
-            qty: parsed.qty,
-            unit: parsed.unit,
-            name: parsed.name,
-            ...(parsed.note ? { note: parsed.note } : {}),
-          };
-        }),
-      steps: stepsText
-        .split('\n')
-        .map((line) => line.trim().replace(/^(?:\d+\s*[.)]|[-•*])\s*/, ''))
-        .filter(Boolean)
-        .map((text) => {
-          const minutes = timerFrom(text);
-          return { text, ...(minutes ? { timerMinutes: minutes } : {}) };
-        }),
-      ...(notes.trim() ? { notes: notes.trim() } : {}),
-      tags: existing?.tags ?? [],
-      ...(kind === 'drink' ? { alcoholic, ...(existing?.glass ? { glass: existing.glass } : {}) } : {}),
-      ...(source ? { source } : {}),
-    };
+    const recipe = recipeFrom(form, existing?.id ?? newId('recipe'), existing, lang);
     saveRecipe(recipe);
-    router.replace('/recipe/' + recipe.id);
+    if (shared) removeShared(shared);
+    const [next] = waiting;
+    if (shared && next) {
+      onSaved(form.title.trim());
+      openShared(next.id);
+    } else {
+      router.replace(`/recipe/${recipe.id}`);
+    }
   }
 
   function close() {
-    if (!title.trim() && !ingredientsText.trim() && !stepsText.trim()) {
-      router.back();
+    if (shared && start) {
+      Alert.alert(t('edit.shared.title'), undefined, [
+        { text: t('edit.discard.keep'), style: 'cancel' },
+        { text: t('edit.shared.later'), onPress: leave },
+        {
+          text: t('edit.shared.delete'),
+          style: 'destructive',
+          onPress: () => {
+            removeShared(shared);
+            leave();
+          },
+        },
+      ]);
+      return;
+    }
+    if (JSON.stringify(form) === JSON.stringify(opened.current)) {
+      leave();
       return;
     }
     Alert.alert(t('edit.discard.title'), undefined, [
       { text: t('edit.discard.keep'), style: 'cancel' },
-      { text: t('edit.discard.discard'), style: 'destructive', onPress: () => router.back() },
+      { text: t('edit.discard.discard'), style: 'destructive', onPress: leave },
     ]);
   }
 
-  const categories = kind === 'food' ? FOOD_CATEGORIES : DRINK_CATEGORIES;
+  const categories = form.kind === 'food' ? FOOD_CATEGORIES : DRINK_CATEGORIES;
+  const saveLabel = t(shared && waiting.length > 0 ? 'edit.saveNext' : 'edit.save');
+  const [firstWaiting] = waiting;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -219,53 +169,53 @@ export default function EditScreen() {
           }
         />
 
-        {isNew ? (
-          <Card style={{ marginBottom: spacing.lg, backgroundColor: colors.accentSoft }}>
-            <Label>{t('edit.import.label')}</Label>
-            <Field
-              placeholder={t('edit.import.placeholder')}
-              value={url}
-              onChangeText={setUrl}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              left={<LinkIcon size={18} color={colors.textFaint} />}
-              containerStyle={{ marginBottom: spacing.sm }}
-            />
-            <Button
-              label={importing ? t('edit.import.busy') : t('edit.import.button')}
-              disabled={importing || !url.trim()}
-              onPress={() => void runImport()}
-            />
-            <Text style={[type.small, { marginTop: spacing.sm }]}>{t('edit.import.hint')}</Text>
-            {message ? (
-              <Text
-                style={[
-                  type.small,
-                  {
-                    marginTop: spacing.sm,
-                    fontFamily: fonts.semi,
-                    color: message.tone === 'ok' ? colors.success : colors.danger,
-                  },
-                ]}
-              >
-                {message.text}
-              </Text>
+        {saved ? (
+          <Text style={[type.small, { color: colors.success, fontFamily: fonts.semi, marginBottom: spacing.md }]}>
+            {t('edit.saved', { title: saved })}
+          </Text>
+        ) : null}
+        {isNew && firstWaiting ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md }}>
+            <Text style={[type.small, { flex: 1 }]}>
+              {waiting.length === 1 ? t('edit.waiting.one') : t('edit.waiting.many', { count: waiting.length })}
+            </Text>
+            {/* Only where opening it cannot take anything away. */}
+            {!shared && form === opened.current ? (
+              <Button
+                label={t('home.shared.open')}
+                variant="quiet"
+                onPress={() => openShared(firstWaiting.id)}
+                style={{ minHeight: 40, paddingHorizontal: spacing.lg }}
+              />
             ) : null}
-          </Card>
+          </View>
+        ) : null}
+
+        {isNew ? (
+          <ImportCard
+            start={start}
+            onFound={take}
+            saveLabel={saveLabel}
+            onSave={save}
+            onOpen={(recipe) => {
+              // It is in the book already, so what was shared has done its work.
+              if (shared) removeShared(shared);
+              router.replace(`/recipe/${recipe}`);
+            }}
+          />
         ) : null}
 
         <Field
           label={t('edit.name')}
           placeholder={t('edit.name.placeholder')}
-          value={title}
-          onChangeText={setTitle}
+          value={form.title}
+          onChangeText={(title) => set({ title })}
         />
         <Field
           label={t('edit.summary')}
           placeholder={t('edit.summary.placeholder')}
-          value={summary}
-          onChangeText={setSummary}
+          value={form.summary}
+          onChangeText={(summary) => set({ summary })}
         />
 
         <Label>{t('edit.kind')}</Label>
@@ -276,68 +226,75 @@ export default function EditScreen() {
               { value: 'food', label: t('home.kind.food') },
               { value: 'drink', label: t('home.kind.drink') },
             ]}
-            value={kind}
+            value={form.kind}
             onChange={changeKind}
           />
         </View>
 
         <Label>{t('edit.category')}</Label>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md }}>
-          {categories.map((c) => (
+          {categories.map((category) => (
             <Chip
-              key={c}
-              label={t(`category.${c}`)}
-              selected={c === category}
+              key={category}
+              label={t(`category.${category}`)}
+              selected={category === form.category}
               tone="accent"
-              onPress={() => setCategory(c)}
+              onPress={() => set({ category })}
             />
           ))}
         </View>
 
-        <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'flex-end' }}>
-          <Field
-            label={t('edit.servings')}
-            value={servings}
-            onChangeText={setServings}
-            keyboardType="number-pad"
-            containerStyle={{ flex: 1 }}
-          />
-          <Field
-            label={t('edit.prep')}
-            value={prep}
-            onChangeText={setPrep}
-            keyboardType="number-pad"
-            containerStyle={{ flex: 1 }}
-          />
-          <Field
-            label={t('edit.cook')}
-            value={cook}
-            onChangeText={setCook}
-            keyboardType="number-pad"
-            containerStyle={{ flex: 1 }}
-          />
+        <View style={{ marginBottom: spacing.md }}>
+          <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'flex-end' }}>
+            <Field
+              label={t('edit.servings')}
+              value={form.servings}
+              onChangeText={(servings) => set({ servings, servingsGuessed: false })}
+              keyboardType="number-pad"
+              containerStyle={{ flex: 1, marginBottom: 0 }}
+            />
+            <Field
+              label={t('edit.prep')}
+              value={form.prep}
+              onChangeText={(prep) => set({ prep })}
+              keyboardType="number-pad"
+              containerStyle={{ flex: 1, marginBottom: 0 }}
+            />
+            <Field
+              label={t('edit.cook')}
+              value={form.cook}
+              onChangeText={(cook) => set({ cook })}
+              keyboardType="number-pad"
+              containerStyle={{ flex: 1, marginBottom: 0 }}
+            />
+          </View>
+          {form.servingsGuessed ? (
+            <Text style={[type.small, { marginTop: 6, color: colors.mark, fontFamily: fonts.semi }]}>
+              {t('edit.servings.guess')}
+            </Text>
+          ) : null}
         </View>
 
         <Label>{t('edit.difficulty')}</Label>
         <View style={{ marginBottom: spacing.md }}>
-          <Seg<Difficulty>
+          <Seg<RecipeForm['difficulty']>
             stretch
             options={[
               { value: '1', label: t('recipe.difficulty.1') },
               { value: '2', label: t('recipe.difficulty.2') },
               { value: '3', label: t('recipe.difficulty.3') },
             ]}
-            value={difficulty}
-            onChange={setDifficulty}
+            value={form.difficulty}
+            onChange={(difficulty) => set({ difficulty })}
           />
         </View>
 
-        {kind === 'drink' ? (
+        {form.kind === 'drink' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md }}>
             <Text style={[type.body, { flex: 1 }]}>{t('edit.alcoholic')}</Text>
             <Switch
-              value={alcoholic}
-              onValueChange={setAlcoholic}
+              value={form.alcoholic}
+              onValueChange={(alcoholic) => set({ alcoholic })}
               trackColor={{ true: colors.accent, false: colors.divider }}
             />
           </View>
@@ -348,8 +305,8 @@ export default function EditScreen() {
           label={t('edit.ingredients')}
           placeholder={t('edit.ingredients.placeholder')}
           hint={t('edit.ingredients.hint')}
-          value={ingredientsText}
-          onChangeText={setIngredientsText}
+          value={form.ingredients}
+          onChangeText={(ingredients) => set({ ingredients })}
           autoCapitalize="none"
         />
         <Field
@@ -357,18 +314,26 @@ export default function EditScreen() {
           label={t('edit.steps')}
           placeholder={t('edit.steps.placeholder')}
           hint={t('edit.steps.hint')}
-          value={stepsText}
-          onChangeText={setStepsText}
+          value={form.steps}
+          onChangeText={(steps) => set({ steps })}
         />
         <Field
           multiline
           label={t('edit.notes')}
           placeholder={t('edit.notes.placeholder')}
-          value={notes}
-          onChangeText={setNotes}
+          value={form.notes}
+          onChangeText={(notes) => set({ notes })}
+        />
+        <Field
+          label={t('edit.source')}
+          placeholder={t('edit.source.placeholder')}
+          value={form.source}
+          onChangeText={(source) => set({ source })}
+          autoCapitalize="none"
+          autoCorrect={false}
         />
 
-        <Button label={t('edit.save')} onPress={save} style={{ marginTop: spacing.md }} />
+        <Button label={saveLabel} onPress={save} style={{ marginTop: spacing.md }} />
       </Screen>
     </KeyboardAvoidingView>
   );

@@ -37,7 +37,7 @@ export function RecipeCard({
         {minutes > 0 && !footer ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
             <ClockIcon size={13} color={colors.textFaint} />
-            <Text style={[type.small, { fontSize: 12.5, color: colors.textFaint }]}>{formatMinutes(minutes)}</Text>
+            <Text style={[type.small, { fontSize: 12.5, color: colors.textFaint }]}>{formatMinutes(minutes, lang)}</Text>
           </View>
         ) : null}
       </View>

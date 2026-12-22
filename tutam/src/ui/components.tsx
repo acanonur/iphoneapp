@@ -306,9 +306,16 @@ export function Field({
   label,
   hint,
   left,
+  right,
   containerStyle,
   ...props
-}: TextInputProps & { label?: string; hint?: string; left?: ReactNode; containerStyle?: StyleProp<ViewStyle> }) {
+}: TextInputProps & {
+  label?: string;
+  hint?: string;
+  left?: ReactNode;
+  right?: ReactNode;
+  containerStyle?: StyleProp<ViewStyle>;
+}) {
   return (
     <View style={[{ marginBottom: spacing.md }, containerStyle]}>
       {label ? <Label>{label}</Label> : null}
@@ -342,6 +349,7 @@ export function Field({
             props.style,
           ]}
         />
+        {right}
       </View>
       {hint ? <Text style={[type.small, { marginTop: 6 }]}>{hint}</Text> : null}
     </View>

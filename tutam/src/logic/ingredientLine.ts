@@ -1,5 +1,6 @@
 import type { Ingredient, Lang } from '../model/types';
-import { displayQuantity, type UnitSystem } from './quantity';
+import { parseIngredient, parseQuantity } from './parseIngredient';
+import { displayQuantity, formatNumber, usesFractions, type UnitSystem } from './quantity';
 import { localise } from './text';
 import { unitLabel } from './units';
 
@@ -8,7 +9,7 @@ export interface IngredientLine {
   amount: string;
   name: string;
   note: string;
-  /** The scaled, converted quantity behind `amount`, for the shopping list. */
+  /** The scaled, converted quantity behind `amount`, for the shopping list; the upper end of a range. */
   qty: number | null;
   unit: Ingredient['unit'];
 }
@@ -32,4 +33,56 @@ export function ingredientLine(
 /** A recipe as plain text, for sharing into a message. */
 export function ingredientText(line: IngredientLine): string {
   return [line.amount, line.name].filter(Boolean).join(' ') + (line.note ? `, ${line.note}` : '');
+}
+
+/** A number as typed: "1½" or "1,5", never rounded to something else than it was. */
+function written(qty: number, unit: Ingredient['unit'], lang: Lang): string {
+  if (usesFractions(unit)) {
+    // "⅓" for 0.33, but not "⅜" for 0.36: that would be another amount when it is read back.
+    const text = formatNumber(qty, lang, { fractions: true });
+    if (Math.abs((parseQuantity(text)?.qty ?? 0) - qty) < 0.005) return text;
+  }
+  // Three decimals behind a point would read as thousands in front of g and ml.
+  const places = unit === 'g' || unit === 'ml' ? 100 : 1000;
+  const text = String(Math.round(qty * places) / places);
+  return lang === 'en' ? text : text.replace('.', ',');
+}
+
+/**
+ * An ingredient as one line of the editor: "2–3 cloves garlic, crushed".
+ *
+ * Written in the words of the reader's language, not scaled and not converted.
+ * `parseIngredient` reads every such line back into the same ingredient.
+ */
+export function ingredientSource(ingredient: Ingredient, lang: Lang): string {
+  const { qty, upTo, unit } = ingredient;
+  const amount =
+    qty === null
+      ? ''
+      : written(qty, unit, lang) + (upTo !== undefined && upTo > qty ? `–${written(upTo, unit, lang)}` : '');
+  const note = localise(ingredient.note, lang);
+  const line = [amount, qty === null ? '' : unitLabel(unit, upTo ?? qty, lang), localise(ingredient.name, lang)];
+  return line.filter(Boolean).join(' ') + (note ? `, ${note}` : '');
+}
+
+/**
+ * The ingredients in the editor's text, one per line.
+ *
+ * A line that was not touched stays the ingredient it was. That is safer than
+ * reading it again: "feta (from sheep's milk), in one slice" can be taken
+ * apart in more than one way.
+ */
+export function ingredientsFromText(text: string, previous: readonly Ingredient[], lang: Lang): Ingredient[] {
+  const known = new Map(previous.map((ingredient) => [ingredientSource(ingredient, lang).trim(), ingredient]));
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const before = known.get(line);
+      if (!before) return parseIngredient(line);
+      const note = localise(before.note, lang);
+      const { note: _, ...rest } = before;
+      return { ...rest, name: localise(before.name, lang), ...(note ? { note } : {}) };
+    });
 }

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   cleanText,
   extractJsonLd,
-  findRecipeNode,
+  findRecipeNodes,
+  importAllFromHtml,
   importFromHtml,
   parseDuration,
   parseInstructions,
@@ -21,13 +22,15 @@ const SOUP_PAGE = `<!doctype html>
 <body><h1>Linsensuppe &amp; Brot</h1></body>
 </html>`;
 
-const SOUP_URL = 'https://example.com/linsensuppe';
-
 const ldScript = (json: string, attributes = 'type="application/ld+json"') => `<script ${attributes}>${json}</script>`;
+
+/** A page with recipe data; two ingredients unless the test gives its own, because a page without any is no recipe. */
+const page = (fields: object) =>
+  ldScript(JSON.stringify({ '@type': 'Recipe', name: 'Dish', recipeIngredient: ['2 eggs', '200 g flour'], ...fields }));
 
 describe('importFromHtml', () => {
   it('reads a whole recipe page into a draft', () => {
-    expect(importFromHtml(SOUP_PAGE, SOUP_URL)).toEqual({
+    expect(importFromHtml(SOUP_PAGE)).toEqual({
       kind: 'food',
       category: 'soup',
       title: 'Linsensuppe & Brot',
@@ -35,22 +38,16 @@ describe('importFromHtml', () => {
       servings: 4,
       prepMinutes: 10,
       cookMinutes: 30,
-      difficulty: 1,
-      ingredients: [
-        { qty: 200, unit: 'g', name: 'rote Linsen' },
-        { qty: 1, unit: null, name: 'Zwiebel', note: 'gewürfelt' },
-        { qty: 1, unit: 'tbsp', name: 'Tomatenmark' },
-      ],
-      steps: [{ text: 'Zwiebel anbraten.' }, { text: 'Linsen zugeben.' }, { text: '30 Minuten köcheln.' }],
-      tags: [],
-      source: SOUP_URL,
+      alcoholic: false,
+      ingredients: ['200 g rote Linsen', '1 Zwiebel, gewürfelt', '1 EL Tomatenmark'],
+      steps: ['Zwiebel anbraten.', 'Linsen zugeben.', '30 Minuten köcheln.'],
+      notes: '',
     });
   });
 
   it('reads a cocktail as a drink and takes its only time from totalTime', () => {
-    const page = ldScript(
-      JSON.stringify({
-        '@type': 'Recipe',
+    const draft = importFromHtml(
+      page({
         name: 'Negroni',
         recipeCategory: 'Cocktail',
         totalTime: 'PT5M',
@@ -59,59 +56,27 @@ describe('importFromHtml', () => {
         recipeInstructions: 'Stir with ice and strain.',
       }),
     );
-    const draft = importFromHtml(page, 'https://example.com/negroni');
     expect(draft).toMatchObject({
       kind: 'drink',
       category: 'cocktail',
+      alcoholic: true,
       prepMinutes: 0,
       cookMinutes: 5,
       servings: 1,
-      steps: [{ text: 'Stir with ice and strain.' }],
+      steps: ['Stir with ice and strain.'],
     });
-    expect(draft?.ingredients[1]).toEqual({ qty: 3, unit: 'cl', name: 'Campari' });
   });
 
   it('gives cooking the rest of the total when only prep and total are given', () => {
-    const page = ldScript(JSON.stringify({ '@type': 'Recipe', name: 'Stew', prepTime: 'PT20M', totalTime: 'PT2H' }));
-    expect(importFromHtml(page, 'u')).toMatchObject({ prepMinutes: 20, cookMinutes: 100 });
-  });
-
-  it('finds drinks from keywords, as a string or a list', () => {
-    const coffee = ldScript(JSON.stringify({ '@type': 'Recipe', name: 'Flat white', keywords: 'Kaffee, Frühstück' }));
-    expect(importFromHtml(coffee, 'u')).toMatchObject({ kind: 'drink', category: 'coffee' });
-    const tea = ldScript(JSON.stringify({ '@type': 'Recipe', name: 'Pfefferminz', keywords: ['Getränke', 'Eistee'] }));
-    expect(importFromHtml(tea, 'u')).toMatchObject({ kind: 'drink', category: 'tea' });
-    const smoothie = ldScript(JSON.stringify({ '@type': 'Recipe', name: 'Green', recipeCategory: ['Smoothie'] }));
-    expect(importFromHtml(smoothie, 'u')).toMatchObject({ kind: 'drink', category: 'cold' });
-  });
-
-  it('reads Turkish categories', () => {
-    const tea = ldScript(JSON.stringify({ '@type': 'Recipe', name: 'Demlik', recipeCategory: 'Sıcak İçecekler, Çay' }));
-    expect(importFromHtml(tea, 'u')).toMatchObject({ kind: 'drink', category: 'tea' });
-    const soup = ldScript(JSON.stringify({ '@type': 'Recipe', name: 'Mercimek Çorbası' }));
-    expect(importFromHtml(soup, 'u')).toMatchObject({ kind: 'food', category: 'soup' });
-  });
-
-  it('does not take a steak or cayenne for tea', () => {
-    const page = ldScript(JSON.stringify({ '@type': 'Recipe', name: 'Pepper steak', keywords: 'steak, cayenne, dinner' }));
-    expect(importFromHtml(page, 'u')).toMatchObject({ kind: 'food', category: 'main' });
-  });
-
-  it('picks the food category from category, keywords or name, in the order of the list', () => {
-    const category = (data: object) => importFromHtml(ldScript(JSON.stringify({ '@type': 'Recipe', ...data })), 'u')?.category;
-    expect(category({ name: 'Kartoffelsalat' })).toBe('salad');
-    expect(category({ name: 'Käsekuchen' })).toBe('baking');
-    expect(category({ name: 'Bananenbrot' })).toBe('baking');
-    expect(category({ name: 'Sütlaç', recipeCategory: 'Tatlılar' })).toBe('dessert');
-    expect(category({ name: 'Menemen', keywords: 'kahvaltı' })).toBe('breakfast');
-    expect(category({ name: 'Haydari', recipeCategory: 'Meze' })).toBe('side');
-    expect(category({ name: 'Brownies', recipeCategory: 'Dessert, Cake' })).toBe('dessert');
-    expect(category({ name: 'Roast chicken' })).toBe('main');
+    expect(importFromHtml(page({ name: 'Stew', prepTime: 'PT20M', totalTime: 'PT2H' }))).toMatchObject({
+      prepMinutes: 20,
+      cookMinutes: 100,
+    });
   });
 
   it('cuts a long description at a word boundary with an ellipsis', () => {
     const summaryOf = (description: string) =>
-      String(importFromHtml(ldScript(JSON.stringify({ '@type': 'Recipe', name: 'x', description })), 'u')?.summary);
+      String(importFromHtml(page({ description }))?.summary);
 
     // 80 × "word " + "end" is 403 characters. The first 299 are 60 whole words with a
     // space right after them, so all 60 stay and the ellipsis makes it 300.
@@ -126,41 +91,39 @@ describe('importFromHtml', () => {
 
   it('keeps a description of exactly 300 characters whole', () => {
     const description = 'a'.repeat(300);
-    const draft = importFromHtml(ldScript(JSON.stringify({ '@type': 'Recipe', name: 'x', description })), 'u');
-    expect(draft?.summary).toBe(description);
+    expect(importFromHtml(page({ description }))?.summary).toBe(description);
   });
 
-  it('fills sensible defaults when the recipe says almost nothing', () => {
-    const draft = importFromHtml(ldScript('{"@type":"Recipe","name":"Toast"}'), 'https://example.com/t');
-    expect(draft).toEqual({
+  it('leaves empty what the recipe does not say, and does not invent the servings', () => {
+    expect(importFromHtml(page({ name: 'Toast' }))).toEqual({
       kind: 'food',
       category: 'main',
+      alcoholic: false,
       title: 'Toast',
       summary: '',
-      servings: 1,
+      servings: null,
       prepMinutes: 0,
       cookMinutes: 0,
-      difficulty: 1,
-      ingredients: [],
+      ingredients: ['2 eggs', '200 g flour'],
       steps: [],
-      tags: [],
-      source: 'https://example.com/t',
+      notes: '',
     });
   });
 
-  it('cleans ingredient lines before parsing them', () => {
-    const page = ldScript(
-      JSON.stringify({ '@type': 'Recipe', name: 'x', recipeIngredient: ['<b>2</b> cups&nbsp;flour', '1 &frac12; tsp salt', ''] }),
-    );
-    expect(importFromHtml(page, 'u')?.ingredients).toEqual([
-      { qty: 2, unit: 'cup', name: 'flour' },
-      { qty: 1.5, unit: 'tsp', name: 'salt' },
-    ]);
+  it('cleans ingredient lines and otherwise keeps them as they are written', () => {
+    const recipeIngredient = ['<b>2</b> cups&nbsp;flour', '1 &frac12; tsp salt', ''];
+    expect(importFromHtml(page({ recipeIngredient }))?.ingredients).toEqual(['2 cups flour', '1 ½ tsp salt']);
+  });
+
+  it('is null for a category page: recipe data, but nothing to cook', () => {
+    expect(importFromHtml(page({ name: 'Suppen-Rezepte', recipeIngredient: [] }))).toBeNull();
+    expect(importFromHtml(page({ recipeIngredient: ['1 egg'] }))).toBeNull();
+    expect(importFromHtml(page({ recipeIngredient: ['1 egg'], recipeInstructions: 'Boil it.' }))).not.toBeNull();
   });
 
   it('is null for a page without recipe data', () => {
-    expect(importFromHtml('<html><body>Hello</body></html>', 'u')).toBeNull();
-    expect(importFromHtml(ldScript('{"@type":"Article","name":"News"}'), 'u')).toBeNull();
+    expect(importFromHtml('<html><body>Hello</body></html>')).toBeNull();
+    expect(importFromHtml(ldScript('{"@type":"Article","name":"News"}'))).toBeNull();
   });
 });
 
@@ -168,7 +131,6 @@ describe('extractJsonLd', () => {
   it('skips a block that is not valid JSON and reads the next one', () => {
     const html = ldScript('{"@type": "Recipe", "name": ') + ldScript('{"@type":"Recipe","name":"Second"}');
     expect(extractJsonLd(html)).toEqual([{ '@type': 'Recipe', name: 'Second' }]);
-    expect(importFromHtml(html, 'u')?.title).toBe('Second');
   });
 
   it('opens up a top-level array', () => {
@@ -217,32 +179,54 @@ describe('extractJsonLd', () => {
   });
 });
 
-describe('findRecipeNode', () => {
+describe('findRecipeNodes', () => {
   it('finds a type given as a string or inside a list', () => {
     const recipe = { '@type': ['Recipe', 'NewsArticle'], name: 'R' };
-    expect(findRecipeNode([{ '@type': 'WebSite' }, recipe])).toBe(recipe);
     const plain = { '@type': 'Recipe' };
-    expect(findRecipeNode([null, 'x', plain])).toBe(plain);
-  });
-
-  it('takes the first recipe when there are several', () => {
-    const first = { '@type': 'Recipe', name: 'first' };
-    expect(findRecipeNode([first, { '@type': 'Recipe', name: 'second' }])).toBe(first);
+    expect(findRecipeNodes([{ '@type': 'WebSite' }, recipe, null, 'x', plain])).toEqual([recipe, plain]);
   });
 
   it('accepts a fully written schema.org type', () => {
     const recipe = { '@type': 'http://schema.org/Recipe' };
-    expect(findRecipeNode([recipe])).toBe(recipe);
+    expect(findRecipeNodes([recipe])).toEqual([recipe]);
   });
 
   it('looks inside a page whose main entity is the recipe', () => {
     const recipe = { '@type': 'Recipe', name: 'Inner' };
-    expect(findRecipeNode([{ '@type': 'WebPage', mainEntity: recipe }])).toBe(recipe);
+    expect(findRecipeNodes([{ '@type': 'WebPage', mainEntity: recipe }])).toEqual([recipe]);
   });
 
-  it('is null when nothing is a recipe', () => {
-    expect(findRecipeNode([{ '@type': 'WebSite' }, { '@type': 'RecipeCollection' }, {}])).toBeNull();
-    expect(findRecipeNode([])).toBeNull();
+  it('is empty when nothing is a recipe', () => {
+    expect(findRecipeNodes([{ '@type': 'WebSite' }, { '@type': 'RecipeCollection' }, {}])).toEqual([]);
+    expect(findRecipeNodes([])).toEqual([]);
+  });
+});
+
+describe('importAllFromHtml', () => {
+  const recipe = (name: string, main: string, steps = [`Cook the ${main}.`]) => ({
+    '@type': 'Recipe',
+    name,
+    recipeIngredient: [`500 g ${main}`, '1 onion', '2 tbsp oil'],
+    recipeInstructions: steps,
+  });
+  const titles = (...nodes: object[]) =>
+    importAllFromHtml(ldScript(JSON.stringify({ '@graph': nodes }))).map((draft) => draft.title);
+
+  it('gives every recipe that stands on the page in full', () => {
+    expect(titles(recipe('Lentil Soup', 'lentils'), recipe('Bean Stew', 'beans'))).toEqual(['Lentil Soup', 'Bean Stew']);
+  });
+
+  it('leaves out teasers and the same recipe told twice', () => {
+    const soup = recipe('Lentil Soup', 'lentils');
+    expect(titles(soup, { '@type': 'Recipe', name: 'More soups' }, soup, { ...soup, name: 'Our Lentil Soup' })).toEqual([
+      'Lentil Soup',
+    ]);
+  });
+
+  it('prefers the recipe that is complete', () => {
+    expect(titles({ ...recipe('Teaser', 'rice'), recipeInstructions: [] }, recipe('Bean Stew', 'beans'))).toEqual([
+      'Bean Stew',
+    ]);
   });
 });
 
@@ -281,9 +265,9 @@ describe('parseYield', () => {
     expect(parseYield({ '@type': 'QuantitativeValue', value: 12 })).toBe(12);
   });
 
-  it('falls back to 1', () => {
+  it('is null when nothing is said', () => {
     for (const value of [undefined, null, '', 'a loaf', 0, -3, NaN, [], ['some']]) {
-      expect(parseYield(value)).toBe(1);
+      expect(parseYield(value)).toBeNull();
     }
   });
 });

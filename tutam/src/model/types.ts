@@ -31,6 +31,11 @@ export type Category = (typeof CATEGORIES)[number];
  *
  * Weight and volume units convert between metric and US; the rest are counts
  * and are only ever scaled.
+ *
+ * `cup` is the American measure of 240 ml. The glass a Turkish recipe measures
+ * with (su bardağı, 200 ml) and the German Tasse are not that cup, and neither
+ * are the tea glass and the coffee cup: they are whatever stands in the
+ * cupboard. So they are counts, and stay as the recipe wrote them.
  */
 export const UNITS = [
   // weight
@@ -39,12 +44,16 @@ export const UNITS = [
   'ml', 'cl', 'l', 'tsp', 'tbsp', 'cup', 'floz',
   // counts
   'piece', 'clove', 'slice', 'bunch', 'sprig', 'leaf', 'pinch', 'dash', 'can', 'stick',
+  // counts of things you measure with at home
+  'glass', 'teaglass', 'coffeecup', 'dessertspoon', 'handful', 'packet',
 ] as const;
 export type Unit = (typeof UNITS)[number];
 
 export interface Ingredient {
   /** Null for "to taste" — salt, a garnish, ice. */
   qty: number | null;
+  /** The upper end when the recipe gives a range: 3 in "2–3 tomatoes". Always more than `qty`. */
+  upTo?: number;
   unit: Unit | null;
   name: Text;
   /** "finely chopped", "at room temperature". */

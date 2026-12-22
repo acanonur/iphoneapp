@@ -8,15 +8,17 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Alert, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { siteOf } from '../../src/import/links';
 import { ingredientLine, ingredientText } from '../../src/logic/ingredientLine';
 import { formatMinutes, scaleFactor } from '../../src/logic/quantity';
 import { totalMinutes } from '../../src/logic/search';
 import { localise } from '../../src/logic/text';
 import { newId, useLang, useRecipe, useStore, useT } from '../../src/store/useStore';
+import { LinkText } from '../../src/ui/LinkText';
 import { Button, Card, Chip, EmptyState, Hairline, IconButton, Seg, Stepper, Tick } from '../../src/ui/components';
 import {
   BackIcon,
@@ -25,6 +27,7 @@ import {
   ClockIcon,
   CopyIcon,
   HeartIcon,
+  LinkIcon,
   PencilIcon,
   PlayIcon,
   ShareIcon,
@@ -74,23 +77,35 @@ export default function RecipeScreen() {
   const tone = categoryColors[recipe.category];
   const isDrink = recipe.kind === 'drink';
   const total = totalMinutes(recipe);
+  const summary = localise(recipe.summary, lang);
   const notes = localise(recipe.notes, lang);
+  const source = recipe.source?.trim();
+  /** The name of the website, when the recipe came from one. */
+  const site = siteOf(source);
+  const hasIngredients = recipe.ingredients.length > 0;
+  const hasSteps = recipe.steps.length > 0;
+
+  function openSource() {
+    if (source) void Linking.openURL(source).catch(() => undefined);
+  }
 
   function share() {
     if (!recipe) return;
-    const text = [
-      title,
-      '',
-      localise(recipe.summary, lang),
-      '',
-      `${t('recipe.ingredients')} (${wanted})`,
-      ...lines.map((line) => `• ${ingredientText(line)}`),
-      '',
-      t('recipe.steps'),
-      ...recipe.steps.map((step, i) => `${i + 1}. ${localise(step.text, lang)}`),
-      ...(notes ? ['', notes] : []),
-    ].join('\n');
-    void Share.share({ message: text, title });
+    const parts = [
+      [title],
+      [summary],
+      hasIngredients
+        ? [`${t('recipe.ingredients')} (${wanted})`, ...lines.map((line) => `• ${ingredientText(line)}`)]
+        : [],
+      hasSteps ? [t('recipe.steps'), ...recipe.steps.map((step, i) => `${i + 1}. ${localise(step.text, lang)}`)] : [],
+      [notes],
+      [source ? `${t('recipe.source')}: ${source}` : ''],
+    ];
+    const message = parts
+      .map((part) => part.filter(Boolean).join('\n'))
+      .filter(Boolean)
+      .join('\n\n');
+    void Share.share({ message, title });
   }
 
   function duplicate() {
@@ -104,8 +119,7 @@ export default function RecipeScreen() {
       summary: localise(recipe.summary, lang),
       notes: notes || undefined,
       ingredients: recipe.ingredients.map((ing) => ({
-        qty: ing.qty,
-        unit: ing.unit,
+        ...ing,
         name: localise(ing.name, lang),
         ...(ing.note ? { note: localise(ing.note, lang) } : {}),
       })),
@@ -194,14 +208,18 @@ export default function RecipeScreen() {
               {t(`category.${recipe.category}`)}
             </Text>
             <Text style={type.hero}>{title}</Text>
-            <Text style={[type.body, { color: colors.textMuted }]}>{localise(recipe.summary, lang)}</Text>
+            {summary ? <Text style={[type.body, { color: colors.textMuted }]}>{summary}</Text> : null}
           </View>
 
           {/* The facts, as one row of figures. */}
           <Card style={{ flexDirection: 'row', paddingVertical: spacing.md }}>
-            {recipe.prepMinutes > 0 ? <Fact label={t('recipe.prep')} value={formatMinutes(recipe.prepMinutes)} /> : null}
-            {recipe.cookMinutes > 0 ? <Fact label={t('recipe.cook')} value={formatMinutes(recipe.cookMinutes)} /> : null}
-            {total > 0 ? <Fact label={t('recipe.total')} value={formatMinutes(total)} icon /> : null}
+            {recipe.prepMinutes > 0 ? (
+              <Fact label={t('recipe.prep')} value={formatMinutes(recipe.prepMinutes, lang)} />
+            ) : null}
+            {recipe.cookMinutes > 0 ? (
+              <Fact label={t('recipe.cook')} value={formatMinutes(recipe.cookMinutes, lang)} />
+            ) : null}
+            {total > 0 ? <Fact label={t('recipe.total')} value={formatMinutes(total, lang)} icon /> : null}
             <Fact label={t('edit.difficulty')} value={t(`recipe.difficulty.${recipe.difficulty}`)} />
           </Card>
 
@@ -218,123 +236,156 @@ export default function RecipeScreen() {
           ) : null}
 
           {/* Ingredients, with the two controls that change them. */}
-          <View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md }}>
-              <Text style={[type.heading, { flex: 1 }]}>{t('recipe.ingredients')}</Text>
-              <Seg
-                options={[
-                  { value: 'metric', label: t('units.metric') },
-                  { value: 'us', label: t('units.us') },
-                ]}
-                value={system}
-                onChange={setSystem}
-              />
-            </View>
-            <Card style={{ paddingVertical: spacing.sm }}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  paddingVertical: spacing.sm,
-                }}
-              >
-                <Text style={type.subheading}>{t(isDrink ? 'recipe.glasses' : 'recipe.servings')}</Text>
-                <Stepper
-                  label={t(isDrink ? 'recipe.glasses' : 'recipe.servings')}
-                  value={wanted}
-                  onChange={(next) => {
-                    setServings(next);
-                    setAdded(false);
-                  }}
-                  max={48}
+          {hasIngredients ? (
+            <View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md }}>
+                <Text style={[type.heading, { flex: 1 }]}>{t('recipe.ingredients')}</Text>
+                <Seg
+                  options={[
+                    { value: 'metric', label: t('units.metric') },
+                    { value: 'us', label: t('units.us') },
+                  ]}
+                  value={system}
+                  onChange={setSystem}
                 />
               </View>
-              {lines.map((line, index) => {
-                const done = ticked.has(index);
-                return (
-                  <View key={index}>
-                    <Hairline />
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 13 }}>
-                      <Tick
-                        checked={done}
-                        label={line.name}
-                        onPress={() =>
-                          setTicked((current) => {
-                            const next = new Set(current);
-                            if (next.has(index)) next.delete(index);
-                            else next.add(index);
-                            return next;
-                          })
-                        }
-                      />
-                      <Text style={[type.body, { flex: 1, opacity: done ? 0.45 : 1 }]}>
-                        {line.amount ? <Text style={{ fontFamily: fonts.bold }}>{line.amount} </Text> : null}
-                        {line.name}
-                        {line.note ? <Text style={{ color: colors.textMuted }}>, {line.note}</Text> : null}
-                        {!line.amount && !line.note ? (
-                          <Text style={{ color: colors.textMuted }}> · {t('recipe.toTaste')}</Text>
-                        ) : null}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })}
-            </Card>
-            <Button
-              label={t(added ? 'recipe.addedToShopping' : 'recipe.addToShopping')}
-              variant="quiet"
-              disabled={added}
-              icon={<BasketIcon size={19} />}
-              onPress={addAllToShopping}
-              style={{ marginTop: spacing.md }}
-            />
-          </View>
-
-          <View>
-            <Text style={[type.heading, { marginBottom: spacing.md }]}>{t('recipe.steps')}</Text>
-            <View style={{ gap: spacing.md }}>
-              {recipe.steps.map((step, index) => (
-                <View key={index} style={{ flexDirection: 'row', gap: spacing.md }}>
-                  <View
-                    style={{
-                      width: 30,
-                      height: 30,
-                      borderRadius: 15,
-                      backgroundColor: colors.accentSoft,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginTop: 1,
+              <Card style={{ paddingVertical: spacing.sm }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: spacing.sm,
+                  }}
+                >
+                  <Text style={type.subheading}>{t(isDrink ? 'recipe.glasses' : 'recipe.servings')}</Text>
+                  <Stepper
+                    label={t(isDrink ? 'recipe.glasses' : 'recipe.servings')}
+                    value={wanted}
+                    onChange={(next) => {
+                      setServings(next);
+                      setAdded(false);
                     }}
-                  >
-                    <Text style={{ fontFamily: fonts.bold, fontSize: 14, color: colors.accentText }}>{index + 1}</Text>
-                  </View>
-                  <View style={{ flex: 1, gap: 6 }}>
-                    <Text style={type.body}>{localise(step.text, lang)}</Text>
-                    {step.timerMinutes ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                        <ClockIcon size={14} color={colors.mark} />
-                        <Text style={[type.small, { color: colors.mark, fontFamily: fonts.semi }]}>
-                          {formatMinutes(step.timerMinutes)}
+                    max={48}
+                  />
+                </View>
+                {lines.map((line, index) => {
+                  const done = ticked.has(index);
+                  return (
+                    <View key={index}>
+                      <Hairline />
+                      <View
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 13 }}
+                      >
+                        <Tick
+                          checked={done}
+                          label={line.name}
+                          onPress={() =>
+                            setTicked((current) => {
+                              const next = new Set(current);
+                              if (next.has(index)) next.delete(index);
+                              else next.add(index);
+                              return next;
+                            })
+                          }
+                        />
+                        <Text style={[type.body, { flex: 1, opacity: done ? 0.45 : 1 }]}>
+                          {line.amount ? <Text style={{ fontFamily: fonts.bold }}>{line.amount} </Text> : null}
+                          {line.name}
+                          {line.note ? <Text style={{ color: colors.textMuted }}>, {line.note}</Text> : null}
+                          {!line.amount && !line.note ? (
+                            <Text style={{ color: colors.textMuted }}> · {t('recipe.toTaste')}</Text>
+                          ) : null}
                         </Text>
                       </View>
-                    ) : null}
-                  </View>
-                </View>
-              ))}
+                    </View>
+                  );
+                })}
+              </Card>
+              <Button
+                label={t(added ? 'recipe.addedToShopping' : 'recipe.addToShopping')}
+                variant="quiet"
+                disabled={added}
+                icon={<BasketIcon size={19} />}
+                onPress={addAllToShopping}
+                style={{ marginTop: spacing.md }}
+              />
             </View>
-          </View>
+          ) : null}
+
+          {/* A post whose recipe is only told in the video is still worth keeping. */}
+          {!hasSteps && site ? (
+            <Card style={{ backgroundColor: colors.accentSoft }}>
+              <Text style={type.body}>{t(hasIngredients ? 'recipe.noSteps' : 'recipe.linkOnly')}</Text>
+            </Card>
+          ) : null}
+
+          {hasSteps ? (
+            <View>
+              <Text style={[type.heading, { marginBottom: spacing.md }]}>{t('recipe.steps')}</Text>
+              <View style={{ gap: spacing.md }}>
+                {recipe.steps.map((step, index) => (
+                  <View key={index} style={{ flexDirection: 'row', gap: spacing.md }}>
+                    <View
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: 15,
+                        backgroundColor: colors.accentSoft,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginTop: 1,
+                      }}
+                    >
+                      <Text style={{ fontFamily: fonts.bold, fontSize: 14, color: colors.accentText }}>
+                        {index + 1}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1, gap: 6 }}>
+                      <Text style={type.body}>{localise(step.text, lang)}</Text>
+                      {step.timerMinutes ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                          <ClockIcon size={14} color={colors.mark} />
+                          <Text style={[type.small, { color: colors.mark, fontFamily: fonts.semi }]}>
+                            {formatMinutes(step.timerMinutes, lang)}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
 
           {notes ? (
             <Card style={{ backgroundColor: colors.markSoft, shadowOpacity: 0, elevation: 0 }}>
               <Text style={[type.label, { color: colors.mark, marginBottom: 4 }]}>{t('recipe.notes')}</Text>
-              <Text style={type.body}>{notes}</Text>
+              <LinkText style={type.body}>{notes}</LinkText>
             </Card>
           ) : null}
 
-          {recipe.source ? (
+          {site ? (
+            <Pressable
+              onPress={openSource}
+              accessibilityRole="link"
+              hitSlop={8}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                alignSelf: 'flex-start',
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <LinkIcon size={16} color={colors.accentText} />
+              <Text style={type.small}>
+                {t('recipe.source')}: <Text style={{ color: colors.accentText, fontFamily: fonts.semi }}>{site}</Text>
+              </Text>
+            </Pressable>
+          ) : source ? (
             <Text style={type.small}>
-              {t('recipe.source')}: {recipe.source}
+              {t('recipe.source')}: {source}
             </Text>
           ) : recipe.starter ? (
             <Text style={type.small}>{t('recipe.starter')}</Text>
@@ -365,14 +416,30 @@ export default function RecipeScreen() {
       {/* The one primary action, always in reach of a thumb. */}
       <SafeAreaView
         edges={['bottom']}
-        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: colors.bg, paddingHorizontal: spacing.lg }}
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: colors.bg,
+          paddingHorizontal: spacing.lg,
+        }}
       >
         <View style={{ paddingVertical: spacing.md }}>
-          <Button
-            label={t(isDrink ? 'recipe.startMixing' : 'recipe.startCooking')}
-            icon={<PlayIcon size={18} color={colors.onAccent} />}
-            onPress={() => router.push(`/cook/${recipe.id}?servings=${wanted}`)}
-          />
+          {!hasSteps && site ? (
+            <Button
+              label={t('recipe.open')}
+              icon={<LinkIcon size={18} color={colors.onAccent} />}
+              onPress={openSource}
+            />
+          ) : (
+            <Button
+              label={t(isDrink ? 'recipe.startMixing' : 'recipe.startCooking')}
+              icon={<PlayIcon size={18} color={colors.onAccent} />}
+              disabled={!hasSteps}
+              onPress={() => router.push(`/cook/${recipe.id}?servings=${wanted}`)}
+            />
+          )}
         </View>
       </SafeAreaView>
     </SafeAreaView>
