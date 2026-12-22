@@ -198,3 +198,38 @@ describe('pull paging', () => {
     expect(result.changes.archiveMessages).toBeUndefined();
   });
 });
+
+describe('a database put back from a backup', () => {
+  const write = (sync: SyncEngine, id: string) => sync.push(spaceId, userId, { notes: [note(id, id)] });
+
+  it('is noticed by every phone that has seen more, as soon as one of them gives it away', () => {
+    const before = new SyncEngine(db);
+    for (const id of ['a', 'b', 'c']) write(before, id);
+    const backupRev = before.currentRev(spaceId);
+    const told = { rev: backupRev, more: true, changes: {}, backupRev };
+
+    // Started again with what the backup had. Somebody who knows no more writes first.
+    const sync = new SyncEngine(db);
+    write(sync, 'd');
+    write(sync, 'e');
+    expect(sync.pull(spaceId, backupRev + 1)).not.toHaveProperty('backupRev');
+    expect(sync.pull(spaceId, backupRev + 10)).toMatchObject(told);
+
+    for (const engine of [sync, new SyncEngine(db, { maxPullRows: 2 })]) {
+      for (const ahead of [1, 2, 10, 11, 300]) expect(engine.pull(spaceId, backupRev + ahead)).toMatchObject(told);
+      // Whoever starts over gets everything without being told again.
+      expect(drain(engine).rows).toEqual({ notes: 5 });
+      expect(engine.pull(spaceId, engine.currentRev(spaceId))).toMatchObject({ more: false, changes: {} });
+    }
+    expect(sync.pull(spaceId, backupRev).changes.notes?.map(({ id }) => id)).toEqual(['d', 'e']);
+    write(sync, 'f');
+    expect(drain(sync).rows).toEqual({ notes: 6 });
+  });
+
+  it('takes no nonsense for a sign of it', () => {
+    const sync = new SyncEngine(db);
+    write(sync, 'a');
+    for (const since of [1e300, Number.MAX_SAFE_INTEGER]) sync.pull(spaceId, since);
+    expect(sync.currentRev(spaceId)).toBe(1);
+  });
+});

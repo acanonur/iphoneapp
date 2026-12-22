@@ -25,6 +25,8 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   { table: 'notes', column: 'linked_event_id', definition: 'TEXT' },
   { table: 'tasks', column: 'defer_at', definition: 'INTEGER' },
   { table: 'users', column: 'attempt_hash', definition: 'TEXT' },
+  { table: 'spaces', column: 'lost_from', definition: 'INTEGER' },
+  { table: 'spaces', column: 'lost_to', definition: 'INTEGER' },
   ...Object.values(ENTITY_SPECS).map(({ table }) => ({
     table,
     column: 'changed_by_others',

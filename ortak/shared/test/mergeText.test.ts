@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followPlace, mergeText, mergeValue } from '../src/mergeText.js';
+import { commonText, followPlace, mergeText, mergeValue } from '../src/mergeText.js';
 
 const lines = (...text: string[]): string => text.join('\n');
 
@@ -108,6 +108,18 @@ describe('two people writing in one note', () => {
         expect(merged.filter((line) => theirs.includes(line))).toEqual(theirs);
       }
     }
+  });
+
+  it('can put two versions together without knowing what they were made from', () => {
+    const together = (ours: string, theirs: string): string => mergeText(commonText(ours, theirs), ours, theirs);
+    const ada = lines('Friday at 8', 'Tent', 'Sun cream', '', 'Water the plants');
+    const deniz = lines('Friday at 8', 'Tent', 'Passports', '', 'Water the plants', 'Bins');
+    expect(together(ada, deniz)).toBe(
+      lines('Friday at 8', 'Tent', 'Passports', 'Sun cream', '', 'Water the plants', 'Bins'),
+    );
+    expect(together(ada, ada)).toBe(ada);
+    expect(together('', deniz)).toBe(deniz);
+    expect(together('Hats', 'Tent')).toBe(lines('Tent', 'Hats'));
   });
 
   it('does not take long over a very long note', () => {

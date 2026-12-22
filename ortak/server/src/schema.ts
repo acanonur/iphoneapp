@@ -18,7 +18,7 @@
  * why the Turkish dotless ı forces that.
  */
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Columns shared by every syncable entity. */
 export const SYNC_COLUMNS = `
@@ -55,7 +55,12 @@ CREATE TABLE IF NOT EXISTS spaces (
   -- Monotonic revision counter. Every write bumps it; clients pull "everything
   -- above the rev I last saw".
   rev           INTEGER NOT NULL DEFAULT 0,
-  created_at    INTEGER NOT NULL
+  created_at    INTEGER NOT NULL,
+  -- Set once it comes out that this database was put back from a backup: what
+  -- was written above the first of these is lost, and the count has gone on
+  -- from the second. See "lostPart" in sync.ts.
+  lost_from     INTEGER,
+  lost_to       INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS users (

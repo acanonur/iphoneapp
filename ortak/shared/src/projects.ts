@@ -33,7 +33,7 @@ import {
 import type { Documents } from './documents.js';
 import { normaliseInviteCode, normaliseServerUrl } from './invite.js';
 import { withinLimits } from './limits.js';
-import { mergeText, mergeValue } from './mergeText.js';
+import { commonText, mergeText, mergeValue } from './mergeText.js';
 import { recordsToMove, recordsToResend, recordsToShare, type CarriedRows, type MoveGroup } from './transfer.js';
 import { ENTITY_KINDS, type EntityKind, type Member, type PresenceEntry } from './types.js';
 
@@ -60,6 +60,11 @@ export interface Share {
   features: readonly string[] | null;
   /** How far this phone has caught up. */
   rev: number;
+  /**
+   * If the server was put back from a backup: how far that went. This phone
+   * has seen all of it before.
+   */
+  backupRev?: number;
   /** What the others will not get to see, in words, until it has been read. */
   refused?: string | null;
 }
@@ -261,6 +266,10 @@ interface Batch {
 /** Whether no server has ever told this phone of a record. */
 const isNew = (row: ProjectRecord): boolean => row.rev === undefined && !row.deleted;
 
+/** In place of the revision of what a server no longer knows, since it was put back from a backup. */
+const LOST = -1;
+const isLost = (row: ProjectRecord | undefined): boolean => row?.rev === LOST;
+
 /** The next changes to send, except for notes that have to wait for the next answer. */
 function nextBatch(project: Project, waiting: ReadonlyMap<string, unknown>): Batch | null {
   const batch: Batch = { changes: {}, sent: new Map() };
@@ -272,7 +281,8 @@ function nextBatch(project: Project, waiting: ReadonlyMap<string, unknown>): Bat
       const size = JSON.stringify(row).length;
       const full = batch.sent.size >= BATCH_ROWS || chars + size > BATCH_CHARS;
       if (full && batch.sent.size > 0) return batch;
-      const origin = kind === 'notes' ? (project.noteOrigins[row.id] ?? (isNew(row) ? row : undefined)) : undefined;
+      const first = isNew(row) || isLost(row) ? row : undefined;
+      const origin = kind === 'notes' ? (project.noteOrigins[row.id] ?? first) : undefined;
       (batch.changes[kind] ??= []).push(origin ? { ...row, basedOn: origin.updatedAt } : row);
       batch.sent.set(`${kind}:${row.id}`, row.updatedAt);
       chars += size;
@@ -335,7 +345,7 @@ class SentNotes {
   /** Whether what the server has is what was sent from here. */
   includes(note: ProjectRecord): boolean {
     const isIt = (sent: ProjectRecord): boolean =>
-      sent.updatedAt === note.updatedAt && ['body', ...NOTE_VALUES].every((field) => same(sent[field], note[field]));
+      sent.updatedAt === note.updatedAt && ['body', ...Object.keys(BLANK_NOTE)].every((field) => same(sent[field], note[field]));
     return this.versions.get(note.id)?.some(isIt) ?? false;
   }
 }
@@ -356,8 +366,14 @@ class OwnLines {
   }
 }
 
-/** What there is only one of in a note, in contrast to the lines of its text. */
-const NOTE_VALUES = ['title', 'tags', 'pinned', 'exportedAt', 'linkedEventId'];
+/** What there is only one of in a note, in contrast to the lines of its text, and how it begins. */
+const BLANK_NOTE: Readonly<Record<string, unknown>> = {
+  title: '',
+  tags: [],
+  pinned: false,
+  exportedAt: null,
+  linkedEventId: null,
+};
 
 /**
  * A note that was changed here and by somebody else, with both of their changes
@@ -371,11 +387,12 @@ function withBothChanges(
 ): ProjectRecord | null {
   const both: ProjectRecord = { ...theirs };
   const [later, earlier] = ours.updatedAt > theirs.updatedAt ? [ours, theirs] : [theirs, ours];
-  for (const field of NOTE_VALUES) {
-    both[field] = mergeValue(origin?.[field], later[field], earlier[field]);
+  for (const [field, blank] of Object.entries(BLANK_NOTE)) {
+    both[field] = mergeValue(origin?.[field] ?? blank, later[field] ?? blank, earlier[field] ?? blank);
   }
-  const text = (note: ProjectRecord | undefined): string => String(note?.body ?? '');
-  both.body = mergeText(text(origin), text(ours), text(theirs), (line) => ownLines.includes(ours.id, line));
+  const [here, there] = [String(ours.body ?? ''), String(theirs.body ?? '')];
+  const before = origin ? String(origin.body ?? '') : commonText(here, there);
+  both.body = mergeText(before, here, there, (line) => ownLines.includes(ours.id, line));
   if (same(both, theirs)) return null;
   return { ...withinLimits('notes', both), updatedAt: Math.max(ours.updatedAt, theirs.updatedAt + 1) };
 }
@@ -422,6 +439,7 @@ function withNews(
   ownLines: OwnLines,
 ): Project {
   let next: Project & { share: Share } = project;
+  const isInBackup = (row: ProjectRecord): boolean => Number(row.rev) <= (project.share.backupRev ?? 0);
 
   for (const kind of PROJECT_KINDS) {
     const rows = answer.changes[kind];
@@ -430,21 +448,17 @@ function withNews(
     const queue = { ...next.pending[kind] };
     const noteOrigins = { ...next.noteOrigins };
     for (const row of rows as ProjectRecord[]) {
-      const queued = queue[row.id];
-
-      // The server has been put back from a backup; see `startedOver`.
-      const here = queued ?? live[row.id];
-      if (here && Number(here.rev) > Number(row.rev) && here.updatedAt > row.updatedAt) {
-        queue[row.id] = here;
-        if (kind === 'notes') noteOrigins[row.id] = row;
-        continue;
-      }
-
+      const ours = queue[row.id] ?? (isLost(live[row.id]) ? live[row.id] : undefined);
       const isOurs = kind === 'notes' && unanswered.includes(row);
-      const hasArrived = isOurs && queued?.updatedAt === row.updatedAt;
-      if (kind === 'notes' && queued && !hasArrived) {
+      const hasArrived = isOurs && ours?.updatedAt === row.updatedAt;
+      if (kind === 'notes' && ours && !hasArrived) {
         const origin = isOurs ? row : noteOrigins[row.id];
-        const left = afterNews(origin, queued, row, ownLines);
+        // What was in the backup has been here before, so ours was made from it.
+        // Whoever has written anything else may not have known what was lost.
+        const left =
+          (isLost(ours) || isLost(origin)) && isInBackup(row)
+            ? ours
+            : afterNews(isLost(origin) && !ours.deleted ? undefined : origin, ours, row, ownLines);
         if (left) {
           queue[row.id] = left;
           if (!left.deleted) live[row.id] = left;
@@ -452,10 +466,10 @@ function withNews(
           noteOrigins[row.id] = row.deleted ? { ...row, ...origin, updatedAt: row.updatedAt } : row;
           continue;
         }
-      } else if (queued && queued.updatedAt > row.updatedAt) {
+      } else if (ours && ours.updatedAt > row.updatedAt) {
         // Edited here while the answer was on its way. The server settles such
-        // things by the later stamp, so this has to come to the same conclusion:
-        // it will not send this row again, and it will not take ours either.
+        // things by the later stamp, so this has to come to the same conclusion.
+        queue[row.id] = ours;
         continue;
       }
       delete queue[row.id];
@@ -509,16 +523,23 @@ function withoutLedgers<P extends Project>(project: P, ledgers: readonly unknown
  *
  * Everything is fetched again from the beginning. What this person has added
  * waits to be sent meanwhile, and stops waiting if it turns out to be there
- * still. Where the server only has an older version of something, `withNews`
- * sends it the one from here.
+ * still. Where the server has an older version of something than this phone, now
+ * or once somebody else has sent it, `withNews` sends it the one from here.
  */
-function startedOver(project: Project & { share: Share }): Project {
+function startedOver(project: Project & { share: Share }, backupRev: number): Project {
+  const marked = (rows: Record<string, ProjectRecord>): Record<string, ProjectRecord> =>
+    Object.fromEntries(
+      Object.entries(rows).map(([id, row]) => [id, Number(row.rev) > backupRev ? { ...row, rev: LOST } : row]),
+    );
+  const entities = { ...project.entities };
   const pending = { ...project.pending };
   for (const kind of PROJECT_KINDS) {
-    const own = Object.entries(project.entities[kind]).filter(([, row]) => row.createdBy === project.user.id);
-    pending[kind] = { ...Object.fromEntries(own), ...pending[kind] };
+    entities[kind] = marked(entities[kind]);
+    const own = Object.entries(entities[kind]).filter(([, row]) => row.createdBy === project.user.id);
+    pending[kind] = { ...Object.fromEntries(own), ...marked(pending[kind]) };
   }
-  return { ...project, pending, share: { ...project.share, rev: 0 } };
+  const noteOrigins = marked(project.noteOrigins);
+  return { ...project, entities, pending, noteOrigins, share: { ...project.share, rev: 0, backupRev } };
 }
 
 /**
@@ -533,7 +554,7 @@ function withoutOrigins(project: Project, outdated: ReadonlyMap<string, ProjectR
     if (!note || noteOrigins[id] !== origin) continue;
     delete noteOrigins[id];
     // And it is not a new one, whatever it looks like from here.
-    notes[id] = { ...note, rev: note.rev ?? 0 };
+    notes[id] = { ...note, rev: Math.max(0, Number(note.rev ?? 0)) };
   }
   return { ...project, noteOrigins, pending: { ...project.pending, notes } };
 }
@@ -1317,7 +1338,9 @@ export class Projects {
 
     for (;;) {
       const current = this.byId.get(id);
-      const batch = current?.share ? nextBatch(current, outdated) : null;
+      // After a backup was put back, what it still had has to be known first.
+      const isKnown = current?.share && current.share.rev >= (current.share.backupRev ?? 0);
+      const batch = current && isKnown ? nextBatch(current, outdated) : null;
       if (!current || !batch) return outdated;
 
       const before = withFirstVersions(current, batch);
@@ -1345,7 +1368,7 @@ export class Projects {
       const project = this.byId.get(id);
       if (!project || !isShared(project)) return;
       if (answer.rev < since) {
-        this.put(startedOver(project));
+        this.put(startedOver(project, answer.backupRev ?? answer.rev));
         continue;
       }
       const next = withNews(project, news, this.unanswered.get(id) ?? new SentNotes(), this.ownLines);

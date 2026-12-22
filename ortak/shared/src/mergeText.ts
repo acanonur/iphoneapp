@@ -150,6 +150,19 @@ export function mergeText(
   return merged.join('\n');
 }
 
+/** The lines that both have: the best there is to go by when nobody knows any more what they were made from. */
+export function commonText(one: string, other: string): string {
+  const lines = one.split('\n');
+  const common: string[] = [];
+  let line = 0;
+  for (const change of changes(lines, other.split('\n'))) {
+    common.push(...lines.slice(line, change.from));
+    line = change.to;
+  }
+  common.push(...lines.slice(line));
+  return common.join('\n');
+}
+
 /** For what has room for one version only: whoever changed it, and we if both did. */
 export function mergeValue<T>(base: T, ours: T, theirs: T): T {
   return JSON.stringify(ours) === JSON.stringify(base) ? theirs : ours;

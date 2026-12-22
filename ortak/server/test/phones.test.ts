@@ -24,46 +24,75 @@ describe('two phones and the Node server', () => {
 
 describe('a server put back from its backup', () => {
   let folder = '';
-  beforeEach(() => {
-    folder = mkdtempSync(join(tmpdir(), 'ortak-'));
-  });
-  afterEach(() => rmSync(folder, { recursive: true }));
+  let file = '';
+  let port = 0;
+  let ada: Phone;
+  let deniz: Phone;
 
-  it('gets back from the phones what the backup did not have', async () => {
-    const file = join(folder, 'ortak.db');
-    const start = async (port = 0): Promise<number> => {
-      app = buildApp(loadConfig({ DB_PATH: file, LINK_PREVIEWS: 'false' } as never));
-      await app.fastify.listen({ port, host: '127.0.0.1' });
-      return (app.fastify.server.address() as AddressInfo).port;
-    };
-    await app.close();
-    const port = await start();
-    const serverUrl = `http://127.0.0.1:${port}`;
-    const [ada, deniz, ece] = [await Phone.bought(), await Phone.bought(), await Phone.bought()];
-    ada.projects.start('Home');
-    await ada.projects.share(ada.active.id, { serverUrl, userName: 'Ada' });
-    const { inviteCode } = ada.active.share!;
-    await deniz.projects.join({ serverUrl, inviteCode, userName: 'Deniz' });
-    const write = async (phone: Phone, id: string, title = id): Promise<void> => {
-      phone.edit('notes', { id, title, body: '' });
-      await phone.sync();
-    };
-    await write(ada, 'old');
-    await write(deniz, 'changed');
+  const start = async (): Promise<void> => {
+    app = buildApp(loadConfig({ DB_PATH: file, LINK_PREVIEWS: 'false' } as never));
+    await app.fastify.listen({ port, host: '127.0.0.1' });
+    port = (app.fastify.server.address() as AddressInfo).port;
+    // The first request goes out on the connection that was closed just now.
+    while (!(await fetch(`http://127.0.0.1:${port}/health`).catch(() => null)));
+  };
+  const backUp = async (): Promise<void> => {
     await app.close();
     copyFileSync(file, `${file}.backup`);
-
-    await start(port);
-    for (let i = 0; i < 5; i++) await write(i % 2 ? ada : deniz, `lost-${i}`);
-    await write(ada, 'changed', 'changed since');
-    await deniz.sync();
+    await start();
+  };
+  const putBack = async (): Promise<void> => {
     await app.close();
     for (const rest of ['-wal', '-shm']) rmSync(file + rest, { force: true });
     copyFileSync(`${file}.backup`, file);
-    await start(port);
+    await start();
+  };
+  const write = async (phone: Phone, id: string, title = id): Promise<void> => {
+    phone.edit('notes', { id, title, body: '' });
+    await phone.sync();
+  };
+  /** Other things that are done in the meantime, so that the phones notice. */
+  const goOn = async (phone: Phone): Promise<void> => {
+    for (let i = 0; i < 4; i++) {
+      phone.edit('tasks', { id: `other-${i}`, title: `Other ${i}`, done: false });
+      await phone.sync();
+    }
+  };
+  const allSync = async (...phones: Phone[]): Promise<void> => {
+    for (const phone of [...phones, ...phones, ...phones]) await phone.sync();
+    for (const phone of phones) expect(pendingCount(phone.active)).toBe(0);
+  };
+
+  beforeEach(async () => {
+    folder = mkdtempSync(join(tmpdir(), 'ortak-'));
+    file = join(folder, 'ortak.db');
+    port = 0;
+    await app.close();
+    await start();
+    const serverUrl = `http://127.0.0.1:${port}`;
+    [ada, deniz] = [await Phone.bought(), await Phone.bought()];
+    ada.projects.start('Home');
+    await ada.projects.share(ada.active.id, { serverUrl, userName: 'Ada' });
+    await deniz.projects.join({ serverUrl, inviteCode: ada.active.share!.inviteCode, userName: 'Deniz' });
+  });
+  afterEach(() => {
+    for (const { projects } of [ada, deniz]) for (const { id } of projects.all) projects.forget(id);
+    rmSync(folder, { recursive: true });
+  });
+
+  it('gets back from the phones what the backup did not have', async () => {
+    await write(ada, 'old');
+    await write(deniz, 'changed');
+    await backUp();
+    for (let i = 0; i < 5; i++) await write(i % 2 ? ada : deniz, `lost-${i}`);
+    await write(ada, 'changed', 'changed since');
+    await deniz.sync();
+    await putBack();
 
     await write(ada, 'new');
     for (const phone of [deniz, ada, deniz, ada]) await phone.sync();
+    const ece = await Phone.bought();
+    const { serverUrl, inviteCode } = ada.active.share!;
     await ece.projects.join({ serverUrl, inviteCode, userName: 'Ece' });
     const author = deniz.active.user.id;
     for (const phone of [ada, deniz, ece]) {
@@ -71,6 +100,97 @@ describe('a server put back from its backup', () => {
       expect(phone.active.entities.notes['lost-0']!.createdBy).toBe(author);
       expect(pendingCount(phone.active)).toBe(0);
     }
-    for (const { projects } of [ada, deniz, ece]) for (const { id } of projects.all) projects.forget(id);
+    for (const { id } of ece.projects.all) ece.projects.forget(id);
+  });
+
+  it.each(['before', 'after'])('keeps what one has written since, and another %s that without knowing of it', async (when) => {
+    ada.edit('notes', { id: 'note', title: 'Packing', body: 'Tent' });
+    await ada.sync();
+    await deniz.sync();
+    await backUp();
+
+    if (when === 'before') ada.edit('notes', { id: 'note', body: 'Tent\nSun cream' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await goOn(deniz);
+    deniz.edit('notes', { id: 'note', body: 'Tent\nPassports' });
+    await deniz.sync();
+    await putBack();
+    if (when === 'after') {
+      await ada.sync();
+      ada.edit('notes', { id: 'note', body: 'Tent\nSun cream' });
+    }
+
+    await allSync(ada, deniz);
+    expect(ada.note('note')).toBe('Tent\nSun cream\nPassports');
+    expect(deniz.note('note')).toBe(ada.note('note'));
+  });
+
+  it('keeps what two have written in a note the backup did not have, whoever sends it first', async () => {
+    await backUp();
+    ada.edit('notes', { id: 'note', title: '', body: 'Tent' });
+    ada.edit('tasks', { id: 'task', title: 'Dentist', done: false });
+    await ada.sync();
+    await deniz.sync();
+    ada.reception.offline = true;
+    ada.edit('notes', { id: 'note', body: 'Tent\nSun cream' });
+    await goOn(deniz);
+    deniz.edit('notes', { id: 'note', title: 'Packing', body: 'Tent\nPassports' });
+    deniz.edit('tasks', { id: 'task', title: 'Dentist on Friday at 10' });
+    await deniz.sync();
+    await putBack();
+
+    await deniz.sync();
+    ada.reception.offline = false;
+    await allSync(ada, deniz);
+    for (const phone of [ada, deniz]) {
+      expect(phone.titles('notes')).toEqual(['Packing']);
+      expect(phone.note('note')).toBe('Tent\nSun cream\nPassports');
+      expect(phone.active.entities.tasks.task).toMatchObject({
+        title: 'Dentist on Friday at 10',
+        createdBy: ada.active.user.id,
+      });
+    }
+  });
+
+  it('does not bring back what was changed or deleted in a note since', async () => {
+    ada.edit('notes', { id: 'note', title: 'Packing', body: 'Tent\n☐ Socks\n☐ Hats' });
+    ada.edit('notes', { id: 'gone', title: 'Gone', body: 'Never mind' });
+    await ada.sync();
+    await deniz.sync();
+    await backUp();
+
+    await goOn(deniz);
+    deniz.edit('notes', { id: 'note', body: 'Tent\n☑ Socks' });
+    await deniz.sync();
+    await ada.sync();
+    deniz.reception.offline = true;
+    deniz.edit('notes', { id: 'note', body: 'Tent\n☑ Socks\nPassports' });
+    deniz.erase('notes', 'gone');
+    await putBack();
+    deniz.reception.offline = false;
+
+    await allSync(deniz, ada);
+    for (const phone of [ada, deniz]) {
+      expect(phone.note('note')).toBe('Tent\n☑ Socks\nPassports');
+      expect(phone.titles('notes')).toEqual(['Packing']);
+    }
+  });
+
+  it('counts the later edit of everything else, whoever has made it', async () => {
+    ada.edit('tasks', { id: 'task', title: 'Dentist', done: false });
+    await ada.sync();
+    await deniz.sync();
+    await backUp();
+
+    ada.edit('tasks', { id: 'task', title: 'Dentist?' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    deniz.edit('tasks', { id: 'task', title: 'Dentist on Friday at 10' });
+    await deniz.sync();
+    await goOn(deniz);
+    await putBack();
+
+    await allSync(ada, deniz);
+    for (const phone of [ada, deniz]) expect(phone.titles('tasks')).toContain('Dentist on Friday at 10');
+    expect(ada.contents).toEqual(deniz.contents);
   });
 });

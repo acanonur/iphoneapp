@@ -68,6 +68,8 @@ export interface PullAnswer {
   changes: Partial<Record<EntityKind, Record<string, unknown>[]>>;
   /** There was more than fits in one answer. */
   more?: boolean;
+  /** Set if this phone has seen what is lost: how far the backup went that was put back. */
+  backupRev?: number;
   /** Sent along with every pull, except by servers from before that. */
   space?: SpaceInfo;
   members?: Member[];

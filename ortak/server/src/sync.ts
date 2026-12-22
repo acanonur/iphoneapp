@@ -30,6 +30,8 @@ export interface PullResult {
   serverTime: number;
   /** There was more than fits in one answer; pull again from `rev`. */
   more: boolean;
+  /** For a phone that has seen what is lost: how far the backup went that was put back. */
+  backupRev?: number;
   changes: Partial<Record<EntityKind, Record<string, unknown>[]>>;
 }
 
@@ -46,6 +48,11 @@ export interface PushResult {
 const MAX_PULL_ROWS = 5000;
 /** Rows accepted in a single push. */
 const MAX_PUSH_ROWS = 2000;
+
+/** More revisions than one phone is ever ahead of another. */
+const AHEAD = 1_000_000;
+/** Whatever says it is further than that is no phone. */
+const MOST_REVS = Number.MAX_SAFE_INTEGER / 2;
 
 const DAY = 24 * 3600_000;
 /** No phone's clock is as wrong as that. */
@@ -67,6 +74,8 @@ export class SyncEngine {
   private readonly search: SearchIndex | null;
   private readonly maxPullRows: number;
   private readonly maxPushRows: number;
+  /** The revision each space had when this server began to write in it. */
+  private readonly firstRevs = new Map<string, number>();
 
   /**
    * `search` is only given on a host that keeps an index; the phones search
@@ -146,6 +155,7 @@ export class SyncEngine {
    * concurrent push can never hand out the same number twice.
    */
   private nextRev(spaceId: string): number {
+    if (!this.firstRevs.has(spaceId)) this.firstRevs.set(spaceId, this.currentRev(spaceId));
     this.db.prepare('UPDATE spaces SET rev = rev + 1 WHERE id = ?').run(spaceId);
     return this.currentRev(spaceId);
   }
@@ -162,6 +172,26 @@ export class SyncEngine {
   }
 
   /**
+   * Between which revisions everything is lost, because the database was put
+   * back from a backup. Null as long as there is no sign of that.
+   *
+   * What gives it away is a phone that has seen more than there is. From then
+   * on the count goes on from where no phone has been, so that all the others
+   * can be told as well, however little they are ahead.
+   */
+  private lostPart(spaceId: string, since: number): { from: number; to: number } | null {
+    const space = this.db.prepare('SELECT rev, lost_from, lost_to FROM spaces WHERE id = ?').get(spaceId);
+    if (!space) return null;
+    const rev = Number(space.rev);
+    if (since <= rev || since > MOST_REVS) {
+      return space.lost_to === null ? null : { from: Number(space.lost_from), to: Number(space.lost_to) };
+    }
+    const [from, to] = [this.firstRevs.get(spaceId) ?? rev, since + AHEAD];
+    this.db.prepare('UPDATE spaces SET rev = ?, lost_from = ?, lost_to = ? WHERE id = ?').run(to, from, to, spaceId);
+    return { from, to };
+  }
+
+  /**
    * Everything that changed after `since`, up to a row budget.
    *
    * The returned `rev` is the cursor the client should send next time, and it
@@ -169,8 +199,15 @@ export class SyncEngine {
    * up to date through rev N" when only half of rev N was delivered.
    */
   pull(spaceId: string, since: number, kinds: readonly EntityKind[] = ENTITY_KINDS): PullResult {
+    const lost = this.lostPart(spaceId, since);
+    const isLost = (at: number): boolean => lost !== null && at > lost.from && at < lost.to;
+    if (lost && isLost(since)) {
+      return { rev: lost.from, serverTime: Date.now(), more: true, changes: {}, backupRev: lost.from };
+    }
+
     const rev = this.currentRev(spaceId);
-    const through = this.endOfPage(spaceId, since, kinds) ?? rev;
+    let through = this.endOfPage(spaceId, since, kinds) ?? rev;
+    if (lost && isLost(through)) through = lost.to;
 
     const changes: PullResult['changes'] = {};
     for (const kind of kinds) {
