@@ -241,14 +241,14 @@ function EventRow({
         accessibilityRole="button"
         accessibilityState={{ expanded }}
       >
-        <View style={{ width: TIME_WIDTH }}>
-          {event.allDay ? (
-            <Text style={styles.timeStart}>All day</Text>
-          ) : (
-            <>
-              <Text style={styles.timeStart}>{clockTime(event.startsAt)}</Text>
-              <Text style={typography.tiny}>{clockTime(event.endsAt)}</Text>
-            </>
+        <View style={{ minWidth: TIME_WIDTH }}>
+          <Text style={styles.timeStart} numberOfLines={1} maxFontSizeMultiplier={2}>
+            {event.allDay ? 'All day' : clockTime(event.startsAt)}
+          </Text>
+          {event.allDay ? null : (
+            <Text style={typography.tiny} numberOfLines={1} maxFontSizeMultiplier={2}>
+              {clockTime(event.endsAt)}
+            </Text>
           )}
         </View>
 

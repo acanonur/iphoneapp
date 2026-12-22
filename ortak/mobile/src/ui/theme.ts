@@ -302,8 +302,14 @@ export function shortDate(ms: number): string {
   });
 }
 
+const digitsAt = (hour: number) =>
+  new Date(2026, 0, 1, hour).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }).replace(/\D/g, '');
+
+/** A clock with AM and PM shows the same digits at 1 and at 13. It writes "9:00 AM", without a zero in front. */
+const HOUR = digitsAt(1) === digitsAt(13) ? 'numeric' : '2-digit';
+
 export function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return new Date(ms).toLocaleTimeString(undefined, { hour: HOUR, minute: '2-digit' });
 }
 
 export function shortDateTime(ms: number): string {
