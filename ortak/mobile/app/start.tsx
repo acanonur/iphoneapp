@@ -14,6 +14,7 @@ import { count, explain } from '../src/projects/words.js';
 import { projects, useStore } from '../src/store/useStore.js';
 import { Button, Card, Divider, Field, Muted, Row, Screen, TickBox } from '../src/ui/components.js';
 import { spacing, typography } from '../src/ui/theme.js';
+import { useBusy } from '../src/util/useBusy.js';
 
 const WHAT: Record<MoveGroup, [one: string, many: string]> = {
   plans: ['plan', 'plans'],
@@ -30,6 +31,7 @@ export default function StartScreen() {
   const personal = useStore((s) => s.projects.find((project) => project.personal));
   const [name, setName] = useState('');
   const [bring, setBring] = useState<readonly MoveGroup[]>([]);
+  const { begin, end } = useBusy();
 
   const counts = useMemo(() => (personal ? countMovable(personal.entities) : null), [personal]);
   const offered = MOVE_GROUPS.filter((group) => counts && counts[group] > 0);
@@ -40,10 +42,11 @@ export default function StartScreen() {
     );
 
   function start() {
-    if (!name.trim()) return;
+    if (!name.trim() || !begin()) return;
     try {
       projects.start(name, { bring });
     } catch (error) {
+      end();
       Alert.alert('Could not start it', explain(error));
       return;
     }

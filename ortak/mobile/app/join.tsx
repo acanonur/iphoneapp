@@ -6,41 +6,53 @@
  * the invite, or is the one this app was built for. It is never asked for.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
-import { normaliseInviteCode, normaliseServerUrl, parseJoinInput } from '../../shared/src/invite.js';
+import {
+  normaliseInviteCode,
+  normaliseServerUrl,
+  parseJoinInput,
+  type JoinDetails,
+} from '../../shared/src/invite.js';
 import { explain } from '../src/projects/words.js';
 import { serviceUrl, signupSecretFor } from '../src/store/service.js';
 import { projects, useStore } from '../src/store/useStore.js';
 import { Button, Card, Field, Muted, Screen } from '../src/ui/components.js';
 import { colors, spacing, typography } from '../src/ui/theme.js';
+import { useBusy } from '../src/util/useBusy.js';
 
 export default function JoinScreen() {
   const router = useRouter();
   const link = useLocalSearchParams<{ code?: string; server?: string }>();
   const [typed, setTyped] = useState('');
   const [name, setName] = useState(useStore.getState().userName);
-  const [busy, setBusy] = useState(false);
+  const { busy, begin, end } = useBusy();
 
-  const tapped = {
+  const tapped: JoinDetails = {
     inviteCode: normaliseInviteCode(String(link.code ?? '')),
     serverUrl: normaliseServerUrl(String(link.server ?? '')),
   };
+  // A link that comes in now is what they want, whatever was typed before.
+  useEffect(() => {
+    if (tapped.inviteCode) setTyped('');
+  }, [tapped.inviteCode, tapped.serverUrl]);
+
   const invite = typed.trim() || !tapped.inviteCode ? parseJoinInput(typed) : tapped;
   const serverUrl = invite.serverUrl ?? serviceUrl;
   const host = serverUrl && serverUrl !== serviceUrl ? serverUrl.replace(/^https?:\/\//, '') : null;
 
   async function paste() {
     const text = await Clipboard.getStringAsync();
-    if (parseJoinInput(text).inviteCode) setTyped(text.trim());
-    else Alert.alert('No invite found', 'Copy the whole message you were sent, then try again.');
+    const { inviteCode, several } = parseJoinInput(text);
+    if (inviteCode) setTyped(text.trim());
+    else if (several) Alert.alert('More than one code', 'Copy only the one you want, then try again.');
+    else Alert.alert('No invite found', 'Copy the message with the link in it, or just the code, then try again.');
   }
 
   async function join() {
-    if (!invite.inviteCode || !serverUrl || !name.trim()) return;
-    setBusy(true);
+    if (!invite.inviteCode || !serverUrl || !name.trim() || !begin()) return;
     try {
       await projects.join({
         inviteCode: invite.inviteCode,
@@ -50,9 +62,21 @@ export default function JoinScreen() {
       });
       router.dismissTo('/');
     } catch (error) {
-      setBusy(false);
+      end();
       Alert.alert('Could not join', explain(error));
     }
+  }
+
+  function hint(): string {
+    if (invite.several) return 'There is more than one code in this. Leave only the one you want.';
+    if (invite.inviteCode) {
+      return serverUrl
+        ? `Code ${invite.inviteCode}`
+        : 'A code alone does not say where the project is. Paste the whole message instead.';
+    }
+    return typed.trim().length < 9
+      ? 'Whoever invited you can find it under Settings → Invite someone.'
+      : 'No code found in this yet. A code looks like ABCD-2345.';
   }
 
   return (
@@ -73,13 +97,7 @@ export default function JoinScreen() {
             onChangeText={setTyped}
             autoCapitalize="none"
             autoCorrect={false}
-            hint={
-              invite.inviteCode && !serverUrl
-                ? 'A code alone does not say where the project is. Paste the whole message instead.'
-                : invite.inviteCode
-                  ? `Code ${invite.inviteCode}`
-                  : 'Whoever invited you can find it under Settings → Invite someone.'
-            }
+            hint={hint()}
             containerStyle={{ marginBottom: spacing.sm }}
           />
           <Button label="Paste" variant="secondary" onPress={() => void paste()} style={{ alignSelf: 'flex-start' }} />
