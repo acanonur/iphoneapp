@@ -169,7 +169,7 @@ export function ChoresList() {
                 ))}
             </View>
           ) : (
-            <Muted>Tick a chore off and the split of who did what shows up here.</Muted>
+            <Muted>Once one of you ticks a chore off, the split of who did what shows up here.</Muted>
           )}
           <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             {balance.map((load) => (

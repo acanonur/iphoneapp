@@ -174,7 +174,7 @@ export function NextStep() {
   return alone ? (
     <Offer
       hint={`invite:${project.id}`}
-      title={isShared(project) ? 'Nobody else has joined yet' : 'It is just you in here'}
+      title="It is just you in here"
       body={`The people you invite see everything in ${project.name}, and nothing of your other projects.`}
     >
       <Button

@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { sameName } from '../../../shared/src/people.js';
 import { isShared, pendingCount } from '../../../shared/src/projects.js';
 import type { Member } from '../../../shared/src/types.js';
 import { lettingGo } from '../../src/calendar/useDeviceCopies.js';
@@ -163,6 +164,10 @@ function Person({ member }: { member: Member }) {
   const isMe = member.id === project.user.id;
   const { busy, begin, end } = useBusy();
 
+  // Somebody with a new phone is in here twice, and one of the two can go.
+  const twice = project.members.some((other) => other.id !== member.id && sameName(other.name, member.name));
+  const since = twice ? `since ${relativeDayInText(member.createdAt)}, ${clockTime(member.createdAt)}` : '';
+
   async function takeOut() {
     if (!begin()) return;
     try {
@@ -176,7 +181,7 @@ function Person({ member }: { member: Member }) {
   function ask() {
     Alert.alert(
       `Take ${member.name} out?`,
-      `They can no longer see ${project.name}. What they added stays. If they should not come back, make a new invite code afterwards.`,
+      `${since ? `In it ${since}. ` : ''}They can no longer see ${project.name}. What they added stays. If they should not come back, make a new invite code afterwards.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Take out', style: 'destructive', onPress: () => void takeOut() },
@@ -187,15 +192,19 @@ function Person({ member }: { member: Member }) {
   return (
     <Row style={{ minHeight: 34 }}>
       <MemberSquare name={member.name || 'Me'} color={member.color} size={26} />
-      <Text style={[typography.body, { flex: 1 }]} numberOfLines={1}>
-        {member.name ? `${member.name}${isMe ? ' (you)' : ''}` : 'You'}
-      </Text>
+      <View style={{ flex: 1 }}>
+        <Text style={typography.body} numberOfLines={1}>
+          {member.name ? `${member.name}${isMe ? ' (you)' : ''}` : 'You'}
+        </Text>
+        {since ? <Text style={typography.tiny}>{since}</Text> : null}
+      </View>
       {isMe ? null : (
         <Pressable
           onPress={ask}
           disabled={busy}
           hitSlop={10}
           accessibilityRole="button"
+          accessibilityLabel={`Take ${member.name} out${since ? `, ${since}` : ''}`}
           style={{ opacity: busy ? 0.45 : 1 }}
         >
           <Text style={typography.small}>Take out</Text>
