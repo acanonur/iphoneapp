@@ -325,6 +325,47 @@ describe('one calendar for a family', () => {
     }
   });
 
+  describe('after one of them was taken out of the project', () => {
+    let ada: Phone;
+    let ben: Phone;
+
+    beforeEach(async () => {
+      [ada, ben] = (await household('Ada', 'Ben')) as [Phone, Phone];
+      ada.plan('e1', 'Dinner');
+      ada.plan('e2', 'Flight', 48);
+      ada.plan('e3', 'School play', 72);
+      for (const phone of [ada, ben]) await phone.lookAt();
+      await ada.projects.removeMember(ada.home, ben.project.user.id);
+      await ben.sync();
+    });
+
+    const tidyUp = async (title: string): Promise<void> => {
+      const plans = Object.values(ben.project.entities.events);
+      ben.projects.edit(ben.home, 'events', [], [plans.find((plan) => plan.title === title)!.id]);
+      await ben.lookAt();
+    };
+
+    it('keeps what the others’ phones wrote, whatever that one does with the copy', async () => {
+      await tidyUp('Dinner');
+      ben.projects.keepAsOwn(ben.home);
+      await tidyUp('Flight');
+      // Somewhere else and back, so that the entry has to be found again.
+      ben.copyInto('own');
+      await ben.lookAt();
+      ben.copyInto('family');
+      await ben.lookAt();
+      await tidyUp('School play');
+      expect(ada.calendar.shows()).toEqual(['Dinner', 'Flight', 'School play']);
+    });
+
+    it('does not get back what the others have cancelled', async () => {
+      ada.projects.edit(ada.home, 'events', [], ['e1']);
+      await ada.lookAt();
+      await ben.lookAt();
+      expect(ada.calendar.shows()).toEqual(['Flight', 'School play']);
+    });
+  });
+
   it('works for a shared list in Reminders too, and leaves alone what is ticked off there', async () => {
     const [ada, ben] = (await household('Ada', 'Ben')) as [Phone, Phone];
     for (const phone of [ada, ben]) phone.copyInto(null, 'family');

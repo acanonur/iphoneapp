@@ -232,9 +232,10 @@ export class DeviceCopies {
     if (!(await target.places()).includes(place)) return this.report(id, kind.name, 'gone');
 
     for (const copy of remove) {
-      // As long as there is a plan, others may want the entry their phone made for it.
+      // The others may still want an entry that their phone made: as long as
+      // there is a plan, and in any case once this person is not with them.
       const isOver = !records.some((record) => record.id === copy.id);
-      if (isOver || !copy.foreign) await this.takeAway(target, copy.nativeId);
+      if (!copy.foreign || (isOver && this.isTogether(id))) await this.takeAway(target, copy.nativeId);
     }
     this.projects.noteCopies(kind.list, [], remove);
 
@@ -246,13 +247,16 @@ export class DeviceCopies {
     const lost: DeviceCopy[] = [];
     const note = async (): Promise<void> => {
       // A plan deleted while it was being written has to go again.
-      const homeless = this.projects.noteCopies(kind.list, written.splice(0), lost.splice(0));
-      for (const { nativeId } of homeless) await this.takeAway(target, nativeId);
+      for (const copy of this.projects.noteCopies(kind.list, written.splice(0), lost.splice(0))) {
+        if (!copy.foreign || this.isTogether(id)) await this.takeAway(target, copy.nativeId);
+      }
     };
 
     for (const { record, existing, note: copy } of todo) {
       const stray = existing ? null : take(kind, strays, record);
-      const known = existing ?? (stray && { ...copy, nativeId: stray.nativeId, foreign: isShared(project) });
+      // In a copy that somebody kept of a project, the others' plans are still theirs.
+      const foreign = isShared(project) || record.createdBy !== project.user.id;
+      const known = existing ?? (stray && { ...copy, nativeId: stray.nativeId, foreign });
       try {
         const nativeId = await this.put(kind, target, place, record, known?.nativeId ?? null, settings);
         if (nativeId) written.push({ ...(nativeId === known?.nativeId ? known : {}), ...copy, nativeId });
@@ -313,7 +317,7 @@ export class DeviceCopies {
   ): Promise<void> {
     const project = this.projects.get(id);
     const place = project && kind.place(project.phone.settings);
-    if (!project || !place || !isShared(project)) return;
+    if (!project || !place || !this.isTogether(id)) return;
     if (Date.now() - (this.compared.get(`${kind.name}:${id}`) ?? 0) < COMPARE_EVERY) return;
 
     const ahead = new Map(kind.records(project).filter(kind.ahead).map((record) => [record.id, record]));
@@ -343,6 +347,11 @@ export class DeviceCopies {
       }
     }
     this.projects.noteCopies(kind.list, taken, gone);
+  }
+
+  /** Whether there are others whose phones look after the same plans. */
+  private isTogether(id: string): boolean {
+    return Boolean(this.projects.get(id)?.share) && !this.projects.link(id).shutOut;
   }
 
   /**
@@ -381,7 +390,7 @@ export class DeviceCopies {
    */
   private async publishBusy(id: string, oldest: number): Promise<void> {
     const project = this.projects.get(id);
-    if (!project || !isShared(project) || this.projects.link(id).shutOut) return;
+    if (!project || !this.isTogether(id)) return;
     const { availabilityCalendarIds, shareBusyTitles } = project.phone.settings;
 
     const mine = (from: Project): BusyBlock[] =>

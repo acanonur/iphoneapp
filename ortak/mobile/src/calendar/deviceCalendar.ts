@@ -160,10 +160,16 @@ export async function listReminderLists(): Promise<Choice[]> {
  * It is also how Hane recognises its own entries.
  */
 const MARK = '— from Hane';
-/** Entries made by the first version said "shared in". */
-const MARKED = /— (?:shared in|from) Hane\s*$/;
+/**
+ * Not only at the very end: that is where people type when they add something
+ * in their calendar app. Entries made by the first version said "shared in".
+ */
+const MARKED = /— (?:shared in|from) Hane/;
 
 const withMark = (notes: string | null): string => [notes?.trim(), MARK].filter(Boolean).join('\n\n');
+
+/** What somebody has typed below the mark is theirs, and stays. */
+const belowMark = (notes: string | null | undefined): string => (notes ?? '').split(MARKED).slice(1).join('');
 
 const time = (value: string | Date | undefined): number => new Date(value ?? NaN).getTime();
 
@@ -229,8 +235,12 @@ export const phoneCalendar: PhoneCalendar = {
     String(await Calendar.createEventAsync(calendarId, entryFor(event, settings))),
 
   async update(nativeId, event, settings) {
-    if (!(await Calendar.getEventAsync(nativeId).catch(() => null))) return false;
-    await Calendar.updateEventAsync(nativeId, entryFor(event, settings));
+    const before = await Calendar.getEventAsync(nativeId).catch(() => null);
+    if (!before) return false;
+    await Calendar.updateEventAsync(nativeId, {
+      ...entryFor(event, settings),
+      notes: withMark(event.notes) + belowMark(before.notes),
+    });
     return true;
   },
 
@@ -313,7 +323,10 @@ export const phoneReminders: CopyTarget<TaskItem> | null =
             await Calendar.deleteReminderAsync(nativeId);
             return false;
           }
-          await Calendar.updateReminderAsync(nativeId, reminderFor(task));
+          await Calendar.updateReminderAsync(nativeId, {
+            ...reminderFor(task),
+            notes: withMark(task.notes) + belowMark(before.notes),
+          });
           return true;
         },
 
