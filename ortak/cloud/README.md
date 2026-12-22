@@ -80,7 +80,8 @@ Move to the paid plan before it comes to that. It is $5 a month, and less than $
 with ten thousand such households, both before tax. Along with it, set
 [spending limits](https://developers.cloudflare.com/billing/manage/spend-management/)
 for Workers and for Durable Objects, to keep a mistake or somebody's bad joke
-from getting expensive.
+from getting expensive. When one is reached, sharing stops until you raise it or
+the next billing period begins.
 
 ## Good to know
 
