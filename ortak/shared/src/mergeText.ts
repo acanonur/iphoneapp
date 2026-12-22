@@ -77,16 +77,48 @@ function collide(first: Change, second: Change): boolean {
   return second.from < first.to || (second.from === first.from && second.to === first.to);
 }
 
-/** What `ours` has that `theirs` does not. A line that both have added is there once. */
-function onlyIn(ours: readonly string[], theirs: readonly string[]): string[] {
-  const isNew = (line: string): boolean => !theirs.includes(line);
-  const written = ours.filter((line) => line.trim() !== '');
-  if (written.length > 0 && !written.some(isNew)) return [];
-  return ours.filter((line) => line.trim() === '' || isNew(line));
+/** Whether everything that is written in `part` is in `whole` as well, in the same order. */
+function isIn(part: readonly string[], whole: readonly string[]): boolean {
+  const written = part.filter((line) => line.trim() !== '');
+  let found = 0;
+  for (const line of whole) if (line === written[found]) found++;
+  return written.length > 0 && found === written.length;
 }
 
-/** `base` with what was changed in `ours` and what was changed in `theirs`. */
-export function mergeText(base: string, ours: string, theirs: string): string {
+/** The nearest one above a place that has something in it. */
+function lineAbove(lines: readonly string[], place: number): string | undefined {
+  let above = place - 1;
+  while (above >= 0 && lines[above]!.trim() === '') above--;
+  return lines[above];
+}
+
+/**
+ * What both have written in the same place, one after the other.
+ *
+ * It is there once as far as they began alike, or if one of them has it all.
+ * But two people can both have written a list there with "Socks" in it, and
+ * then it has to stay in both of them.
+ */
+function oneAfterTheOther(first: string[], second: string[]): string[] {
+  if (isIn(second, first)) return first;
+  if (isIn(first, second)) return second;
+  let alike = 0;
+  while (alike < second.length && first[alike] === second[alike]) alike++;
+  return [...first, ...second.slice(alike)];
+}
+
+/**
+ * `base` with what was changed in `ours` and what was changed in `theirs`.
+ *
+ * Where something is new in both, theirs comes first. Unless we have written
+ * the line above it: whoever is in the middle of a list goes on with it.
+ */
+export function mergeText(
+  base: string,
+  ours: string,
+  theirs: string,
+  isOurLine: (line: string) => boolean = () => false,
+): string {
   if (ours === base || ours === theirs) return theirs;
   if (theirs === base) return ours;
 
@@ -105,7 +137,13 @@ export function mergeText(base: string, ours: string, theirs: string): string {
       place.to = Math.max(place.to, change.to);
       change = inOrder[0] && collide(place, inOrder[0]) ? inOrder.shift() : undefined;
     }
-    merged.push(...original.slice(line, place.from), ...written.theirs, ...onlyIn(written.ours, written.theirs));
+    const above = lineAbove(original, place.from);
+    merged.push(
+      ...original.slice(line, place.from),
+      ...(above !== undefined && isOurLine(above)
+        ? oneAfterTheOther(written.ours, written.theirs)
+        : oneAfterTheOther(written.theirs, written.ours)),
+    );
     line = place.to;
   }
   merged.push(...original.slice(line));

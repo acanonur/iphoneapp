@@ -340,6 +340,22 @@ class SentNotes {
   }
 }
 
+/** Which lines of the notes were written on this phone, as long as the app has been running. */
+class OwnLines {
+  private readonly lines = new Map<string, Set<string>>();
+
+  add(note: string, before: string, after: string): void {
+    const known = new Set(before.split('\n'));
+    const own = this.lines.get(note) ?? new Set();
+    for (const line of after.split('\n')) if (!known.has(line)) own.add(line);
+    this.lines.set(note, own);
+  }
+
+  includes(note: string, line: string): boolean {
+    return this.lines.get(note)?.has(line) ?? false;
+  }
+}
+
 /** What there is only one of in a note, in contrast to the lines of its text. */
 const NOTE_VALUES = ['title', 'tags', 'pinned', 'exportedAt', 'linkedEventId'];
 
@@ -351,13 +367,15 @@ function withBothChanges(
   origin: ProjectRecord | undefined,
   ours: ProjectRecord,
   theirs: ProjectRecord,
+  ownLines: OwnLines,
 ): ProjectRecord | null {
   const both: ProjectRecord = { ...theirs };
   const [later, earlier] = ours.updatedAt > theirs.updatedAt ? [ours, theirs] : [theirs, ours];
   for (const field of NOTE_VALUES) {
     both[field] = mergeValue(origin?.[field], later[field], earlier[field]);
   }
-  both.body = mergeText(String(origin?.body ?? ''), String(ours.body ?? ''), String(theirs.body ?? ''));
+  const text = (note: ProjectRecord | undefined): string => String(note?.body ?? '');
+  both.body = mergeText(text(origin), text(ours), text(theirs), (line) => ownLines.includes(ours.id, line));
   if (same(both, theirs)) return null;
   return { ...withinLimits('notes', both), updatedAt: Math.max(ours.updatedAt, theirs.updatedAt + 1) };
 }
@@ -381,6 +399,7 @@ function afterNews(
   origin: ProjectRecord | undefined,
   ours: ProjectRecord,
   theirs: ProjectRecord,
+  ownLines: OwnLines,
 ): ProjectRecord | null {
   if (ours.deleted) return !theirs.deleted && isGone(origin, ours, theirs) ? ours : null;
   if (theirs.deleted) {
@@ -388,14 +407,20 @@ function afterNews(
     return { ...ours, rev: theirs.rev, updatedAt: Math.max(ours.updatedAt, theirs.updatedAt + 1) };
   }
   // What is older than that cannot have been made from it.
-  return withBothChanges(origin && origin.updatedAt <= theirs.updatedAt ? origin : undefined, ours, theirs);
+  const from = origin && origin.updatedAt <= theirs.updatedAt ? origin : undefined;
+  return withBothChanges(from, ours, theirs, ownLines);
 }
 
 /** The kinds of records that are in a ledger, and gone when it is. */
 const IN_A_LEDGER: readonly EntityKind[] = ['tripMembers', 'expenses', 'settlements'];
 
 /** Apply news from the server. Returns the same object if there was none. */
-function withNews(project: Project & { share: Share }, answer: PullAnswer, unanswered: SentNotes): Project {
+function withNews(
+  project: Project & { share: Share },
+  answer: PullAnswer,
+  unanswered: SentNotes,
+  ownLines: OwnLines,
+): Project {
   let next: Project & { share: Share } = project;
 
   for (const kind of PROJECT_KINDS) {
@@ -419,7 +444,7 @@ function withNews(project: Project & { share: Share }, answer: PullAnswer, unans
       const hasArrived = isOurs && queued?.updatedAt === row.updatedAt;
       if (kind === 'notes' && queued && !hasArrived) {
         const origin = isOurs ? row : noteOrigins[row.id];
-        const left = afterNews(origin, queued, row);
+        const left = afterNews(origin, queued, row, ownLines);
         if (left) {
           queue[row.id] = left;
           if (!left.deleted) live[row.id] = left;
@@ -614,6 +639,7 @@ export class Projects {
   private readonly sharing = new Map<string, Promise<void>>();
   private readonly joining = new Map<string, Promise<Project>>();
   private readonly unanswered = new Map<string, SentNotes>();
+  private readonly ownLines = new OwnLines();
   /** The notes that are open on this phone, and how to save what was just typed in them. */
   readonly openNotes = new Map<string, () => void>();
 
@@ -774,8 +800,19 @@ export class Projects {
   ): void {
     const project = this.byId.get(id);
     if (!project || (rows.length === 0 && gone.length === 0)) return;
+    if (project.share && kind === 'notes') {
+      for (const { id: note, body } of rows) {
+        const before = project.entities.notes[note]?.body;
+        if (typeof body === 'string') this.ownLines.add(note, String(before ?? ''), body);
+      }
+    }
     this.put(withEdits(project, kind, rows, gone));
     if (project.share) this.syncSoon(id);
+  }
+
+  /** Whether a line of a note was written on this phone. */
+  hasWritten(note: string, line: string): boolean {
+    return this.ownLines.includes(note, line);
   }
 
   /** Change what this phone does with a project's plans and to-dos. */
@@ -1310,7 +1347,7 @@ export class Projects {
         this.put(startedOver(project));
         continue;
       }
-      const next = withNews(project, news, this.unanswered.get(id) ?? new SentNotes());
+      const next = withNews(project, news, this.unanswered.get(id) ?? new SentNotes(), this.ownLines);
       if (next !== project) this.put(next);
       if (!answer.more || answer.rev <= since) return;
     }

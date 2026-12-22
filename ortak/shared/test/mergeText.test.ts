@@ -53,6 +53,26 @@ describe('two people writing in one note', () => {
   it('has a line once that both have added', () => {
     expect(mergeText('', 'Milk\nBread', 'Milk\nEggs')).toBe(lines('Milk', 'Eggs', 'Bread'));
     expect(mergeText('a', 'a\n\nMilk', 'a\n\nMilk\nEggs')).toBe(lines('a', '', 'Milk', 'Eggs'));
+    expect(mergeText('a', 'a\nTent\nMilk\nHats', 'a\nMilk')).toBe(lines('a', 'Tent', 'Milk', 'Hats'));
+  });
+
+  it('leaves the same things on both of two lists', () => {
+    const ada = lines('Friday at 8', 'Ada:', 'Socks', 'Toothbrush', 'Charger');
+    const deniz = lines('Friday at 8', 'Deniz:', 'Socks', 'Toothbrush', 'Razor');
+    expect(mergeText('Friday at 8', deniz, ada)).toBe(
+      lines('Friday at 8', 'Ada:', 'Socks', 'Toothbrush', 'Charger', 'Deniz:', 'Socks', 'Toothbrush', 'Razor'),
+    );
+  });
+
+  it('lets whoever wrote the line above go on right below it', () => {
+    const base = lines('Friday at 8', 'Ada:');
+    const ada = lines(base, 'Socks');
+    const deniz = lines(base, '', 'Deniz:');
+    const isAdas = (line: string): boolean => line === 'Ada:';
+    expect(mergeText(base, ada, deniz, isAdas)).toBe(lines(base, 'Socks', '', 'Deniz:'));
+    expect(mergeText(base, deniz, ada, () => false)).toBe(lines(base, 'Socks', '', 'Deniz:'));
+    // Also if there was an empty one already, and both have begun in that.
+    expect(mergeText(`${base}\n`, ada, lines(base, 'Deniz:'), isAdas)).toBe(lines(base, 'Socks', 'Deniz:'));
   });
 
   it('loses nothing that was written, whatever was done to the note', () => {

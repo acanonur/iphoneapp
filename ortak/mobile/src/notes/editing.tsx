@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ComponentProps } from 'react';
 import type { TextInput } from 'react-native';
-import { followPlace, mergeValue } from '../../../shared/src/mergeText.js';
+import { followPlace, mergeText, mergeValue } from '../../../shared/src/mergeText.js';
 import { SharedField, endOfTyping } from '../../../shared/src/sharedField.js';
 import type { NoteItem } from '../../../shared/src/types.js';
 import { projects } from '../store/useStore.js';
@@ -28,7 +28,9 @@ export function useNoteEditor(projectId: string, note: NoteItem | undefined): No
   const [, redraw] = useReducer((times: number) => times + 1, 0);
   const [{ title, body }] = useState(() => ({
     title: new SharedField(note?.title ?? '', mergeValue<string>),
-    body: new SharedField(note?.body ?? ''),
+    body: new SharedField(note?.body ?? '', (base, ours, theirs) =>
+      mergeText(base, ours, theirs, (line) => projects.hasWritten(note?.id ?? '', line)),
+    ),
   }));
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const hasWritten = useRef(false);

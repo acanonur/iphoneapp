@@ -463,6 +463,32 @@ export function phonesContract(server: { url: () => string }): void {
       expect(deniz.note('n1')).toBe(ada.note('n1'));
     });
 
+    it('keeps two lists apart that are written at the same time', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Friday at 8' });
+      await settle(ada, deniz);
+
+      // Line by line, each below their own last one, and always before hearing
+      // of the other's.
+      const last = new Map([ada, deniz].map((phone) => [phone, 'Friday at 8']));
+      const write = (phone: Phone, line: string): void => {
+        const body = String(phone.note('n1')).split('\n');
+        const heading = Math.max(0, body.indexOf(phone === ada ? 'Ada:' : 'Deniz:'));
+        body.splice(body.indexOf(last.get(phone)!, heading) + 1, 0, line);
+        phone.edit('notes', { id: 'n1', body: body.join('\n') });
+        last.set(phone, line);
+      };
+      for (const [adas, denizs] of [['Ada:', 'Deniz:'], ['Socks', 'Socks'], ['Charger', 'Razor']] as const) {
+        write(ada, adas);
+        write(deniz, denizs);
+        await ada.sync();
+        await deniz.sync();
+      }
+      await settle(ada, deniz);
+      const lists = ['Ada:', 'Socks', 'Charger', 'Deniz:', 'Socks', 'Razor'];
+      for (const phone of [ada, deniz]) expect(phone.note('n1')).toBe(['Friday at 8', ...lists].join('\n'));
+    });
+
     it('knows its own writing again when no answer had come', async () => {
       const { ada, deniz } = await together();
       ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Tent' });
@@ -522,8 +548,10 @@ export function phonesContract(server: { url: () => string }): void {
       await deniz.sync();
       write(ada, 'Tent\nSun cream', when === 'later' ? 3 : 1);
       await settle(ada, deniz);
+      // Until the app is started again, it knows that "Tent" was hers to go on from.
+      const both = restart ? 'Tent\nPassports\nSun cream' : 'Tent\nSun cream\nPassports';
       for (const phone of [ada, deniz]) {
-        expect(phone.note('n1')).toBe('Tent\nPassports\nSun cream');
+        expect(phone.note('n1')).toBe(both);
         expect(pendingCount(phone.active)).toBe(0);
       }
     });
