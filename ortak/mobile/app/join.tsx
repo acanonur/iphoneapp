@@ -6,7 +6,7 @@
  * the invite, or is the one this app was built for. It is never asked for.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
@@ -40,6 +40,9 @@ export default function JoinScreen() {
   }, [tapped.inviteCode, tapped.serverUrl]);
 
   const invite = typed.trim() || !tapped.inviteCode ? parseJoinInput(typed) : tapped;
+  /** Another invite can be tapped while the last one is still under way. */
+  const shown = useRef<string | null>(null);
+  shown.current = invite.inviteCode;
   const serverUrl = invite.serverUrl ?? serviceUrl;
   const host = serverUrl && serverUrl !== serviceUrl ? serverUrl.replace(/^https?:\/\//, '') : null;
 
@@ -53,6 +56,7 @@ export default function JoinScreen() {
 
   async function join() {
     if (!invite.inviteCode || !serverUrl || !name.trim() || !begin()) return;
+    const isReplaced = () => shown.current !== null && shown.current !== invite.inviteCode;
     try {
       await projects.join({
         inviteCode: invite.inviteCode,
@@ -60,10 +64,11 @@ export default function JoinScreen() {
         userName: name,
         signupSecret: signupSecretFor(serverUrl),
       });
-      router.dismissTo('/');
+      if (isReplaced()) end();
+      else router.dismissTo('/');
     } catch (error) {
       end();
-      Alert.alert('Could not join', explain(error));
+      if (!isReplaced()) Alert.alert('Could not join', explain(error));
     }
   }
 

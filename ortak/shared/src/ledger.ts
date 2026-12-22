@@ -25,7 +25,8 @@ const idFor = (prefix: string, ...madeOf: unknown[]): string =>
  * out by mistake, is a new member. On the ledger they are still who they were,
  * with all they owe, so that entry becomes theirs again. Not if there is more
  * than one it could be: being on the list twice is better than having somebody
- * else's debts.
+ * else's debts. For the same reason the app asks first, because a newcomer can
+ * have the same name.
  */
 export function participantFor(
   tripId: string,

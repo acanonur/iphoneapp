@@ -27,11 +27,10 @@ import {
   takeShare,
   textOf,
   useWaitingShares,
+  type Destination,
 } from '../src/share/incoming.js';
 import { Button, Card, Tag, Field, Muted, NoticeCard, Row, Screen } from '../src/ui/components.js';
 import { spacing, typography } from '../src/ui/theme.js';
-
-type Destination = 'note' | 'link' | 'task' | 'shopping' | 'archive';
 
 const DESTINATIONS: { value: Destination; label: string }[] = [
   { value: 'note', label: '📝 Note' },
@@ -71,10 +70,10 @@ export default function CaptureScreen() {
     if (!next) return;
     takeShare(next);
     shown.current += 1;
-    setProjectId(projects.active.id);
+    setProjectId((projects.get(next.chosen?.projectId ?? '') ?? projects.active).id);
     setText(textOf(next));
     setTitle(next.title ?? '');
-    setDestination(classifyShare(next));
+    setDestination(next.chosen?.destination ?? classifyShare(next));
     setSaved(false);
     end();
   }, [next]);
@@ -89,15 +88,17 @@ export default function CaptureScreen() {
   );
 
   // Whoever joins a project from a link lands on Today, and all pages in between
-  // are closed. What is on this one then comes up again there.
+  // are closed. What is on this one then comes up again there, and still goes
+  // where it was going: not to the people in the project just joined.
   useEffect(
     () =>
       navigation.addListener('beforeRemove', ({ data }) => {
         if (unsaved && data.action.type === 'POP_TO') {
-          giveBackShare({ title, text, url: null, files: [], source: null });
+          const chosen = { projectId, destination };
+          giveBackShare({ title, text, url: null, files: [], source: null, chosen });
         }
       }),
-    [navigation, unsaved, title, text],
+    [navigation, unsaved, title, text, projectId, destination],
   );
 
   async function paste() {

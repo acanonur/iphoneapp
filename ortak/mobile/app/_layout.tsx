@@ -63,7 +63,8 @@ export default function RootLayout() {
       takeShare(exported);
       router.push({ pathname: '/import', params: { fileUri: path, fileName } });
     } else if (segments[0] !== 'capture') {
-      router.push('/capture');
+      // Not `push`: this can run twice before the page is there.
+      router.navigate('/capture');
     }
   }, [waiting, open, segments, router]);
 

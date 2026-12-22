@@ -30,9 +30,13 @@ export interface SharedFile {
   path: string;
 }
 
+/** What something can be saved as. */
+export type Destination = 'note' | 'link' | 'task' | 'shopping' | 'archive';
+
 export interface SharedPayload {
-  /** Only for one that is given back, with what was typed in the meantime. */
+  /** Only for one that is given back, with what was typed and chosen in the meantime. */
   title?: string;
+  chosen?: { projectId: string; destination: Destination };
   text: string | null;
   url: string | null;
   /** Files that came with the share — a WhatsApp export lands here. */

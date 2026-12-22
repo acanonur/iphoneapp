@@ -16,7 +16,7 @@ import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { deletePayment, guestFor, participantFor, payDebt } from '../../../shared/src/ledger.js';
 import { summarizeTrip, type Transfer } from '../../../shared/src/split.js';
 import { formatCents, parseAmountToCents } from '../../../shared/src/money.js';
-import type { Expense, Settlement, SplitMode, Trip, TripMember } from '../../../shared/src/types.js';
+import type { Expense, Member, Settlement, SplitMode, Trip, TripMember } from '../../../shared/src/types.js';
 import { MemberSquare, Button, Card, Tag, Field, Muted, Row } from '../../src/ui/components.js';
 import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { colors, fonts, memberInk, relativeDay, spacing, typography } from '../../src/ui/theme.js';
@@ -89,6 +89,27 @@ export default function TripScreen() {
     if (!newMember.trim()) return;
     store.upsert('tripMembers', guestFor(trip!.id, newMember, members, memberInk(2 + guests.length)));
     setNewMember('');
+  }
+
+  /** Whoever comes back goes on where they stopped. But somebody new can have the same name. */
+  function putOn(person: Member) {
+    const put = (participants: TripMember[]) =>
+      store.upsert('tripMembers', participantFor(trip!.id, person, participants, store.members));
+    const { id } = participantFor(trip!.id, person, members, store.members);
+    const before = members.find((member) => member.id === id);
+    if (!before) return put(members);
+
+    const me = person.id === store.user.id;
+    Alert.alert(
+      me ? 'Were you on this ledger before?' : `Is this the same ${person.name}?`,
+      `Somebody called ${before.name} was on it and has left the project. ${
+        me ? 'If that was you, what you paid and owe stays yours.' : 'If it is the same person, what they paid and owe stays theirs.'
+      }`,
+      [
+        { text: me ? 'No' : 'Somebody else', onPress: () => put([]) },
+        { text: me ? 'Yes' : 'The same', onPress: () => put(members) },
+      ],
+    );
   }
 
   function askIfPaid(transfer: Transfer, says: string) {
@@ -256,9 +277,7 @@ export default function TripScreen() {
             <Tag
               key={person.id}
               label={`+ ${person.id === store.user.id ? 'You' : person.name}`}
-              onPress={() =>
-                store.upsert('tripMembers', participantFor(trip.id, person, members, store.members))
-              }
+              onPress={() => putOn(person)}
             />
           ))}
         </Row>
