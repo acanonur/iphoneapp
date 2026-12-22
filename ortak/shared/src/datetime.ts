@@ -154,6 +154,7 @@ const END = "(?![\\p{L}\\p{N}]|['’]\\p{L})";
 /** Where a number begins that is neither the rest of another one nor a price. */
 const NUMBER = '(?<![\\p{L}\\p{N}.,:/+#€$£₺-]|[€$£₺]\\s)';
 const DASH = '[-–—]';
+const UNTIL = `(?:${DASH}|(?:to|until|till|through|thru|bis)(?=\\s))`;
 /** What Turkish puts behind a time: 14:00'te, 14:00 gibi. */
 const AT = "(?:['’]?(?:de|da|te|ta))?";
 const ABOUT = `(?:\\s+(?:gibi|civarı(?:nda)?|sularında)${END})?`;
@@ -165,7 +166,7 @@ const clock = (n: 1 | 2): string =>
 
 const CLOCK_RANGE = new RegExp(
   `${NUMBER}(?:(?<lead>from|von|between|zwischen|at|um|saat)\\s+)?${clock(1)}\\s*` +
-    `(?<joint>${DASH}|(?:to|until|till|bis|and|und|ile|ila|ve)(?=\\s))\\s*${clock(2)}${AT}${END}${ABOUT}(?<between>\\s+arası(?:nda)?${END})?`,
+    `(?<joint>${UNTIL}|(?:and|und|ile|ila|ve)(?=\\s))\\s*${clock(2)}${AT}${END}${ABOUT}(?<between>\\s+arası(?:nda)?${END})?`,
   'gu',
 );
 const TIME_LEAD = '(?:(?<lead>at|um|saat|gegen|around|circa|ca\\.?|etwa|@)\\s*)?';
@@ -254,16 +255,17 @@ const NTH = '(?:\\.|st|nd|rd|th)?';
 const OF = `(?:${NTH}\\s*(?:of\\s+)?|-)`;
 /** 16 august, 16. August, 16-Aug-2027, 3-5 january, from the 3rd to the 5th of january. */
 const DAY_AND_MONTH = new RegExp(
-  `${NUMBER}(?:(?<first>\\d{1,2})${NTH}\\s*(?:${DASH}|[/&]|to|bis|and|und|ve|ile|ila)\\s*(?:(?:the|zum|dem|den)\\s+)?)?(?<day>\\d{1,2})${OF}(?<month>${anyOf(MONTHS)})(?:['’](?:de|da|te|ta))?${END}(?:\\.(?=[\\s,]|$))?(?:-(?=\\d{4}))?${YEAR}`,
+  `${NUMBER}(?:(?<first>\\d{1,2})${NTH}\\s*(?:${UNTIL}|[/&]|and|und|ve|ile|ila)\\s*(?:(?:the|zum|dem|den)\\s+)?)?(?<day>\\d{1,2})${OF}(?<month>${anyOf(MONTHS)})(?:['’](?:de|da|te|ta))?${END}(?:\\.(?=[\\s,]|$))?(?:-(?=\\d{4}))?${YEAR}`,
   'gu',
 );
 /** august 16, which only English says: in Turkish and German the number would count what comes next. */
 const ENGLISH_MONTHS = 'january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept?|october|oct|november|nov|december|dec';
 const MONTH_AND_DAY = new RegExp(
   `${BEGIN}(?<month>${ENGLISH_MONTHS})\\.?\\s+` +
-    `(?<day>\\d{1,2})(?:st|nd|rd|th)?${END}(?!\\d|[:.]\\d)(?:\\s*(?:${DASH}|/|to|through|thru)\\s*(?<last>\\d{1,2})(?!\\d|[:.]\\d|${OF}(?:${anyOf(MONTHS)})${END}))?${YEAR}`,
+    `(?<day>\\d{1,2})(?:st|nd|rd|th)?${END}(?!\\d|[:.]\\d)(?:\\s*(?:${UNTIL}|/)\\s*(?<last>\\d{1,2})(?!\\d|[:.]\\d|${OF}(?:${anyOf(MONTHS)})${END}))?${YEAR}`,
   'gu',
 );
+const NO_DAY_BEHIND = new RegExp(`(?:^|\\s)(?:at|@|um|saat|(?:${ENGLISH_MONTHS})\\.?)\\s+$`, 'u');
 /** "from 3 to 10 january" counts days. In "from 9 to 5 january 14" the month has a day of its own. */
 const MONTH_BEHIND = new RegExp(
   `^\\s*(?:of\\s+)?(?!(?:${ENGLISH_MONTHS})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?${END}(?![:.]\\d))(?:${anyOf(MONTHS)})${END}`,
@@ -301,12 +303,11 @@ const TELLING = new RegExp(
   'u',
 );
 const TELLING_BEHIND = new RegExp(`^\\s+(?:kadar|önce|sonra|itibaren)${END}`, 'u');
-const UNTIL = `(?:${DASH}|(?:to|until|till|through|thru|bis)(?=\\s))`;
 const JOINT = `(?:[/&+,]|${UNTIL}|(?:and|und|ve|or|oder|veya|ile)(?=\\s))`;
 const AND_THEN = new RegExp(`^\\s*${JOINT}\\s*(?:(?:zum|the|de[rnm])\\s+)?`, 'u');
 /** "friday and saturday", "24.12.-27.12.", "8:00 and 20:00": a plan has one of them, the title says the rest. */
 const MORE_DAYS = new RegExp(
-  `${AND_THEN.source}(?:(?:${anyOf(ALL_WEEKDAYS)}|${anyOf(RELATIVE_DAYS)})${END}|\\d{1,2}(?:\\.(?:0?[1-9]|1[0-2])(?!\\d)|/\\d)|\\d{1,2}${OF}(?:${anyOf(MONTHS)})${END}|(?:${ENGLISH_MONTHS})\\s+\\d)`,
+  `${AND_THEN.source}(?:(?:${anyOf(ALL_WEEKDAYS)}|${anyOf(RELATIVE_DAYS)})${END}|\\d{1,2}(?:\\.(?:0?[1-9]|1[0-2])(?!\\d)|/\\d)|\\d{1,2}${OF}(?:${anyOf(MONTHS)})${END}|(?:${ENGLISH_MONTHS})\\s+\\d|\\d{4}-\\d)`,
   'u',
 );
 /** "Mo, Mi, " and "Di/", in front of the day that has the time behind it. */
@@ -433,6 +434,8 @@ class Reading {
   /** For looking things up: lower case without addresses, and every letter still in its place. */
   readonly lower: string;
   readonly matched: EventDraft['matched'] = [];
+  /** Whether there is a date in it that is over, or cannot be. */
+  hasOtherDay = false;
   private readonly understood: boolean[];
   private readonly inTitle: boolean[];
 
@@ -609,7 +612,9 @@ function readClearTimes(reading: Reading): Times | null {
       ((isBetween || /^(?:from|von)$/.test(lead ?? '')) && !MONTH_BEHIND.test(reading.after(found))) ||
       /^(?:um|saat)$/.test(lead ?? '') ||
       [1, 2].some((n) => found.groups[`point${n}`] === ':' || found.groups[`mark${n}`]);
-    if (!isSure || (/^(?:and|und|ve|ile|ila)$/.test(joint!) && !isBetween)) continue;
+    // "from 3.01 to 10.01" is in January. Nobody plans to the minute.
+    const isDates = [1, 2].every((n) => found.groups[`point${n}`] === '.' && /^(?:0[1-46-9]|1[12])$/.test(found.groups[`minute${n}`]!));
+    if (!isSure || isDates || (/^(?:and|und|ve|ile|ila)$/.test(joint!) && !isBetween)) continue;
     const times = readRange(reading, found);
     if (times) return times;
   }
@@ -924,9 +929,13 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
   const isLed = (found: Span) => /(?:^|\s)(?:on|am|den|dem|zum|bis|vom|ab|until|till)\s+$/.test(reading.before(found));
   const weekdayBeside = (found: Span): number | undefined =>
     ALL_WEEKDAYS[(WEEKDAY_BEFORE.exec(reading.before(found)) ?? WEEKDAY_BEHIND.exec(reading.after(found)))?.[1] ?? ''];
+  const isOther = () => {
+    reading.hasOtherDay = true;
+    return null;
+  };
   const asDate = (found: Span, at: number, more = false): FoundDay | null => {
     // "Mon 21 Dec", said on the 22nd, was yesterday and is not in a year. With "tuesday 24.12." nobody knows which one is meant.
-    if (SOME_OTHER_DATE.test(reading.before(found)) || (weekdayBeside(found) ?? weekdayOf(at)) !== weekdayOf(at)) return null;
+    if (SOME_OTHER_DATE.test(reading.before(found)) || (weekdayBeside(found) ?? weekdayOf(at)) !== weekdayOf(at)) return isOther();
     const behind = reading.after(found);
     // In "24.12., 9.10" the first has the dot of a day, and the other is ten past nine.
     const isTime = reading.lower[found.end - 1] === '.' && /^,\s*\d{1,2}\.\d\d(?![\d.])/.test(behind);
@@ -934,7 +943,7 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
     // "21.12. - 02.01." has begun as well, because the last day comes before the next first one. And that one is no time.
     const joint = AND_THEN.exec(behind)![0].length;
     const last = findWrittenDate(new Reading(behind.slice(joint, joint + 40)), today, dateOrder, null);
-    if (last && last.at < at) return null;
+    if (last && last.at < at) return isOther();
     return { start: found.start, end: found.end + (last?.start === 0 ? joint + last.end : 0), at, kind: 'date', more: true };
   };
 
@@ -967,8 +976,8 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
   for (const found of reading.all(DAY_AND_MONTH)) {
     const { first, day, month, year } = found.groups;
     const at = dayOf(year, MONTHS[month!]!, Number(first ?? day), Number(day));
-    // "28 to 2 january" begins in another month, and "at 5 may I call" is no day in May.
-    if (at === null || Number(first) > Number(day) || /(?:^|\s)(?:at|@|um|saat)\s+$/.test(reading.before(found))) continue;
+    // "28 to 2 january" begins in another month, "at 5 may I call" is no day in May, and "dec 28-jan 3" none in January.
+    if (at === null || Number(first) > Number(day) || NO_DAY_BEHIND.test(reading.before(found))) continue;
     return asDate(found, at, first !== undefined);
   }
 
@@ -1036,8 +1045,8 @@ function readDuration(reading: Reading): number | null {
 }
 
 /** Whether the text names a day that was not understood. "Christmas dinner tonight" is today all the same. */
-function namesOtherDay({ text, lower }: Reading): boolean {
-  return (OTHER_DAY.test(lower) || LONELY_SHORT_DAY.test(text)) && !SAYS_TODAY.test(lower);
+function namesOtherDay({ text, lower, hasOtherDay }: Reading): boolean {
+  return hasOtherDay || ((OTHER_DAY.test(lower) || LONELY_SHORT_DAY.test(text)) && !SAYS_TODAY.test(lower));
 }
 
 export function parseQuickAdd(input: string, options: QuickAddOptions = {}): EventDraft {

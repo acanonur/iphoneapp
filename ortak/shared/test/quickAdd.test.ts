@@ -75,7 +75,7 @@ describe('what stays a to-do, with every word', () => {
     ],
     'days that have begun': [
       'Ben away 20-27 december', 'Ben away from dec 20 to jan 3', 'Urlaub 20.12. - 03.01.', 'Schulferien 21.12.2026 - 02.01.2027',
-      'okul tatili 20 aralık - 3 ocak', 'closed the 20th to the 27th', 'course dec 21 - 3 jan',
+      'okul tatili 20 aralık - 3 ocak', 'closed the 20th to the 27th', 'course dec 21 - 3 jan', 'Weihnachtsmarkt 1.12 - 23.12 ab 17 Uhr',
     ],
     'days counted from another one': [
       '3 days before 24.12. buy gifts', 'two weeks after 3 january', 'the day before friday', 'eine Woche vor Freitag', '3 Tage nach dem 4.1.',
@@ -431,6 +431,16 @@ describe('days', () => {
     );
   });
 
+  it('takes the first of the days from one to another, and leaves both in the title', () => {
+    const ranges = [
+      '24.12. - 2.1.', '24.12.-02.01.', '24/12 - 2/1', '24.12.2026 bis 02.01.2027', '2026-12-24 to 2027-01-02', '24 dec to 2 jan',
+      'dec 24-jan 2', 'December 24th until January 2nd', '24-Dec-2026 - 2-Jan-2027', 'the 24th of December to the 2nd of January',
+      'dec 24 through 2 jan', 'vom 24. Dezember bis zum 2. Januar', '24 aralık - 2 ocak',
+    ];
+    check(Object.fromEntries(ranges.map((range) => [`holiday ${range}`, `holiday ${range} | Thu 24 Dec`])));
+    check(Object.fromEntries(ranges.map((range) => [`${range}, 17:00 party`, `${range} party | Thu 24 Dec 17:00-18:00`])));
+  });
+
   it('takes a range in front of a month for days, not for hours', () => {
     check({
       'holiday from 3 to 10 january': 'holiday from 3 to 10 january | Sun 03 Jan 2027',
@@ -438,6 +448,7 @@ describe('days', () => {
       'holiday from the 3rd to the 10th of january': 'holiday from the 3rd to the 10th of january | Sun 03 Jan 2027',
       'camp from 2 to 4 january 5pm': 'camp from 2 to 4 january | Sat 02 Jan 2027 17:00-18:00',
       'Urlaub von 3 bis 10 Januar': 'Urlaub von 3 bis 10 Januar | Sun 03 Jan 2027',
+      'Urlaub von 3.01 bis 10.01': 'Urlaub von 3.01 bis 10.01 | Sun 03 Jan 2027',
       'Urlaub vom 3. bis zum 10. Januar': 'Urlaub vom 3. bis zum 10. Januar | Sun 03 Jan 2027',
       '3 ile 10 ocak arası tatil': '3 ile 10 ocak arası tatil | Sun 03 Jan 2027',
       // It begins in December, which is not what it says.
