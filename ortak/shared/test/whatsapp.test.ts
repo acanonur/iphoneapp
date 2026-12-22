@@ -227,8 +227,8 @@ describe('parseWhatsAppExport — import bookkeeping', () => {
     expect(result.messages[0]!.body).toBe('hi');
   });
 
-  it('drops lines with an impossible timestamp instead of crashing', () => {
-    const result = parseWhatsAppExport('16.99.2025, 14:03 - A: bad month\n16.08.2025, 14:04 - A: fine');
+  it.each(['16.99.2025', '16.08.1025'])('drops a line from %s instead of crashing', (date) => {
+    const result = parseWhatsAppExport(`${date}, 14:03 - A: bad date\n16.08.2025, 14:04 - A: fine`);
     expect(result.messages).toHaveLength(1);
     expect(result.messages[0]!.body).toBe('fine');
     expect(result.warnings.join(' ')).toMatch(/unreadable timestamp/);

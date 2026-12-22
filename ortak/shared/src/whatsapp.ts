@@ -239,6 +239,8 @@ function toEpochMs(h: HeaderMatch, order: DateOrder, offset: UtcOffset): number 
   }
 
   if (year < 100) year += year < 70 ? 2000 : 1900;
+  // Nothing was sent then, and a server takes no such date.
+  if (year < 1901 || year > 2199) return null;
 
   let hour = h.hour;
   const mer = h.meridiem?.toLowerCase().replace(/\./g, '');
