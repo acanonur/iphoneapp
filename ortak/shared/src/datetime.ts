@@ -284,7 +284,7 @@ const DURATION = new RegExp(
 const leads = (words: string): RegExp => new RegExp(`${BEGIN}(?:(?:${words})\\s+)+$`, 'u');
 const WEEKDAY_LEADS = `on|this|am|den|diesen|bu|${NEXT}|${COMING}`;
 const LEADS: Record<string, RegExp> = {
-  date: leads('on|the|am|den'),
+  date: leads('on|the|am|de[rnm]'),
   weekday: leads(WEEKDAY_LEADS),
   daypart: leads('this|in the|at|on|am|in der|gegen|bu'),
 };
@@ -307,7 +307,7 @@ const MORE_DAYS = new RegExp(
 );
 const MORE_TIMES = new RegExp(`^\\s*${JOINT}\\s*\\d{1,2}(?:[:.]\\d\\d|\\s*(?:am|pm|uhr)${END})`, 'u');
 /** All there may be between two things that belong together: "friday at 9.30", "8 in the evening". */
-const NOTHING_MUCH = /^(?:[\s,;:()–—-]|(?:on|at|am|um|the|in|der|den|this|bu|saat|gegen|from|von|around)(?=\s))*$/;
+const NOTHING_MUCH = /^(?:[\s,;:()–—-]|(?:on|at|am|um|the|in|de[rnm]|this|bu|saat|gegen|from|von|around)(?=\s))*$/;
 
 /** "heute morgen" and "freitag morgen" are mornings. On its own, "morgen" is tomorrow. */
 const IN_THE_MORNING = new RegExp(`(?:^|\\s)(?:heute|gestern|am|jeden|nächsten|${GERMAN_DAYS})\\s*$`, 'u');
@@ -344,6 +344,20 @@ const OTHER_WEEKS = [
   `(?:in|vor) (?:\\S+ ){0,3}(?:days?|weeks?|months?|years?|tagen?|wochen?|monat(?:en)?|jahr(?:en)?)|(?:after|before|nach|vor) (?:${HOLIDAYS})`,
 ].join('|');
 const OTHER_WEEK = new RegExp(`${BEGIN}(?:${OTHER_WEEKS})${END}`, 'u');
+/** What can only be a date, whether it is still to come, long gone, or does not exist. */
+const DATES = [
+  `\\d{1,2}(?:st|nd|rd|th|\\.)? (?:of )?(?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)})\\.? (?:\\d{1,2}(?:st|nd|rd|th)?,? )?(?:19|20)\\d\\d`,
+  '(?:january|february|october|november|december|feb|oct|nov|dec)\\.? \\d{1,2}(?:st|nd|rd|th)?',
+  '\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}(?<mark>[-/.])\\d{1,2}\\k<mark>\\d{2,4}|\\d{1,2}\\.(?:0?[1-9]|1[0-2])\\.',
+].join('|');
+/** "monday 21/12/2026", "Fri Jan 15" and "friday the 13th": the date tells which one it is. */
+const DATE_BEHIND = new RegExp(
+  `^,?\\s+(?:(?:${ENGLISH_MONTHS})\\.?\\s+\\d|(?:(?:the|de[rnm])\\s+)?(?:${DATES})${END}|(?:the|de[rnm])\\s+\\d{1,2}(?:st|nd|rd|th|\\.)${END})`,
+  'u',
+);
+const DATE_BEFORE = new RegExp(`${BEGIN}(?:${DATES}),?\\s+$`, 'u');
+const WEEKDAY_BEHIND = new RegExp(`^,?\\s+(${anyOf(WEEKDAYS)})${END}`, 'u');
+const WEEKDAY_BEFORE = new RegExp(`${BEGIN}(${anyOf(ALL_WEEKDAYS)})[\\s.,(]+(?:(?:the|de[rnm])\\s+)?$`, 'u');
 /**
  * Days that a text names, but that are not looked up: what is over, holidays,
  * whole weeks and months, and dates that do not exist.
@@ -355,9 +369,8 @@ const OTHER_DAYS = [
   '(?:first|last|next|following) (?:morning|evening|night|day|weekend)|(?:erste|letzte|vergangene|nächste)[mnrs]? (?:morgen|abend|nacht|\\p{L}*tag)|(?:geçen|sonraki|önceki|ertesi|ilk|son) (?:sabah|akşam|gece|gün)',
   'this (?:week|month|year)|diese[nrs]? (?:woche|monat|jahr)|der woche|bu (?:hafta|ay|yıl|sene)|weekends?|weekdays?|wochenenden?|werktags|wochentags|hafta ?(?:son(?:u|ları)\\p{L}*|içi)',
   `end of (?:the )?(?:week|month|year)|ende des (?:monats|jahres)|(?:monats|jahres)ende|(?:ay|yıl) sonu\\p{L}*`,
+  DATES,
   `(?:in|im|early|mid|late|anfang|mitte|ende|end of) (?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)}) ayı\\p{L}*|january|february|october|november|december|januar|februar|oktober|dezember|şubat|ağustos`,
-  `\\d{1,2}(?:st|nd|rd|th|\\.)? (?:of )?(?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)})\\.? (?:\\d{1,2}(?:st|nd|rd|th)?,? )?(?:19|20)\\d\\d`,
-  '\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}(?<mark>[-/.])\\d{1,2}\\k<mark>\\d{2,4}|\\d{1,2}\\.\\d{1,2}\\.',
   "(?:(?:on|am|den) (?:the )?\\d{1,2}(?:st|nd|rd|th|\\.)|the \\d{1,2}th)(?! (?:floor|level|street|avenue|stock|etage|gleis))|[0-3]?\\d(?:st|nd|rd|th)(?= (?:at )?\\d)",
   "(?:ayın )?\\d{1,2}['’]\\p{L}{1,2}nd[ae]|ayın \\d{1,2}['’]\\p{L}+|(?:pazartesi|salı|çarşamba|perşembe|cumartesi|cuma|yarın)(?:y?[ae]|k[ıi]|[dt][ae]n?|n[ıi]n)",
   `${anyOf(WEEKDAYS)}|(?!morgen)(?:${anyOf(RELATIVE_DAYS)})|\\p{L}*(?:${GERMAN_DAYS})\\p{L}*|(?<=^)(?:${anyOf(WEEKDAYS)}|tomorrow)['’]s|so (?:um|gegen) \\d+`,
@@ -819,7 +832,7 @@ function* dayWords(reading: Reading, today: number): Generator<DayWord> {
     }
     const at = today + ahead * DAY;
     // "friday 25th" says it twice, and may mean one further away. "friday 25" has to be the coming one.
-    const number = /^,?\s+(?:the\s+|den\s+)?(\d{1,2})(st|nd|rd|th|\.)?(?=[\s,]|$)/.exec(reading.after(found));
+    const number = /^,?\s+(?:(?:the|de[rnm])\s+)?(\d{1,2})(st|nd|rd|th|\.)?(?=[\s,]|$)/.exec(reading.after(found));
     const same =
       number && nextWithNumber(today + coming * DAY, Number(number[1]), 7, number[2] ? 62 : ahead - coming);
     if (same) {
@@ -894,12 +907,13 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
     return null;
   };
   const isLed = (found: Span) => /(?:^|\s)(?:on|am|den|dem|zum|bis|vom|ab|until|till|since|seit)\s+$/.test(reading.before(found));
-  const asDate = (found: Span, at: number, more = false): FoundDay => ({
-    ...found,
-    at,
-    kind: 'date',
-    more: more || MORE_DAYS.test(reading.after(found)),
-  });
+  const weekdayBeside = (found: Span): number | undefined =>
+    ALL_WEEKDAYS[(WEEKDAY_BEFORE.exec(reading.before(found)) ?? WEEKDAY_BEHIND.exec(reading.after(found)))?.[1] ?? ''];
+  /** "Mon 21 Dec", said on the 22nd, was yesterday and is not in a year. With "tuesday 24.12." nobody knows which one is meant. */
+  const asDate = (found: Span, at: number, more = false): FoundDay | null =>
+    (weekdayBeside(found) ?? weekdayOf(at)) === weekdayOf(at)
+      ? { ...found, at, kind: 'date', more: more || MORE_DAYS.test(reading.after(found)) }
+      : null;
 
   for (const found of reading.all(ISO_DATE)) {
     const at = dayOf(found.groups.year, Number(found.groups.month), Number(found.groups.day));
@@ -938,9 +952,10 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
   for (const found of reading.all(MONTH_AND_DAY)) {
     const { month, day, more, year } = found.groups;
     const at = dayOf(year, MONTHS[month!]!, Number(day));
-    // Jan, April and June are people too: "send Jan 3 photos".
-    const isMeant = reading.isFirst(found) || reading.isLast(found) || reading.isBeside(found) || isLed(found) || year !== undefined;
     if (at === null || AMOUNT.test(reading.after(found))) continue;
+    // Jan, April and June are people too: "send Jan 3 photos".
+    const isThatDay = weekdayBeside(found) === weekdayOf(at);
+    const isMeant = isThatDay || reading.isFirst(found) || reading.isLast(found) || reading.isBeside(found) || isLed(found) || year !== undefined;
     if (isMeant || MORE_DAYS.test(reading.after(found))) return asDate(found, at, more !== undefined);
   }
 
@@ -962,7 +977,8 @@ function nextWithNumber(at: number, number: number, step = 1, most = 62): number
 
 function readDay(reading: Reading, today: number, dateOrder: 'dmy' | 'mdy'): FoundDay | null {
   const word = findDayWord(reading, today);
-  const day = findWrittenDate(reading, today, dateOrder, word) ?? word;
+  const isDated = word?.kind === 'weekday' && (DATE_BEHIND.test(reading.after(word)) || DATE_BEFORE.test(reading.before(word)));
+  const day = findWrittenDate(reading, today, dateOrder, word) ?? (isDated ? null : word);
   if (!day) return null;
   reading.take(day, day.kind, day.more);
 

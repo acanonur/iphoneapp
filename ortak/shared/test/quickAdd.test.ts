@@ -68,7 +68,12 @@ describe('what stays a to-do, with every word', () => {
       'Fotos 20.08.2019 sortieren', 'Oma 2.10.45', 'renew passport 2025', 'yesterday', 'dentist yesterday 3pm', 'Zahnarzt gestern 15 Uhr',
       'dün 15:00 dişçi', 'dün akşam yemek', 'dinner last night 8pm', 'call last monday 10am', 'letzten Freitag 20 Uhr Essen',
       'geçen cuma 20:00 yemek', 'two days ago 3pm', 'vor 2 Tagen um 15 Uhr', 'iki gün önce 15:00', 'concert 20.12.2026 20:00',
-      'photo 2019-12-24 18:30', 'concert december 20, 2026 8pm',
+      'photo 2019-12-24 18:30', 'concert december 20, 2026 8pm', 'dentist monday 21/12/2026 3pm', 'Ihr Termin: Montag, 14.12.2026, 9 Uhr',
+      'Randevunuz: 14.12.2026 Pazartesi 09:00', 'Mon 21 Dec dentist 3pm', 'Monday December 21 dentist 3pm',
+    ],
+    'weekdays with a date that is another day': [
+      'Dienstag 24.12. Zahnarzt', 'tuesday the 24th dentist 3pm', 'friday november 6 dentist', 'salı 24 aralık diş', 'Montag 31.2. Zahnarzt',
+      'friday the 13th party', 'watch Friday the 13th', 'Freitag, der 13. Filmabend',
     ],
     'days it does not look up, with a time': [
       'dentist next week at 10', 'nächste Woche 10 Uhr Zahnarzt', 'haftaya saat 10 diş', 'football this weekend 10am',
@@ -109,6 +114,7 @@ describe('times', () => {
       'Arzt 9.30 Uhr': 'Arzt | Tue 22 Dec 09:30-10:30',
       'um 9 Uhr 30 Arzt': 'Arzt | Tue 22 Dec 09:30-10:30',
       'Zahnarzt 9.30': 'Zahnarzt | Tue 22 Dec 09:30-10:30',
+      'Zahnarzt um 9.30.': 'Zahnarzt | Tue 22 Dec 09:30-10:30',
       'maç 21.45': 'maç | Tue 22 Dec 21:45-22:45',
       'Sport 19:00 h': 'Sport | Tue 22 Dec 19:00-20:00',
       'pick up 3 pizzas 7pm': 'pick up 3 pizzas | Tue 22 Dec 19:00-20:00',
@@ -339,6 +345,19 @@ describe('days', () => {
       'Friday 25th dinner': 'dinner | Fri 25 Dec',
       'wed 2 tickets': '2 tickets | Wed 23 Dec',
       'birthday 29.2.': 'birthday | Tue 29 Feb 2028',
+    });
+  });
+
+  it('takes a weekday and the date next to it for one day', () => {
+    check({
+      'Friday January 15 dentist 3pm': 'dentist | Fri 15 Jan 2027 15:00-16:00',
+      'Monday, Jan 4: back to school': 'back to school | Mon 04 Jan 2027',
+      'Sat Jan 9 Mia party 2-4pm': 'Mia party | Sat 09 Jan 2027 14:00-16:00',
+      "Thursday December 31 party at Ada's": "party | Thu 31 Dec | Ada's",
+      'friday (jan 15) dentist': 'dentist | Fri 15 Jan 2027',
+      'Freitag, der 25. Zahnarzt': 'Zahnarzt | Fri 25 Dec',
+      'am Freitag, dem 8.1., Zahnarzt 9 Uhr': 'Zahnarzt | Fri 08 Jan 2027 09:00-10:00',
+      'send Jan 3 photos friday': 'send Jan 3 photos | Fri 25 Dec',
     });
   });
 
