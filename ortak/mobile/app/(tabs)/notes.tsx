@@ -28,6 +28,7 @@ import {
   Seg,
   Tag,
 } from '../../src/ui/components.js';
+import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { ArchiveIcon, PinIcon, PlusIcon } from '../../src/ui/icons.js';
 import { colors, fonts, relativeDay, rules, spacing, typography } from '../../src/ui/theme.js';
 
@@ -57,14 +58,14 @@ export default function NotesScreen() {
           </Pressable>
         }
       />
-      <ScrollView
+      <FindablePage
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
         {half === 'notes' ? <NoteList /> : <LinkList />}
-      </ScrollView>
+      </FindablePage>
     </SafeAreaView>
   );
 }
@@ -285,6 +286,7 @@ function LinkList() {
         >
           {links.map((link) => (
             <View key={link.id} style={styles.noteRow}>
+              <Findable id={link.id} />
               <Pressable
                 onPress={() => void Linking.openURL(link.url).catch(() => undefined)}
                 accessibilityRole="link"

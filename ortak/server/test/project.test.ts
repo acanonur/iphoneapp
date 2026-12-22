@@ -4,6 +4,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { ServerArchive } from '../../shared/src/chatArchive.js';
+import { ProjectClient } from '../../shared/src/client.js';
 import { buildApp, type App } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { schemaVersion } from '../src/migrate.js';
@@ -101,6 +103,31 @@ describe('what only the Node server does', () => {
       if (!body.hasMore) break;
     }
     expect(seen).toEqual(lines.map((_, i) => `message ${i}`));
+  });
+
+  it('lets a phone read on from a message it found, however much came after it', async () => {
+    const { token } = await start('Home');
+    const lines = Array.from({ length: 1200 }, (_, i) => {
+      // Two to a minute.
+      const [day, time] = new Date(Date.UTC(2025, 7, 16) + Math.floor(i / 2) * 60_000).toISOString().split('T');
+      return `${day!.split('-').reverse().join('.')}, ${time!.slice(0, 5)} - Ada: message ${i}`;
+    });
+    await host.request('POST', '/api/archive/import', { token, body: { content: lines.join('\n'), chatName: 'Home' } });
+
+    await app.fastify.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = app.fastify.server.address() as AddressInfo;
+    const archive = new ServerArchive(new ProjectClient(`http://127.0.0.1:${port}`, token));
+    const [found] = await archive.search('"message 100"', 1);
+
+    const texts = (rows: { body: string }[]) => rows.map(({ body }) => body);
+    const page = await archive.messages({ chat: 'Home', limit: 5, after: found!.sortAt });
+    // Message 101 was sent in the same minute.
+    expect(page.hasMore).toBe(true);
+    expect(texts(page.messages)).toEqual([102, 103, 104, 105, 106, 107].map((i) => `message ${i}`));
+
+    const last = await archive.messages({ chat: 'Home', limit: 5, after: Date.UTC(2025, 7, 16, 9, 58) });
+    expect(last).toMatchObject({ hasMore: false });
+    expect(texts(last.messages)).toEqual([1198, 1199].map((i) => `message ${i}`));
   });
 
   it('leaves nothing behind in the search index when a project ends', async () => {

@@ -76,6 +76,21 @@ describe('PhoneArchive', () => {
       if (!hasMore) break;
     }
     expect(seen).toEqual(lines.map((_, i) => `message ${i}`));
+
+    // And on again from the one in the middle, as after opening a search result.
+    const [found] = await archive.search('message 20', 1);
+    const upToIt = await archive.messages({ chat: 'Family', limit: 5, before: found!.sortAt + 1 });
+    expect(upToIt.messages.map((m) => m.id)).toContain(found!.entityId);
+    const later: string[] = [];
+    let after = found!.sortAt;
+    for (let page = 0; page < 40; page++) {
+      const { messages, hasMore } = await archive.messages({ chat: 'Family', limit: 5, after });
+      later.push(...messages.map((m) => m.body));
+      after = messages.at(-1)!.sentAt;
+      if (!hasMore) break;
+    }
+    expect([upToIt.messages.at(-1)!.body, ...later]).toEqual(seen.slice(20));
+    expect(await archive.messages({ chat: 'Family', limit: 5, after })).toEqual({ messages: [], hasMore: false });
   });
 
   it('finds words the way they are typed, newest first', async () => {

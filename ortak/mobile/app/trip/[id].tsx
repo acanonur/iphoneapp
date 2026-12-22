@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { count } from '../../src/projects/words.js';
 import { memberColor, memberName, projects, useRecords, useStore } from '../../src/store/useStore.js';
@@ -16,6 +16,7 @@ import { summarizeTrip } from '../../../shared/src/split.js';
 import { formatCents, parseAmountToCents } from '../../../shared/src/money.js';
 import type { Expense, Settlement, SplitMode, Trip, TripMember } from '../../../shared/src/types.js';
 import { MemberSquare, Button, Card, Tag, Field, Muted, Row } from '../../src/ui/components.js';
+import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { colors, fonts, memberInk, relativeDay, spacing, typography } from '../../src/ui/theme.js';
 
 export default function TripScreen() {
@@ -123,7 +124,7 @@ export default function TripScreen() {
   }
 
   return (
-    <ScrollView
+    <FindablePage
       style={{ flex: 1, backgroundColor: colors.bg }}
       contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }}
       keyboardShouldPersistTaps="handled"
@@ -302,6 +303,7 @@ export default function TripScreen() {
       ) : (
         expenses.map((expense) => (
           <Card key={expense.id}>
+            <Findable id={expense.id} />
             <Row style={{ justifyContent: 'space-between' }}>
               <View style={{ flex: 1 }}>
                 <Text style={typography.body}>{expense.description}</Text>
@@ -340,7 +342,7 @@ export default function TripScreen() {
         onPress={askToDelete}
         style={{ marginTop: spacing.xl }}
       />
-    </ScrollView>
+    </FindablePage>
   );
 }
 

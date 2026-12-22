@@ -164,7 +164,7 @@ export default function TodayScreen() {
             timeline={timeline}
             memberColors={inks}
             memberNames={names}
-            onPressEvent={() => router.push('/(tabs)/calendar')}
+            onPressEvent={(id) => router.push({ pathname: '/(tabs)/calendar', params: { found: id } })}
             onPressGap={(block) =>
               router.push({
                 pathname: '/(tabs)/calendar',

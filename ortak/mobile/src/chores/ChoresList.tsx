@@ -33,6 +33,7 @@ import {
 } from '../../../shared/src/chores.js';
 import type { Chore } from '../../../shared/src/types.js';
 import { Button, Card, Field, Kicker, MemberSquare, Muted, Row, Seg, Tag, TickBox } from '../ui/components.js';
+import { Findable } from '../ui/Findable.js';
 import { colors, fonts, radius, relativeDayInText, spacing, typography } from '../ui/theme.js';
 
 const INTERVALS: readonly (readonly [number, string])[] = [
@@ -294,6 +295,7 @@ function ChoreRow({
         borderTopColor: colors.dividerSoft,
       }}
     >
+      <Findable id={chore.id} />
       {chore.paused ? null : <TickBox label={chore.title} checked={false} onPress={onTick} hitSize={44} />}
       <Pressable style={{ flex: 1 }} onPress={onOpen} onLongPress={onOpen} accessibilityRole="button">
         <Text style={[typography.body, { fontFamily: fonts.headingSemi }]} numberOfLines={2}>

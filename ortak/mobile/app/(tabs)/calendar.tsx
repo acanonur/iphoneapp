@@ -8,11 +8,12 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { findFreeSlots, type Interval } from '../../../shared/src/availability.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
+import { onCalendar } from '../../../shared/src/listed.js';
 import { deviceOffset } from '../../../shared/src/localTime.js';
 import type { BusyBlock, EventItem, NoteItem } from '../../../shared/src/types.js';
 import { askForCalendar } from '../../src/calendar/deviceCalendar.js';
@@ -36,6 +37,7 @@ import {
   Seg,
   TextTabs,
 } from '../../src/ui/components.js';
+import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { FileTextIcon, SearchIcon, TrashIcon, UsersIcon } from '../../src/ui/icons.js';
 import {
   colors,
@@ -56,7 +58,7 @@ const DEFAULT_SETS = ['Home', 'Work', 'Family'];
 const HOUR = 3600_000;
 
 export default function CalendarScreen() {
-  const { suggestStart } = useLocalSearchParams<{ suggestStart?: string }>();
+  const { suggestStart, found } = useLocalSearchParams<{ suggestStart?: string; found?: string }>();
   const router = useRouter();
   const upsert = useStore((s) => s.upsert);
   const alone = useStore((s) => s.alone);
@@ -81,10 +83,17 @@ export default function CalendarScreen() {
   useEffect(() => {
     if (!planned) setActiveSet('all');
   }, [planned]);
+  // Opened at one plan, by the search or from Today, it shows that one whatever
+  // was chosen last.
+  useEffect(() => {
+    if (!found) return;
+    setActiveSet('all');
+    setExpanded(found);
+  }, [found]);
 
   const days = useMemo(() => {
     const upcoming = events
-      .filter((e) => e.endsAt >= now - 12 * HOUR)
+      .filter((e) => onCalendar(e, now))
       .filter((e) => activeSet === 'all' || e.calendarSet === activeSet)
       .sort((a, b) => a.startsAt - b.startsAt);
 
@@ -118,7 +127,7 @@ export default function CalendarScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
       <TabHeader title="Calendar" />
 
-      <ScrollView
+      <FindablePage
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
@@ -173,7 +182,7 @@ export default function CalendarScreen() {
         )}
 
         <InThePhonesCalendar />
-      </ScrollView>
+      </FindablePage>
     </SafeAreaView>
   );
 }
@@ -242,6 +251,7 @@ function EventRow({
 
   return (
     <View style={styles.eventRow}>
+      <Findable id={event.id} />
       <Pressable
         onPress={onToggle}
         style={styles.event}

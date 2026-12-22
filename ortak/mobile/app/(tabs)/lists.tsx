@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -49,6 +49,7 @@ import {
   TickBox,
   onceHere,
 } from '../../src/ui/components.js';
+import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { ArrowRightIcon, TrashIcon } from '../../src/ui/icons.js';
 import {
   colors,
@@ -91,14 +92,14 @@ export default function ListsScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
       <TabHeader title="Lists" />
-      <ScrollView
+      <FindablePage
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
         {half === 'todo' ? <TodoList /> : half === 'chores' ? <ChoresList /> : <ShoppingList />}
-      </ScrollView>
+      </FindablePage>
     </SafeAreaView>
   );
 }
@@ -129,7 +130,9 @@ function TodoList() {
   const tasks = useRecords<TaskItem>('tasks');
   const now = useNow();
   const [draft, setDraft] = useState('');
-  const [chosen, setChosen] = useState<Bucket | null>(null);
+  // In the address as well, so that a search result can open on its list.
+  const params = useLocalSearchParams<{ view?: string }>();
+  const router = useRouter();
 
   const buckets = useMemo(() => bucketTasks(tasks, { now, utcOffsetMinutes: deviceOffset }), [tasks, now]);
   const counts = bucketCounts(buckets);
@@ -137,8 +140,6 @@ function TodoList() {
     () => groupUpcomingByDay(buckets.upcoming, { now, utcOffsetMinutes: deviceOffset }),
     [buckets.upcoming, now],
   );
-  // Until somebody chooses: today, unless there is only something elsewhere.
-  const view = chosen ?? (counts.today === 0 && counts.anytime > 0 ? 'anytime' : 'today');
 
   const text = draft.trim();
   const dated = useMemo(() => (text ? readTodo(text, now) : null), [text, now]);
@@ -171,6 +172,11 @@ function TodoList() {
     { value: 'logbook' as const, label: 'Logbook', count: 0 },
   ];
 
+  // Until somebody chooses: today, unless there is only something elsewhere.
+  const view =
+    bucketTabs.find(({ value }) => value === params.view)?.value ??
+    (counts.today === 0 && counts.anytime > 0 ? 'anytime' : 'today');
+
   const visible = buckets[view];
 
   return (
@@ -191,7 +197,7 @@ function TodoList() {
         containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
       />
 
-      <TextTabs tabs={bucketTabs} value={view} onChange={setChosen} />
+      <TextTabs tabs={bucketTabs} value={view} onChange={(value) => router.setParams({ view: value })} />
 
       {view === 'today' && counts.overdue > 0 ? (
         <NoticeCard kicker="Overdue" style={{ marginTop: spacing.lg }}>
@@ -257,6 +263,7 @@ function TaskRow({
 
   return (
     <View style={styles.itemRow}>
+      <Findable id={task.id} onFound={() => setOpen(true)} />
       <TickBox label={task.title} checked={task.done} onPress={() => onToggle(task)} />
 
       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
@@ -478,6 +485,7 @@ function ShoppingList() {
             const open = opened === item.id;
             return (
               <View key={item.id} style={styles.item}>
+                <Findable id={item.id} />
                 <Row gap={spacing.md}>
                   <TickBox label={item.name} checked={false} onPress={() => toggle(item)} hitSize={44} />
                   <Pressable
@@ -525,6 +533,7 @@ function ShoppingList() {
             const by = store.alone ? '' : memberName(store, item.checkedBy);
             return (
               <View key={item.id} style={[styles.itemRow, { alignItems: 'center' }]}>
+                <Findable id={item.id} />
                 <TickBox label={item.name} checked onPress={() => toggle(item)} hitSize={44} />
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                   <Text style={[typography.body, { color: colors.textMuted }]}>{item.name}</Text>

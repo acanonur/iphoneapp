@@ -304,6 +304,16 @@ export function shortDate(ms: number): string {
   });
 }
 
+/** "Friday 18 December 2026", for what may be long ago. */
+export function fullDate(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
 const digitsAt = (hour: number) =>
   new Date(2026, 0, 1, hour).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }).replace(/\D/g, '');
 
