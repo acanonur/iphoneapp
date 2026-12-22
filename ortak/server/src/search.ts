@@ -81,6 +81,14 @@ export class SearchIndex {
     this.db.prepare('DELETE FROM search_index WHERE rowid = ?').run(row.doc_id);
   }
 
+  /**
+   * Forget the words of what has been deleted or changed. Up to then the index
+   * only notes that they no longer count. Without anything new it does nothing.
+   */
+  tidy(): void {
+    this.db.exec("INSERT INTO search_index(search_index) VALUES ('optimize')");
+  }
+
   /** Forget everything that belongs to one space. */
   removeSpace(spaceId: string): void {
     const rows = this.db

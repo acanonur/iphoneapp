@@ -32,6 +32,8 @@ export interface App {
  */
 const FEATURES = ['archive', 'invite-page', 'leave'] as const;
 
+const HOUR = 3600_000;
+
 export function buildApp(config: Config): App {
   const { db, needsReindex } = openDatabaseWithStatus(config.dbPath);
   const store = new Store(db);
@@ -52,12 +54,21 @@ export function buildApp(config: Config): App {
         search.removeSpace(spaceId);
         store.deleteSpace(spaceId);
       });
+      search.tidy();
+    },
+    eraseTraces: (userId) => {
+      db.prepare('DELETE FROM archive_imports WHERE created_by = ?').run(userId);
+      db.prepare('DELETE FROM shopping_runs WHERE completed_by = ?').run(userId);
+      search.tidy();
     },
   });
 
   // A schema change can force the FTS table to be recreated empty; refill it
   // from the entity tables before the first request arrives.
   if (needsReindex) sync.reindexAll();
+
+  search.tidy();
+  const tidying = setInterval(() => search.tidy(), HOUR);
 
   const fastify = Fastify({
     logger:
@@ -149,6 +160,7 @@ export function buildApp(config: Config): App {
     fastify,
     ctx,
     close: async () => {
+      clearInterval(tidying);
       hub.closeAll();
       await fastify.close();
       db.close();

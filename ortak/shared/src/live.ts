@@ -132,6 +132,8 @@ export class LiveProjects {
   /** The app is on screen. */
   start(): void {
     this.running = true;
+    // Where one of them lets this phone in again, that is a change, and followed.
+    for (const { id } of this.projects.all) void this.projects.knock(id);
     this.follow();
   }
 

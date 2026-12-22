@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -142,6 +142,46 @@ describe('what only the Node server does', () => {
     expect(count('archive_messages')).toBe(2);
     expect(count('archive_imports')).toBe(1);
     expect(count('users')).toBe(1);
+  });
+
+  it('deletes the names of chats and shops too for somebody who takes everything along', async () => {
+    const { token, code } = await start('Home');
+    const deniz = (await host.request('POST', '/api/spaces/join', { body: { inviteCode: code, userName: 'Deniz' } })).body;
+    for (const [person, store] of [[token, 'Rewe'], [deniz.token, 'Edeka']]) {
+      const milk = { id: `milk-${store}`, updatedAt: 1, deleted: false, name: 'Milk', checked: true };
+      await host.request('POST', '/api/sync', { token: person, body: { changes: { shoppingItems: [milk] } } });
+      await host.request('POST', '/api/shopping/complete-run', { token: person, body: { store } });
+      await host.request('POST', '/api/archive/import', { token: person, body: { content: CHAT, chatName: `Chat of ${store}` } });
+    }
+    await host.request('DELETE', '/api/me?content=remove', { token: deniz.token });
+
+    const names = (table: string, column: string) =>
+      app.ctx.db.prepare(`SELECT ${column} AS name FROM ${table}`).all().map(({ name }) => name);
+    expect(names('shopping_runs', 'store')).toEqual(['Rewe']);
+    expect(names('archive_imports', 'chat_name')).toEqual(['Chat of Rewe']);
+  });
+
+  it('leaves no word of what was deleted anywhere in its file', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'ortak-'));
+    onTestFinished(() => rmSync(folder, { recursive: true }));
+    await app.close();
+    serve({ DB_PATH: join(folder, 'ortak.db') });
+    const { token } = await start('Home');
+    const write = (updatedAt: number, note: object) =>
+      host.request('POST', '/api/sync', { token, body: { changes: { notes: [{ id: 'n1', updatedAt, ...note }] } } });
+
+    // Long enough to need pages of its own, which are then no longer needed.
+    const body = `Surprise party ${'for everybody '.repeat(2_000)}`;
+    await write(1, { deleted: false, title: 'Birthday', body: `Trampoline. ${body}` });
+    await write(2, { deleted: false, title: 'Birthday', body });
+    await write(3, { deleted: true });
+    app.ctx.search.tidy();
+    await app.close();
+
+    const left = readFileSync(join(folder, 'ortak.db'), 'latin1').toLowerCase();
+    expect(left).toContain('home');
+    expect(['trampoline', 'birthday', 'surprise', 'everybody'].filter((word) => left.includes(word))).toEqual([]);
+    serve();
   });
 
   it('finds a word with punctuation inside it', async () => {

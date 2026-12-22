@@ -68,7 +68,7 @@ export function privacyPage({ contact, whereKept, logs, keepsChats, backups }: P
 <li>When the last person leaves, the whole project is deleted.</li>
 <li>When something in a project is deleted, what it said is deleted here too. With a ledger goes everything that is in it.</li>
 <li>No longer have the phone? Someone else in the project can take you out in its settings. If there is nobody else, ${writeToUs} and include the invite code.</li>
-<li>What was never shared is gone when you delete the app from your phone.</li>
+<li>What was never shared is gone when you delete the app from your phone, except for what you had it copy into your phone’s calendar or Reminders.</li>
 </ul>
 <p>${escapeHtml(backups)}</p>
 <p>A shared project is kept for as long as somebody is in it. What you delete also goes from the other people’s phones, the next time they are online, unless they have changed it since. What somebody has copied elsewhere, or kept from a project they are no longer in, is out of our hands.</p>

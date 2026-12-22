@@ -581,7 +581,8 @@ function ShoppingList() {
             style={{ marginTop: spacing.md }}
           />
           <Muted style={{ marginTop: spacing.sm }}>
-            Clears what is ticked off the list. Hane remembers it, to suggest it again next time.
+            Clears what is ticked off the list. What you have bought more than once is suggested the
+            next time.
           </Muted>
         </View>
       ) : null}

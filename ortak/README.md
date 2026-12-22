@@ -299,8 +299,13 @@ the app. If something cannot stay, the block names it and says how to get it bac
 
 **If it ends with `fatal: path 'ortak/scripts/update.sh' does not exist`**, the
 version that this guide belongs to is still being worked on, and what you have now
-is an older one. Paste the block again with `claude/ikimiz-redesign` in place of
-`HEAD`. That is the name of the branch with the new version.
+is an older one. This fetches the new one from the branch it is on:
+
+```bash
+cd ~/hane-app &&
+  git fetch origin claude/ikimiz-redesign &&
+  git show FETCH_HEAD:ortak/scripts/update.sh | bash
+```
 
 ### 2. Put sharing online
 
@@ -419,19 +424,33 @@ cp data/ortak.db ~/hane-backup.db
 npm start
 ```
 
+Keep `hane-backup.db` on another disk as well, together with the file `.env`, or one
+broken disk takes both.
+
 To put the copy back, stop the server and paste this, which starts it again:
 
 ```bash
-cd ~/hane-app/ortak/server
-rm -f data/ortak.db-wal data/ortak.db-shm
-cp ~/hane-backup.db data/ortak.db
-npm start
+cd ~/hane-app/ortak/server &&
+  mkdir -p data &&
+  cp ~/hane-backup.db data/ortak.db &&
+  rm -f data/ortak.db-wal data/ortak.db-shm &&
+  npm start
 ```
 
+On a new disk, get [the code](#1-get-the-code) first, run `npm ci` in
+`~/hane-app/ortak/server`, and put `.env` back there and `hane-backup.db` into your
+home folder. Do not start the server before that: without its data, it tells every
+phone that it is in no project any more.
+
 Then open Hane on every phone, before anybody adds something new. The phones
-notice, fetch everything again, and send what the copy did not have. Two things are
-as they were when it was made: what was deleted since then is back, and whoever has
-joined since then has to join again.
+notice, fetch everything again, and send what the copy did not have. Some things are
+as they were when it was made:
+
+- What was deleted since then is back.
+- Whoever has joined since then has to join again. What they had added comes along.
+- Whoever was taken out since then is in the project again, and the invite code is
+  the old one. If that matters, open Hane on your own phone first, take them out
+  again and make a new code.
 
 Two things work only with a server of your own: chats you import into a shared
 project are kept there for everybody in it, and notes can be fetched as plain

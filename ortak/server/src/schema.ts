@@ -35,6 +35,8 @@ export const SYNC_COLUMNS = `
 export const PRAGMAS_SQL = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
+-- What is deleted is overwritten, and not only no longer looked at.
+PRAGMA secure_delete = ON;
 `;
 
 export const CORE_SCHEMA_SQL = `

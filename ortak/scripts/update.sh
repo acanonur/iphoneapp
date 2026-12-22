@@ -70,7 +70,9 @@ if [[ -n "$changes" ]]; then
   git cherry-pick --no-commit --mainline 1 -X theirs "$changes" >/dev/null 2>&1 || true
   # What does not go together at all is as the new version has it. So are the files
   # that npm writes, because it refuses them when they do not match each other.
-  git diff -z --name-only --diff-filter=U | while IFS= read -r -d '' file; do
+  # With --cached, because without it git would write to the index as well, while
+  # the commands inside the loop do.
+  git diff --cached -z --name-only --diff-filter=U | while IFS= read -r -d '' file; do
     git checkout --quiet HEAD -- "$file" 2>/dev/null || git rm --quiet --force -- "$file"
   done
   git checkout --quiet HEAD -- '*package.json' '*package-lock.json'

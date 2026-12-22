@@ -229,10 +229,10 @@ Hane still opens on an iPad then, at the size of an iPhone.
    13-inch iPad if Hane is to run on it. From April 2027 it also wants both screens
    of the iPhone Duo, if you build with the iOS 27.1 SDK or later. The simulators
    will do. This takes a picture of the one that is running, without the
-   transparency that Apple refuses:
+   transparency that Apple refuses, and puts it on your desktop:
 
    ```bash
-   xcrun simctl io booted screenshot --type=jpeg ~/Desktop/hane.jpeg
+   xcrun simctl io booted screenshot --type=jpeg ~/Desktop/hane-$(date +%H%M%S).jpeg
    ```
 
 6. What App Store Connect wants to know about privacy, support and the review is

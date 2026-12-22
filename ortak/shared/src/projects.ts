@@ -266,6 +266,22 @@ interface Batch {
 /** Whether no server has ever told this phone of a record. */
 const isNew = (row: ProjectRecord): boolean => row.rev === undefined && !row.deleted;
 
+/** Further than a server's count gets between two questions, whatever is going on. */
+const WAY_PAST = 100_000;
+
+/**
+ * Whatever a server takes moves its count on. If it has not even got past what
+ * this phone had seen before, it was put back from a backup, and does not know:
+ * what tells it is a phone that asks what has come since then, and by now others
+ * may have made up for the difference. So this one asks from further on.
+ */
+function withDoubts(project: Project, answer: PushAnswer): Project {
+  const { share } = project;
+  const least = Object.keys(answer.applied).length > 0 ? 1 : 0;
+  if (!share || answer.rev >= share.rev + least) return project;
+  return { ...project, share: { ...share, rev: share.rev + WAY_PAST } };
+}
+
 /** In place of the revision of what a server no longer knows, since it was put back from a backup. */
 const LOST = -1;
 const isLost = (row: ProjectRecord | undefined): boolean => row?.rev === LOST;
@@ -571,11 +587,21 @@ function withoutOrigins(project: Project, outdated: ReadonlyMap<string, ProjectR
   return { ...project, noteOrigins, pending: { ...project.pending, notes } };
 }
 
-/** What somebody who is back in a project still has to send, as the member they are now. */
-function unsent(before: Project | undefined, user: Member): Pick<Project, 'entities' | 'pending'> {
+/**
+ * What somebody who is back in a project has to send, as the member they are
+ * now: what never got there, and whatever else they had added. As a rule the
+ * server has all of that, and leaves it as it is. But whoever is only out
+ * because it was put back from an older backup is the one who still has it.
+ */
+function toSendAgain(before: Project | undefined, user: Member): Pick<Project, 'entities' | 'pending'> {
   if (!before) return { entities: emptyRecords(), pending: emptyRecords() };
+  const theirs = emptyRecords();
+  for (const kind of PROJECT_KINDS) {
+    const added = Object.entries(before.entities[kind]).filter(([, row]) => row.createdBy === before.user.id);
+    theirs[kind] = { ...Object.fromEntries(added), ...before.pending[kind] };
+  }
   const entities = keyed(
-    recordsToResend(before.pending, { from: { userId: before.user.id }, to: { userId: user.id, name: user.name } }),
+    recordsToResend(theirs, { from: { userId: before.user.id }, to: { userId: user.id, name: user.name } }),
   );
   const pending = { ...before.pending, busyBlocks: {} };
   for (const kind of PROJECT_KINDS) pending[kind] = { ...pending[kind], ...entities[kind] };
@@ -1074,8 +1100,8 @@ export class Projects {
       user: session.user,
       members: [session.user],
       // Back in after having been taken out: what the server has now counts,
-      // apart from edits it has never seen.
-      ...unsent(twin, session.user),
+      // apart from what it has never seen.
+      ...toSendAgain(twin, session.user),
       share: shareFrom(session, url),
     };
     this.links.delete(project.id);
@@ -1092,8 +1118,20 @@ export class Projects {
    * Somebody may have been taken out a while ago without having heard of it.
    */
   private async isIn(id: string): Promise<boolean> {
+    await this.knock(id);
     await this.sync(id);
     return this.byId.has(id) && !this.link(id).shutOut;
+  }
+
+  /**
+   * Ask again whether this phone is let in, after it was turned away. Somebody
+   * who was taken out stays out. But a server at home that was started without
+   * its data turns away everybody, and only until its owner has put it back.
+   */
+  async knock(id: string): Promise<void> {
+    if (!this.link(id).shutOut) return;
+    const letIn = await this.client(id)?.me().then(() => true, () => false);
+    if (letIn && this.byId.get(id)?.share) this.setLink(id, { shutOut: false });
   }
 
   /**
@@ -1243,7 +1281,7 @@ export class Projects {
   }
 
   async syncAll(): Promise<void> {
-    await Promise.all(this.all.filter(isShared).map((project) => this.sync(project.id)));
+    await Promise.all(this.all.filter(isShared).map(({ id }) => this.knock(id).then(() => this.sync(id))));
   }
 
   /** The server says it is at `rev`. Fetch what is missing, if anything is. */
@@ -1362,7 +1400,7 @@ export class Projects {
       const project = this.byId.get(id);
       if (!project) return outdated;
       for (const note of answer.conflicts?.notes ?? []) outdated.set(note, before.noteOrigins[note]);
-      this.put(withRefusal(withoutBatch(project, batch, answer), batch, answer.errors));
+      this.put(withDoubts(withRefusal(withoutBatch(project, batch, answer), batch, answer.errors), answer));
     }
   }
 

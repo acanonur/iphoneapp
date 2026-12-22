@@ -103,8 +103,15 @@ export default function CalendarScreen() {
   }, [events, now, activeSet]);
 
   const text = draft.trim();
-  // A gap tapped on Today comes with its time.
-  const tapped = Number(suggestStart) > now ? Number(suggestStart) : null;
+  // A gap tapped on Today comes with its time. Half a plan typed for it keeps
+  // that time, whichever page one looks at before finishing it.
+  const [gap, setGap] = useState(0);
+  useEffect(() => {
+    if (suggestStart) setGap(Number(suggestStart));
+    else if (!text) setGap(0);
+  }, [suggestStart, text]);
+  const start = Number(suggestStart) || gap;
+  const tapped = start > now ? start : null;
   const plan = useMemo(() => {
     if (!text) return null;
     const read = readPlan(text, now);

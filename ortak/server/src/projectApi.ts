@@ -54,6 +54,8 @@ export interface ProjectHost {
   retireInviteCode(code: string): void | Promise<void>;
   /** The last person has left: remove every trace. */
   eraseProject(spaceId: string): void | Promise<void>;
+  /** Somebody leaves and wants what they added deleted: whatever this host keeps besides the records. */
+  eraseTraces?(userId: string): void;
 }
 
 /**
@@ -315,6 +317,7 @@ export class ProjectApi {
     }
 
     this.sync.withdraw(spaceId, memberId, everything);
+    if (everything) this.host.eraseTraces?.(memberId);
     this.store.removeMember(memberId);
     this.realtime.clearPresence(spaceId, memberId);
     // Someone who was taken out is told as well, because it can take a while for

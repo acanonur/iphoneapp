@@ -211,6 +211,29 @@ describe('a live connection', () => {
     expect(link().shutOut).toBe(true);
     await after(120_000);
     expect(sockets).toHaveLength(1);
+    live.stop();
+    live.start();
+    await after(120_000);
+    expect(link().shutOut).toBe(true);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('asks again the next time, in case the server had only lost its memory for a while', async () => {
+    live.start();
+    await after(100);
+    air.shutOut = true;
+    sockets[0]!.drop();
+    await after(10);
+    write('milk');
+    await after(60_000);
+    expect(pushed).toEqual([]);
+    air.shutOut = false;
+    live.stop();
+    live.start();
+    await after(100);
+    expect(link()).toMatchObject({ shutOut: false, online: true });
+    expect(pushed).toEqual(['milk']);
+    expect(sockets).toHaveLength(2);
   });
 });
 

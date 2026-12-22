@@ -2,7 +2,7 @@ import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingCount } from '../../shared/src/projects.js';
 import { buildApp, type App } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
@@ -192,5 +192,67 @@ describe('a server put back from its backup', () => {
     await allSync(ada, deniz);
     for (const phone of [ada, deniz]) expect(phone.titles('tasks')).toContain('Dentist on Friday at 10');
     expect(ada.contents).toEqual(deniz.contents);
+  });
+
+  it('gets back what somebody had added who only joined after the backup, once they have joined again', async () => {
+    await write(ada, 'old');
+    await backUp();
+    const { serverUrl, inviteCode } = ada.active.share!;
+    const invite = { serverUrl, inviteCode, userName: 'Ece' };
+    const ece = await Phone.bought();
+    await ece.projects.join(invite);
+    const before = ece.active.user.id;
+    await write(ece, 'speech');
+    ece.edit('tasks', { id: 'plumber', title: 'Book the plumber', assigneeId: before });
+    ece.edit('trips', { id: 'trip', name: 'Trip', currency: 'EUR' });
+    ece.edit('tripMembers', { id: 'on-it', tripId: 'trip', userId: before, name: 'Ece', color: '#111111' });
+    await goOn(ece);
+    await allSync(ada, deniz);
+    await write(ada, 'new');
+    await ece.sync();
+    await putBack();
+
+    await allSync(ada, deniz);
+    await ece.sync();
+    expect(ece.link.shutOut).toBe(true);
+    await ece.projects.join(invite);
+    const now = ece.active.user.id;
+    expect(now).not.toBe(before);
+    await allSync(ece, ada, deniz);
+    for (const phone of [ece, ada, deniz]) {
+      expect(phone.titles('notes')).toEqual(['new', 'old', 'speech']);
+      expect(phone.active.entities.notes.speech!.createdBy).toBe(now);
+      expect(phone.active.entities.tasks.plumber).toMatchObject({ title: 'Book the plumber', assigneeId: now });
+      expect(phone.active.entities.tripMembers['on-it']).toMatchObject({ userId: now });
+    }
+    for (const { id } of ece.projects.all) ece.projects.forget(id);
+  });
+
+  it('lets everybody in again who came while it had been started without its data', async () => {
+    await write(ada, 'old');
+    await deniz.sync();
+    await backUp();
+    await write(ada, 'new');
+    await app.close();
+    for (const rest of ['', '-wal', '-shm']) rmSync(file + rest, { force: true });
+    await start();
+    for (const phone of [ada, deniz]) {
+      await phone.sync();
+      expect(phone.link.shutOut).toBe(true);
+    }
+    ada.edit('notes', { id: 'meanwhile', title: 'meanwhile', body: '' });
+    await putBack();
+
+    // The next time the app is opened, or by the invite they still have.
+    ada.watch();
+    const { serverUrl, inviteCode } = deniz.active.share!;
+    await deniz.projects.join({ serverUrl, inviteCode, userName: 'Deniz' });
+    await vi.waitFor(() => expect(ada.link).toMatchObject({ shutOut: false, online: true }));
+    ada.lookAway();
+    await allSync(ada, deniz);
+    for (const phone of [ada, deniz]) {
+      expect(phone.active.members.map(({ name }) => name)).toEqual(['Ada', 'Deniz']);
+      expect(phone.titles('notes')).toEqual(['meanwhile', 'new', 'old']);
+    }
   });
 });
