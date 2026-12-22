@@ -194,8 +194,8 @@ export default function TripScreen() {
       {summary.problems.length > 0 ? (
         <Card style={{ borderColor: colors.accent }}>
           <Muted>
-            {count(summary.problems.length, 'expense')} couldn’t be split — someone on it is no longer
-            on this ledger.
+            {count(summary.problems.length, 'expense')} couldn’t be split. Someone on it is no longer on
+            this ledger, or its numbers can’t be right.
           </Muted>
         </Card>
       ) : null}

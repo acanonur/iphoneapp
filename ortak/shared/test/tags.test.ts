@@ -68,6 +68,13 @@ describe('parseTags', () => {
     ]);
   });
 
+  it('takes no endless path for a tag, which would be slow to file', () => {
+    expect(expandedTags('#a/b/c/d/e/f/g/h/i/j')).toHaveLength(10);
+    expect(expandedTags(`#${'a/'.repeat(50_000)}a and #ev`)).toEqual(['ev']);
+    const [root] = buildTagTree([['a/'.repeat(50_000)]]);
+    expect(root!.path).toBe('a');
+  });
+
   it('normalises stray slashes and whitespace', () => {
     expect(normaliseTag('  /Ev/Tamirat/  ')).toBe('ev/tamirat');
   });

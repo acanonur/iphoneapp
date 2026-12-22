@@ -99,6 +99,15 @@ describe('invite pages', () => {
     expect(parseJoinInput(`look: ${buildInviteLink(invite)}, ok?`)).toEqual(expected);
   });
 
+  it('is not misled by a project or a person whose name could be a code', () => {
+    for (const page of [true, false]) {
+      for (const [spaceName, invitedBy] of [['TEAM-BERG', 'Ada'], ['Haus-2627', 'Ada'], ['Home', 'JEAN-MARC'], ['MATH-CS24', 'PETE-JANE']]) {
+        const message = buildInviteMessage({ ...invite, page, spaceName, invitedBy });
+        expect(parseJoinInput(message), message).toEqual({ inviteCode: 'ABCD-2345', serverUrl: 'https://hane.example.com' });
+      }
+    }
+  });
+
   it('keeps a path in front of the page', () => {
     const link = buildInviteLink({ serverUrl: 'https://example.com/ortak', inviteCode: 'ABCD-2345' });
     expect(parseJoinInput(link).serverUrl).toBe('https://example.com/ortak');

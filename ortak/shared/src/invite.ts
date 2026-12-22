@@ -172,8 +172,10 @@ function saysSomethingElse(first: string, second: string, around: string): boole
 export function parseJoinInput(raw: string): JoinDetails {
   const text = raw.trim();
   const links: JoinDetails[] = [];
+  let firstLink = text.length;
 
-  for (const [link] of text.matchAll(/ortak:\/\/join\?[^\s<>"']+/gi)) {
+  for (const { 0: link, index } of text.matchAll(/ortak:\/\/join\?[^\s<>"']+/gi)) {
+    firstLink = Math.min(firstLink, index);
     const params = new URLSearchParams(link.slice(link.indexOf('?') + 1));
     links.push({
       inviteCode: normaliseInviteCode(params.get('code') ?? ''),
@@ -182,13 +184,15 @@ export function parseJoinInput(raw: string): JoinDetails {
   }
   // Exactly a code, because other places have pages at /j/ too.
   const page = new RegExp(`(https?://[^\\s<>"']+?)/j/(${HALF}-?${HALF})(?![a-z0-9-])`, 'gi');
-  for (const [, address, code] of text.matchAll(page)) {
+  for (const { 1: address, 2: code, index } of text.matchAll(page)) {
+    firstLink = Math.min(firstLink, index);
     links.push({ inviteCode: normaliseInviteCode(code!), serverUrl: normaliseServerUrl(address!) });
   }
 
   // A pasted paragraph should not be mistaken for an invite because it happens
-  // to contain eight usable letters.
-  const written = [...text.matchAll(WRITTEN_CODE)]
+  // to contain eight usable letters. In front of the link stand the names of the
+  // project and the person, and “TEAM-BERG” could be a code.
+  const written = [...text.slice(links.length > 0 ? firstLink : 0).matchAll(WRITTEN_CODE)]
     .filter(([code, first, second]) => !saysSomethingElse(first!, second!, text.split(code).join('')))
     .map(([code]) => normaliseInviteCode(code));
   const typed = TYPED_CODE.exec(text);

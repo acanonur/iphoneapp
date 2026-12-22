@@ -18,6 +18,8 @@
 
 /** A word character, Unicode-aware so Turkish and German tags work. */
 const TAG_BODY = "[\\p{L}\\p{N}_][\\p{L}\\p{N}_\\-]*";
+/** Nobody files things deeper than this. Something longer with slashes in it is no tag. */
+const MOST_LEVELS = 10;
 
 /**
  * `#ev/tamirat`, `#work`, and Bear's `#multi word#` form.
@@ -32,7 +34,7 @@ const TAG_BODY = "[\\p{L}\\p{N}_][\\p{L}\\p{N}_\\-]*";
  */
 const TAG_RE = new RegExp(
   `(?:^|[\\s(\\[])#([^#\\n]{0,58}[^#\\s\\n])#(?=[\\s.,;:!?)\\]]|$)` +
-    `|(?:^|[\\s(\\[])#(${TAG_BODY}(?:/${TAG_BODY})*)(?![\\w/#])`,
+    `|(?:^|[\\s(\\[])#(${TAG_BODY}(?:/${TAG_BODY}){0,${MOST_LEVELS - 1}})(?![\\w/#])`,
   'giu',
 );
 
@@ -57,7 +59,7 @@ export function normaliseTag(raw: string): string {
 
 /** Expand "a/b/c" into ["a", "a/b", "a/b/c"]. */
 export function tagAncestors(path: string): string[] {
-  const parts = path.split('/').filter(Boolean);
+  const parts = path.split('/').filter(Boolean).slice(0, MOST_LEVELS);
   const out: string[] = [];
   for (let i = 0; i < parts.length; i++) {
     out.push(parts.slice(0, i + 1).join('/'));
