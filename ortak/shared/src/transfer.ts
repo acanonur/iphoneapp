@@ -139,7 +139,9 @@ function carryOver(selected: Rows, { from, to }: MoveIdentity, isThere = plansIn
       }
       case 'tripMembers': {
         const member = row as unknown as TripMember;
-        return member.userId === from.userId ? { ...row, userId: to.userId, name: to.name } : row;
+        if (member.userId !== from.userId) return row;
+        // Until they have said what they are called, whatever stands there is better.
+        return { ...row, userId: to.userId, name: to.name || member.name };
       }
       default:
         return row;

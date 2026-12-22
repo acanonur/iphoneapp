@@ -126,6 +126,42 @@ describe('a project that has gone to sleep', () => {
   });
 });
 
+describe('what one project may use', () => {
+  it('ends for the day before it is felt by the others, and nobody loses anything', async () => {
+    const ada = await start();
+    const deniz = await join(ada.code);
+    const send = (who: { token: string }, ids: string[]) =>
+      request('POST', '/api/sync', {
+        token: who.token,
+        body: { changes: { tasks: ids.map((id) => ({ id, updatedAt: Date.now(), deleted: false, title: id })) } },
+      });
+    const many = (batch: number, size = 500) => Array.from({ length: size }, (_, i) => `t${batch}-${i}`);
+    expect((await send(ada, many(0, 501))).status).toBe(400);
+
+    let accepted = 0;
+    let status = 200;
+    for (let batch = 1; status === 200 && batch < 30; batch++) {
+      ({ status } = await send(ada, many(batch)));
+      if (status === 200) accepted += 500;
+      // Going to sleep in between does not start it over.
+      if (batch === 2) await sleep(ada.id);
+    }
+    expect(status).toBe(429);
+    expect(accepted).toBeGreaterThanOrEqual(3000);
+    expect(accepted).toBeLessThanOrEqual(7000);
+
+    // The other person cannot send either, but everything can be read.
+    expect((await send(deniz, ['theirs'])).body.message).toContain('The rest follows after midnight');
+    const { status: reading, body } = await request('GET', '/api/sync', { token: deniz.token });
+    expect([reading, body.changes.tasks.length]).toEqual([200, 1000]);
+    expect((await write((await start()).token, 'Somebody else')).status).toBe(200);
+
+    // The next day it is all as it was.
+    await (await storage(ada.id)).exec("UPDATE meta SET value = '2026-01-01 ' || substr(value, 12) WHERE key = 'written'");
+    expect((await send(deniz, ['theirs'])).status).toBe(200);
+  });
+});
+
 describe('hanging up', () => {
   it('is answered, awake or not', async () => {
     const ada = await start();

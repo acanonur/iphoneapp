@@ -49,11 +49,8 @@ function message(id: string, body: string) {
 /**
  * Pull repeatedly until the server reports nothing new.
  *
- * Counts *distinct* ids per kind. A row can legitimately be sent more than
- * once — when a later kind truncates, the cursor drops back below revisions an
- * earlier kind already delivered — and that costs nothing, because applying a
- * row the client already has is a no-op. What must hold is that every row
- * arrives at least once and the loop terminates.
+ * Counts *distinct* ids per kind, and everything that was sent in `delivered`.
+ * What must hold is that every row arrives and the loop terminates.
  */
 function drain(
   sync: SyncEngine,
@@ -171,6 +168,24 @@ describe('pull paging', () => {
     }
 
     expect(seen.size).toBe(5);
+  });
+
+  it('does not send the same over and over because there are many kinds', () => {
+    const sync = new SyncEngine(db, { maxPullRows: 50 });
+    // A household that adds a few things of every sort each day.
+    const row = (id: string, fields: object) => ({ id, updatedAt: 1, deleted: false, ...fields });
+    for (let day = 0; day < 100; day++) {
+      const busy = [0, 1, 2, 3].map((i) => row(`b${day}-${i}`, { ownerId: userId, startsAt: 1, endsAt: 2 }));
+      sync.push(spaceId, userId, { busyBlocks: busy, events: [row(`e${day}`, { title: 'x', startsAt: 1, endsAt: 2 })] });
+      sync.push(spaceId, userId, { shoppingItems: [row(`s${day}`, { name: 'x' })] });
+      sync.push(spaceId, userId, { tasks: [row(`t${day}`, { title: 'x' })] });
+      sync.push(spaceId, userId, { notes: [note(`n${day}`, 'x')] });
+    }
+
+    const { rows, pulls, delivered } = drain(sync);
+    expect(rows).toEqual({ busyBlocks: 400, events: 100, shoppingItems: 100, tasks: 100, notes: 100 });
+    expect(delivered).toBe(800);
+    expect(pulls).toBeLessThan(20);
   });
 
   it('restricts a pull to the kinds asked for', () => {

@@ -25,6 +25,8 @@ class Reception {
   beforePullArrives: () => void | Promise<void> = () => undefined;
   /** Answer like a server from before pulls carried the project along. */
   oldServer = false;
+  /** How often this phone has asked for news. */
+  pulls = 0;
   /** Everything gets there, and nothing comes back. */
   losesAnswers = false;
   /** What let this phone into projects, answered or not. */
@@ -64,6 +66,7 @@ class Reception {
       }
       override async pull(since: number, kinds?: readonly EntityKind[]): Promise<PullAnswer> {
         check();
+        reception.pulls++;
         const answer = await super.pull(since, kinds);
         await reception.beforePullArrives();
         if (!reception.oldServer) return answer;
@@ -74,7 +77,7 @@ class Reception {
   }
 }
 
-class Phone {
+export class Phone {
   readonly folder = new Folder();
   readonly reception = new Reception();
   projects!: Projects;
@@ -145,6 +148,11 @@ class Phone {
 
   sync(): Promise<void> {
     return this.projects.sync(this.active.id);
+  }
+
+  /** What a note says. */
+  note(id: string): unknown {
+    return this.active.entities.notes[id]?.body;
   }
 
   titles(kind: EntityKind): unknown[] {
@@ -405,6 +413,110 @@ export function phonesContract(server: { url: () => string }): void {
       expect(deniz.contents).toEqual(ada.contents);
     });
 
+    it('keeps what both have written in a note', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Tent\n\nTo do' });
+      await settle(ada, deniz);
+
+      ada.edit('notes', { id: 'n1', body: 'Tent\nSun cream\n\nTo do' });
+      deniz.edit('notes', { id: 'n1', title: 'Packing for Sardinia' });
+      deniz.edit('notes', { id: 'n1', body: 'Tent\n\nTo do\nWater the plants', pinned: true });
+      await settle(deniz, ada);
+      for (const phone of [ada, deniz]) {
+        expect(phone.active.entities.notes.n1).toMatchObject({
+          title: 'Packing for Sardinia', body: 'Tent\nSun cream\n\nTo do\nWater the plants', pinned: true,
+        });
+        expect(pendingCount(phone.active)).toBe(0);
+      }
+    });
+
+    it('keeps it however the changes cross, and says nothing twice', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'Packing', body: '' });
+      await settle(ada, deniz);
+
+      let line = 0;
+      const write = (phone: Phone, who: string): void => {
+        const body = String(phone.note('n1'));
+        phone.edit('notes', { id: 'n1', body: `${body}${body && '\n'}${who} ${++line}` });
+      };
+      // Each goes on writing at the worst of moments: with a change of theirs on
+      // its way there, or an answer on its way back.
+      ada.reception.beforePushArrives = () => void (line < 30 && write(ada, 'Ada'));
+      deniz.reception.beforePullArrives = async () => {
+        if (line >= 30) return;
+        write(deniz, 'Deniz');
+        await ada.sync();
+      };
+      write(ada, 'Ada');
+      write(deniz, 'Deniz');
+      await settle(ada, deniz, ada, deniz);
+
+      const lines = String(ada.note('n1')).split('\n');
+      const numbers = lines.map((text) => Number(text.split(' ')[1])).sort((a, b) => a - b);
+      expect(numbers).toEqual(Array.from({ length: line }, (_, i) => i + 1));
+      expect(line).toBeGreaterThanOrEqual(30);
+      expect(deniz.contents).toEqual(ada.contents);
+      expect(deniz.note('n1')).toBe(ada.note('n1'));
+    });
+
+    it('knows its own writing again when no answer had come', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Tent' });
+      await settle(ada, deniz);
+
+      deniz.edit('notes', { id: 'n1', body: 'Tent\nSun cr' });
+      deniz.reception.beforePushArrives = () => {
+        throw new ApiError('No reception', 0);
+      };
+      await deniz.sync();
+      expect(pendingCount(deniz.active)).toBe(1);
+      deniz.edit('notes', { id: 'n1', body: 'Tent\nSun cream' });
+      deniz.reception.beforePushArrives = () => undefined;
+      await settle(deniz, ada);
+      expect([deniz.note('n1'), ada.note('n1')]).toEqual(['Tent\nSun cream', 'Tent\nSun cream']);
+    });
+
+    it('remembers over a restart what a note was before it was changed', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Tent\nHats' });
+      await settle(ada, deniz);
+      deniz.reception.offline = true;
+      deniz.edit('notes', { id: 'n1', body: 'Tent\nHats\nKeys' });
+      await deniz.sync();
+      ada.edit('notes', { id: 'n1', body: 'Tent' });
+      await ada.sync();
+
+      await deniz.restart();
+      deniz.reception.offline = false;
+      await settle(deniz, ada);
+      expect([deniz.note('n1'), ada.note('n1')]).toEqual(['Tent\nKeys', 'Tent\nKeys']);
+    });
+
+    it('clears away a ledger with all that is in it', async () => {
+      const { ada, deniz } = await together();
+      const expense = (id: string) => ({
+        id, tripId: 'trip', description: id, amountCents: 900, currency: 'EUR', paidBy: 'm1', spentAt: 1, splits: [],
+      });
+      ada.edit('trips', { id: 'trip', name: 'Sardinia', currency: 'EUR' });
+      ada.edit('tripMembers', { id: 'm1', tripId: 'trip', name: 'Ada' });
+      await settle(ada, deniz);
+
+      ada.erase('trips', 'trip');
+      deniz.edit('expenses', expense('Ferry'));
+      await ada.sync();
+      await settle(deniz, ada);
+      for (const phone of [ada, deniz]) {
+        const { trips, tripMembers, expenses } = phone.active.entities;
+        expect([trips, tripMembers, expenses]).toEqual([{}, {}, {}]);
+        expect(pendingCount(phone.active)).toBe(0);
+      }
+      expect(deniz.active.share!.refused).toBe(
+        'The others will not see “Ferry”. The reason given was: somebody has deleted the ledger it was for.',
+      );
+      expect(ada.active.share!.refused ?? null).toBeNull();
+    });
+
     it('lets a deliberate edit win over one from a phone whose clock is ahead', async () => {
       const { ada, deniz } = await together();
       const real = Date.now;
@@ -626,6 +738,43 @@ export function phonesContract(server: { url: () => string }): void {
       expect(ada.people).toEqual(['Ada', 'Deniz']);
     });
 
+    it('joins once, however often the button is pressed', async () => {
+      const { ada } = await together();
+      const third = await buy();
+      const code = ada.active.share!.inviteCode;
+      const joined = await Promise.all([join(third, code, 'Ece'), join(third, code, 'Ece')]);
+      expect(joined[0]!.id).toBe(joined[1]!.id);
+      expect(third.projects.all).toHaveLength(2);
+      await third.sync();
+      expect(third.link.shutOut).toBe(false);
+      await ada.sync();
+      expect(ada.people).toEqual(['Ada', 'Deniz', 'Ece']);
+    });
+
+    it('lets somebody back in who has not heard yet that they were taken out', async () => {
+      const { ada, deniz } = await together();
+      await ada.projects.removeMember(ada.active.id, deniz.active.user.id);
+      await join(deniz, ada.active.share!.inviteCode);
+      expect(deniz.projects.all).toHaveLength(2);
+      await settle(deniz, ada);
+      expect(deniz.link).toMatchObject({ shutOut: false, online: true });
+      expect(ada.people).toEqual(['Ada', 'Deniz']);
+    });
+
+    it('gives a project the name it has by the time it is shared', async () => {
+      const ada = await buy();
+      ada.projects.start('Hmoe');
+      ada.reception.losesAnswers = true;
+      await expect(share(ada)).rejects.toMatchObject({ status: 0 });
+      ada.reception.losesAnswers = false;
+      await ada.projects.rename(ada.active.id, 'Home');
+      await share(ada);
+      await ada.sync();
+      expect(ada.active.name).toBe('Home');
+      const deniz = await buy();
+      expect((await join(deniz, ada.active.share!.inviteCode)).name).toBe('Home');
+    });
+
     it('does not let an old invite in', async () => {
       const { ada } = await together();
       const old = ada.active.share!.inviteCode;
@@ -686,8 +835,12 @@ export function phonesContract(server: { url: () => string }): void {
       expect(deniz.link.shutOut).toBe(true);
       expect(deniz.titles('notes')).toEqual(['Guests']);
 
+      const settings = { ...deniz.active.phone.settings, availabilityCalendarIds: ['work'], shareBusyTitles: true };
+      deniz.projects.setOnThisPhone(deniz.active.id, { settings });
       deniz.projects.keepAsOwn(deniz.active.id);
       expect(deniz.active).toMatchObject({ name: 'Home', share: null });
+      // Whoever they share it with next has not been told when they are busy.
+      expect(deniz.active.phone.settings).toMatchObject({ availabilityCalendarIds: [], shareBusyTitles: false });
       expect(deniz.link.shutOut).toBe(false);
       const [note] = Object.values(deniz.active.entities.notes);
       expect(deniz.active.entities.events[String(note!.linkedEventId)]).toMatchObject({ title: 'Party' });

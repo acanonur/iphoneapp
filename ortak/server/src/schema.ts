@@ -6,10 +6,10 @@
  * the hosted service (see ../../cloud). `EXTRAS_SCHEMA_SQL` is what the Node
  * server adds on top: search, the shopping history and calendar bookkeeping.
  *
- * Every syncable table carries the same five columns — id, space_id, rev,
- * updated_at, deleted, created_by — so one generic delta-sync engine can move
- * all of them (see sync.ts). `rev` is assigned by the server from a per-space
- * counter, which gives clients a single cursor to pull from.
+ * Every syncable table begins with the same columns — see SYNC_COLUMNS — so one
+ * generic delta-sync engine can move all of them (see sync.ts). `rev` is
+ * assigned by the server from a per-space counter, which gives clients a single
+ * cursor to pull from.
  *
  * Search is one unified FTS5 index across every kind of content, so "that thing
  * about the plumber" is a single query over notes, tasks, links, shopping items
@@ -18,7 +18,7 @@
  * why the Turkish dotless ı forces that.
  */
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** Columns shared by every syncable entity. */
 export const SYNC_COLUMNS = `
@@ -27,7 +27,8 @@ export const SYNC_COLUMNS = `
   rev         INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL,
   deleted     INTEGER NOT NULL DEFAULT 0,
-  created_by  TEXT    NOT NULL
+  created_by  TEXT    NOT NULL,
+  changed_by_others INTEGER NOT NULL DEFAULT 0
 `;
 
 /** Settings of the connection rather than of the data; Node only. */

@@ -25,6 +25,11 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   { table: 'notes', column: 'linked_event_id', definition: 'TEXT' },
   { table: 'tasks', column: 'defer_at', definition: 'INTEGER' },
   { table: 'users', column: 'attempt_hash', definition: 'TEXT' },
+  ...Object.values(ENTITY_SPECS).map(({ table }) => ({
+    table,
+    column: 'changed_by_others',
+    definition: 'INTEGER NOT NULL DEFAULT 0',
+  })),
 ];
 
 function addColumns(db: Db): void {

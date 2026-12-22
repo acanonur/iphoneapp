@@ -33,6 +33,7 @@ import {
 import type { Documents } from './documents.js';
 import { normaliseInviteCode, normaliseServerUrl } from './invite.js';
 import { withinLimits } from './limits.js';
+import { mergeText, mergeValue } from './mergeText.js';
 import { recordsToMove, recordsToResend, recordsToShare, type CarriedRows, type MoveGroup } from './transfer.js';
 import { ENTITY_KINDS, type EntityKind, type Member, type PresenceEntry } from './types.js';
 
@@ -86,6 +87,12 @@ export interface Project {
   entities: Records;
   /** Changes the server has not confirmed. Always empty while not shared. */
   pending: Records;
+  /**
+   * For each note in `pending`, the version of it at the server that was
+   * changed. What other people have done to it in the meantime can be told
+   * apart from what was done here with its help, and both be kept.
+   */
+  noteOrigins: Record<string, ProjectRecord>;
   /** Null while the project exists on this phone only. */
   share: Share | null;
   phone: OnThisPhone;
@@ -94,6 +101,8 @@ export interface Project {
 /** How things stand with a shared project right now. Not saved. */
 export interface Link {
   online: boolean;
+  /** Not online, and not for want of a connection: the server has a problem. */
+  outage: boolean;
   lastSyncAt: number | null;
   /** Something the person should know about, in words. */
   problem: string | null;
@@ -147,12 +156,16 @@ const SYNC_DELAY_MS = 600;
 /** How soon to try again when the phone would not save. */
 const SAVE_RETRY_MS = 5_000;
 
+/** How often a round goes back and forth before it leaves the rest to the next one. */
+const MOST_TRIES = 5;
+
 /** What goes into one request, so a big project moves in steps that arrive. */
 const BATCH_ROWS = 400;
 const BATCH_CHARS = 400_000;
 
 const NEW_LINK: Link = {
   online: true,
+  outage: false,
   lastSyncAt: null,
   problem: null,
   shutOut: false,
@@ -203,6 +216,7 @@ function withEdits(
 ): Project {
   const live = { ...project.entities[kind] };
   const queue = { ...project.pending[kind] };
+  const noteOrigins = { ...project.noteOrigins };
 
   for (const row of rows) {
     const before = live[row.id];
@@ -214,7 +228,9 @@ function withEdits(
       deleted: false,
     };
     live[row.id] = next;
-    if (project.share) queue[row.id] = next;
+    if (!project.share) continue;
+    if (kind === 'notes' && before && !queue[row.id]) noteOrigins[row.id] = before;
+    queue[row.id] = next;
   }
 
   for (const id of gone) {
@@ -223,12 +239,14 @@ function withEdits(
     delete live[id];
     // A tombstone, so the other phones hear about it. It carries no content.
     if (project.share) queue[id] = { id, updatedAt: stamp(before), deleted: true };
+    if (kind === 'notes') delete noteOrigins[id];
   }
 
   return {
     ...project,
     entities: { ...project.entities, [kind]: live },
     pending: { ...project.pending, [kind]: queue },
+    noteOrigins,
   };
 }
 
@@ -238,16 +256,19 @@ interface Batch {
   sent: Map<string, number>;
 }
 
-function nextBatch(project: Project): Batch | null {
+/** The next changes to send, except for notes that have to wait for the next answer. */
+function nextBatch(project: Project, waiting: ReadonlyMap<string, unknown>): Batch | null {
   const batch: Batch = { changes: {}, sent: new Map() };
   let chars = 0;
 
   for (const kind of PROJECT_KINDS) {
     for (const row of Object.values(project.pending[kind])) {
+      if (kind === 'notes' && waiting.has(row.id)) continue;
       const size = JSON.stringify(row).length;
       const full = batch.sent.size >= BATCH_ROWS || chars + size > BATCH_CHARS;
       if (full && batch.sent.size > 0) return batch;
-      (batch.changes[kind] ??= []).push(row);
+      const origin = kind === 'notes' ? project.noteOrigins[row.id] : undefined;
+      (batch.changes[kind] ??= []).push(origin ? { ...row, basedOn: origin.updatedAt } : row);
       batch.sent.set(`${kind}:${row.id}`, row.updatedAt);
       chars += size;
     }
@@ -260,24 +281,76 @@ function nextBatch(project: Project): Batch | null {
  *
  * All of it, whether it was accepted, outdated or refused: sending any of it
  * again would get the same answer. Except for rows that were edited again while
- * the request was on its way, because that newer version has not been sent.
+ * the request was on its way, because that newer version has not been sent, and
+ * for notes that somebody else has changed as well.
  */
-function withoutBatch(project: Project, batch: Batch): Project {
+function withoutBatch(project: Project, batch: Batch, answer: PushAnswer): Project {
   const pending = { ...project.pending };
+  const noteOrigins = { ...project.noteOrigins };
+
   for (const [kind, rows] of Object.entries(batch.changes) as [EntityKind, ProjectRecord[]][]) {
     const queue = { ...pending[kind] };
-    for (const { id } of rows) {
-      if (queue[id]?.updatedAt === batch.sent.get(`${kind}:${id}`)) delete queue[id];
+    for (const row of rows) {
+      const { id } = row;
+      if (answer.conflicts?.[kind]?.includes(id)) continue;
+      if (queue[id]?.updatedAt === batch.sent.get(`${kind}:${id}`)) {
+        delete queue[id];
+        if (kind === 'notes') delete noteOrigins[id];
+      } else if (kind === 'notes' && !queue[id]?.deleted && answer.applied.notes?.includes(id)) {
+        // The newer version was made from the one that is there now.
+        noteOrigins[id] = row;
+      }
     }
     pending[kind] = queue;
   }
-  return { ...project, pending };
+  return { ...project, pending, noteOrigins };
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** The versions of notes that were sent, for as long as nobody knows whether they have arrived. */
+class SentNotes {
+  private readonly versions = new Map<string, ProjectRecord[]>();
+
+  add(note: ProjectRecord): void {
+    this.versions.set(note.id, [...(this.versions.get(note.id) ?? []), note]);
+  }
+
+  /** Whether what the server has is what was sent from here. */
+  includes(note: ProjectRecord): boolean {
+    const isIt = (sent: ProjectRecord): boolean =>
+      sent.updatedAt === note.updatedAt && ['body', ...NOTE_VALUES].every((field) => same(sent[field], note[field]));
+    return this.versions.get(note.id)?.some(isIt) ?? false;
+  }
+}
+
+/** What there is only one of in a note, in contrast to the lines of its text. */
+const NOTE_VALUES = ['title', 'tags', 'pinned', 'exportedAt', 'linkedEventId'];
+
+/**
+ * A note that was changed here and by somebody else, with both of their changes
+ * in it. Null if there is nothing in ours that they do not have.
+ */
+function withBothChanges(
+  origin: ProjectRecord | undefined,
+  ours: ProjectRecord,
+  theirs: ProjectRecord,
+): ProjectRecord | null {
+  const both: ProjectRecord = { ...theirs };
+  const [later, earlier] = ours.updatedAt > theirs.updatedAt ? [ours, theirs] : [theirs, ours];
+  for (const field of NOTE_VALUES) {
+    both[field] = mergeValue(origin?.[field], later[field], earlier[field]);
+  }
+  both.body = mergeText(String(origin?.body ?? ''), String(ours.body ?? ''), String(theirs.body ?? ''));
+  if (same(both, theirs)) return null;
+  return { ...withinLimits('notes', both), updatedAt: Math.max(ours.updatedAt, theirs.updatedAt + 1) };
+}
+
+/** The kinds of records that are in a ledger, and gone when it is. */
+const IN_A_LEDGER: readonly EntityKind[] = ['tripMembers', 'expenses', 'settlements'];
+
 /** Apply news from the server. Returns the same object if there was none. */
-function withNews(project: Project & { share: Share }, answer: PullAnswer): Project {
+function withNews(project: Project & { share: Share }, answer: PullAnswer, unanswered: SentNotes): Project {
   let next: Project & { share: Share } = project;
 
   for (const kind of PROJECT_KINDS) {
@@ -285,13 +358,34 @@ function withNews(project: Project & { share: Share }, answer: PullAnswer): Proj
     if (!rows?.length) continue;
     const live = { ...next.entities[kind] };
     const queue = { ...next.pending[kind] };
+    const noteOrigins = { ...next.noteOrigins };
     for (const row of rows as ProjectRecord[]) {
-      // Edited here while the answer was on its way. The server settles such
-      // things by the later stamp, so this has to come to the same conclusion:
-      // it will not send this row again, and it will not take ours either.
       const queued = queue[row.id];
-      if (queued && queued.updatedAt > row.updatedAt) continue;
+
+      // The server has been put back from a backup; see `startedOver`.
+      const here = queued ?? live[row.id];
+      if (here && Number(here.rev) > Number(row.rev) && here.updatedAt > row.updatedAt) {
+        queue[row.id] = here;
+        continue;
+      }
+
+      const isOurs = kind === 'notes' && unanswered.includes(row);
+      const hasArrived = isOurs && queued?.updatedAt === row.updatedAt;
+      if (kind === 'notes' && queued && !queued.deleted && !row.deleted && !hasArrived) {
+        const both = withBothChanges(isOurs ? row : noteOrigins[row.id], queued, row);
+        if (both) {
+          live[row.id] = queue[row.id] = both;
+          noteOrigins[row.id] = row;
+          continue;
+        }
+      } else if (queued && queued.updatedAt > row.updatedAt) {
+        // Edited here while the answer was on its way. The server settles such
+        // things by the later stamp, so this has to come to the same conclusion:
+        // it will not send this row again, and it will not take ours either.
+        continue;
+      }
       delete queue[row.id];
+      if (kind === 'notes') delete noteOrigins[row.id];
 
       if (row.deleted) delete live[row.id];
       else live[row.id] = row;
@@ -300,8 +394,12 @@ function withNews(project: Project & { share: Share }, answer: PullAnswer): Proj
       ...next,
       entities: { ...next.entities, [kind]: live },
       pending: { ...next.pending, [kind]: queue },
+      noteOrigins,
     };
   }
+
+  const ledgers = (answer.changes.trips ?? []).filter((row) => row.deleted).map((row) => row.id);
+  if (ledgers.length > 0) next = withoutLedgers(next, ledgers);
 
   const share: Share = {
     ...project.share,
@@ -319,6 +417,43 @@ function withNews(project: Project & { share: Share }, answer: PullAnswer): Proj
     next = { ...next, name: answer.space.name, baseCurrency: answer.space.baseCurrency };
   }
   return next;
+}
+
+/** What was entered in a ledger just before it was deleted is in no list any more. */
+function withoutLedgers<P extends Project>(project: P, ledgers: readonly unknown[]): P {
+  const entities = { ...project.entities };
+  for (const kind of IN_A_LEDGER) {
+    entities[kind] = Object.fromEntries(
+      Object.entries(entities[kind]).filter(([, row]) => !ledgers.includes(row.tripId)),
+    );
+  }
+  return { ...project, entities };
+}
+
+/**
+ * The server knows less than it did: it has been put back from a backup.
+ *
+ * Everything is fetched again from the beginning. What this person has added
+ * waits to be sent meanwhile, and stops waiting if it turns out to be there
+ * still. Where the server only has an older version of something, `withNews`
+ * sends it the one from here.
+ */
+function startedOver(project: Project & { share: Share }): Project {
+  const pending = { ...project.pending };
+  for (const kind of PROJECT_KINDS) {
+    const own = Object.entries(project.entities[kind]).filter(([, row]) => row.createdBy === project.user.id);
+    pending[kind] = { ...Object.fromEntries(own), ...pending[kind] };
+  }
+  return { ...project, pending, share: { ...project.share, rev: 0 } };
+}
+
+/**
+ * What the server called outdated without having anything newer to show for it
+ * is sent the way everything else is, and then the later edit counts.
+ */
+function withoutOrigins(project: Project, outdated: ReadonlyMap<string, ProjectRecord | undefined>): Project {
+  const isKept = ([id, origin]: [string, ProjectRecord]): boolean => !outdated.has(id) || outdated.get(id) !== origin;
+  return { ...project, noteOrigins: Object.fromEntries(Object.entries(project.noteOrigins).filter(isKept)) };
 }
 
 /** What somebody who is back in a project still has to send, as the member they are now. */
@@ -386,6 +521,7 @@ function restore(saved: Partial<Project> & { format?: number }): Project | null 
     members: saved.members ?? [saved.user],
     entities: { ...emptyRecords(), ...saved.entities },
     pending: { ...emptyRecords(), ...saved.pending },
+    noteOrigins: saved.noteOrigins ?? {},
     share: saved.share ?? null,
     phone: {
       settings: { ...DEFAULT_CALENDAR_SETTINGS, ...saved.phone?.settings },
@@ -419,6 +555,8 @@ export class Projects {
   private readonly rounds = new Map<string, Promise<void>>();
   private readonly nextRounds = new Map<string, Promise<void>>();
   private readonly sharing = new Map<string, Promise<void>>();
+  private readonly joining = new Map<string, Promise<Project>>();
+  private readonly unanswered = new Map<string, SentNotes>();
 
   private readonly clients = new Map<string, ProjectClient>();
   private readonly phoneArchive: PhoneArchive;
@@ -743,11 +881,17 @@ export class Projects {
       share: shareFrom(session, url),
     });
     this.flush();
+    // The name may have been corrected since it was first sent there. Otherwise
+    // the old one would come back with the first answer.
+    if (project.name !== session.space.name) await this.rename(id, project.name).catch(() => undefined);
     void this.sync(id);
   }
 
-  /** Join somebody else's project and switch to it. */
-  async join(options: {
+  /**
+   * Join somebody else's project and switch to it. Once only, however often the
+   * button is pressed: the second time would replace the key from the first.
+   */
+  join(options: {
     inviteCode: string;
     serverUrl: string;
     userName: string;
@@ -755,8 +899,21 @@ export class Projects {
   }): Promise<Project> {
     const url = normaliseServerUrl(options.serverUrl) ?? '';
     const code = normaliseInviteCode(options.inviteCode) ?? options.inviteCode;
+    const invite = `${code} ${url}`;
+    const underWay = this.joining.get(invite);
+    if (underWay) return underWay;
+    const work = this.joinNow(code, url, options).finally(() => this.joining.delete(invite));
+    this.joining.set(invite, work);
+    return work;
+  }
+
+  private async joinNow(
+    code: string,
+    url: string,
+    options: { userName: string; signupSecret?: string },
+  ): Promise<Project> {
     const known = this.all.find(({ share }) => share?.inviteCode === code && share.serverUrl === url);
-    if (known && !this.link(known.id).shutOut) {
+    if (known && (await this.isIn(known.id))) {
       this.activate(known.id);
       return known;
     }
@@ -771,8 +928,9 @@ export class Projects {
       }),
     );
 
-    const twin = this.all.find(({ share }) => share?.spaceId === session.space.id && share.serverUrl === url);
-    if (twin && !this.link(twin.id).shutOut) {
+    // By its id alone, because the same service can have more than one address.
+    const twin = this.all.find(({ share }) => share?.spaceId === session.space.id);
+    if (twin && (await this.isIn(twin.id))) {
       // In it already, behind a code that has since changed. Being in it twice
       // would only confuse the others.
       await this.connect(url, session.token).leave(false).catch(() => undefined);
@@ -798,6 +956,15 @@ export class Projects {
     this.onChange();
     await this.sync(project.id);
     return this.byId.get(project.id) ?? project;
+  }
+
+  /**
+   * Whether this phone is still in a project, as far as can be found out now.
+   * Somebody may have been taken out a while ago without having heard of it.
+   */
+  private async isIn(id: string): Promise<boolean> {
+    await this.sync(id);
+    return this.byId.has(id) && !this.link(id).shutOut;
   }
 
   /**
@@ -862,6 +1029,7 @@ export class Projects {
     if (project.share) this.clients.delete(project.share.token);
     this.byId.delete(id);
     this.links.delete(id);
+    this.unanswered.delete(id);
     this.unsaved.delete(id);
     this.documents.remove(documentOf(id));
     this.onChange();
@@ -881,7 +1049,9 @@ export class Projects {
       // When the others are busy was only for the people in there with them.
       entities: { ...copy.entities, busyBlocks: {} },
       pending: emptyRecords(),
+      noteOrigins: {},
       share: null,
+      phone: { ...copy.phone, settings: withoutBusyTimes(copy.phone.settings) },
     });
     this.flush();
   }
@@ -1005,39 +1175,77 @@ export class Projects {
     if (!client) return;
 
     try {
-      for (let batch = this.batchFor(id); batch; batch = this.batchFor(id)) {
-        const answer = await client.push(batch.changes);
+      for (let tries = 1; ; tries++) {
+        let full: ApiError | null = null;
+        const outdated = await this.sendAll(id, client).catch((error: unknown) => {
+          if (!(error instanceof ApiError) || error.status !== 429) throw error;
+          full = error;
+          return new Map<string, undefined>();
+        });
+        // Even if the server takes no more for now, it may have something new.
+        await this.fetchAll(id, client);
+        if (full) throw full;
         const project = this.byId.get(id);
         if (!project) return;
-        this.put(withRefusal(withoutBatch(project, batch), answer.errors));
+
+        // Fetching can leave something new to send: a note that now has in it
+        // what somebody else has written as well, for one.
+        if (pendingCount(project) === 0) break;
+        if (outdated.size > 0) this.put(withoutOrigins(project, outdated));
+        if (tries === MOST_TRIES) {
+          this.syncSoon(id);
+          break;
+        }
       }
 
-      for (;;) {
-        const since = this.byId.get(id)?.share?.rev;
-        if (since === undefined) return;
-        const answer = await client.pull(since, PROJECT_KINDS);
-        // A server from before this was part of every answer has to be asked.
-        const news = answer.space ? answer : { ...answer, ...(await client.me()), rev: answer.rev };
-
-        const project = this.byId.get(id);
-        if (!project || !isShared(project)) return;
-        const next = withNews(project, news);
-        if (next !== project) this.put(next);
-        if (!answer.more || answer.rev <= since) break;
-      }
-
-      this.setLink(id, { online: true, lastSyncAt: Date.now(), problem: null });
+      this.unanswered.delete(id);
+      this.setLink(id, { online: true, outage: false, lastSyncAt: Date.now(), problem: null });
     } catch (error) {
       if (!(error instanceof ApiError)) this.setLink(id, { problem: String(error) });
       else if (error.isRefused) this.setLink(id, { shutOut: true, presence: [] });
-      else if (error.isTransient) this.setLink(id, { online: false });
-      else this.setLink(id, { online: true, problem: error.message });
+      else if (error.isTransient) this.setLink(id, { online: false, outage: error.status !== 0 });
+      else this.setLink(id, { online: true, outage: false, problem: error.message });
     }
   }
 
-  private batchFor(id: string): Batch | null {
-    const project = this.byId.get(id);
-    return project?.share ? nextBatch(project) : null;
+  /** Returns the notes that somebody else has changed as well, as they were before that. */
+  private async sendAll(id: string, client: ProjectClient): Promise<Map<string, ProjectRecord | undefined>> {
+    const outdated = new Map<string, ProjectRecord | undefined>();
+    const unanswered = this.unanswered.get(id) ?? new SentNotes();
+    this.unanswered.set(id, unanswered);
+
+    for (;;) {
+      const before = this.byId.get(id);
+      const batch = before?.share ? nextBatch(before, outdated) : null;
+      if (!before || !batch) return outdated;
+
+      for (const note of batch.changes.notes ?? []) unanswered.add(note);
+      const answer = await client.push(batch.changes);
+      const project = this.byId.get(id);
+      if (!project) return outdated;
+      for (const note of answer.conflicts?.notes ?? []) outdated.set(note, before.noteOrigins[note]);
+      this.put(withRefusal(withoutBatch(project, batch, answer), batch, answer.errors));
+    }
+  }
+
+  private async fetchAll(id: string, client: ProjectClient): Promise<void> {
+    for (;;) {
+      const since = this.byId.get(id)?.share?.rev;
+      if (since === undefined) return;
+      const answer = await client.pull(since, PROJECT_KINDS);
+      // A server from before this was part of every answer has to be asked.
+      const news = answer.space ? answer : { ...answer, ...(await client.me()), rev: answer.rev };
+
+      const project = this.byId.get(id);
+      if (!project || !isShared(project)) return;
+      if (answer.rev < since) {
+        this.put(startedOver(project));
+        continue;
+      }
+      const next = withNews(project, news, this.unanswered.get(id) ?? new SentNotes());
+      if (next !== project) this.put(next);
+      if (!answer.more || answer.rev <= since) return;
+    }
   }
 
   // -- saving ----------------------------------------------------------------
@@ -1104,9 +1312,7 @@ export class Projects {
     };
     // Someone who has their plans copied into their calendar wants that for the
     // next project too. What is in their calendar stays their own business.
-    const settings = given.personal
-      ? DEFAULT_CALENDAR_SETTINGS
-      : { ...this.personal.phone.settings, availabilityCalendarIds: [], shareBusyTitles: false };
+    const settings = given.personal ? DEFAULT_CALENDAR_SETTINGS : withoutBusyTimes(this.personal.phone.settings);
     return {
       id,
       name: given.name.trim().slice(0, NAME_MAX),
@@ -1117,6 +1323,7 @@ export class Projects {
       members: [user],
       entities: emptyRecords(),
       pending: emptyRecords(),
+      noteOrigins: {},
       share: null,
       phone: { settings, calendarCopies: [], reminderCopies: [] },
     };
@@ -1124,6 +1331,11 @@ export class Projects {
 }
 
 const documentOf = (id: string): string => `${PROJECT_PREFIX}${id}`;
+
+/** Who gets to see when somebody is busy is decided anew for every group of people. */
+function withoutBusyTimes(settings: CalendarSettings): CalendarSettings {
+  return { ...settings, availabilityCalendarIds: [], shareBusyTitles: false };
+}
 
 /** There used to be a calendar and a switch. Now there is a calendar or there is none. */
 function withoutSwitch({
@@ -1143,11 +1355,11 @@ function withUserName(project: Project, name: string): Project {
 }
 
 /** Changes the server would not take are not sent again, so somebody has to hear of it. */
-function withRefusal(project: Project, errors: PushAnswer['errors']): Project {
+function withRefusal(project: Project, { changes }: Batch, errors: PushAnswer['errors']): Project {
   const [first, ...others] = errors;
   if (!first || !project.share) return project;
 
-  const row = first.id === null ? undefined : project.entities[first.kind]?.[first.id];
+  const row = changes[first.kind]?.find(({ id }) => id === first.id);
   const name = String(row?.title || row?.name || row?.description || row?.url || '').slice(0, 60);
   const what = name
     ? `“${name}”${others.length > 0 ? ` and ${others.length} more` : ''}`

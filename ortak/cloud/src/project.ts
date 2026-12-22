@@ -9,7 +9,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { bringUpToDate, schemaVersion } from '../../server/src/migrate.js';
-import { NO_SUCH_INVITE, ProjectApi, UNAUTHORIZED, bearerToken } from '../../server/src/projectApi.js';
+import { NO_SUCH_INVITE, ProjectApi, UNAUTHORIZED, bearerToken, refuse } from '../../server/src/projectApi.js';
 import { CORE_SCHEMA_SQL, SCHEMA_VERSION } from '../../server/src/schema.js';
 import { Store, newInviteCode, type AuthenticatedUser } from '../../server/src/store.js';
 import { SyncEngine } from '../../server/src/sync.js';
@@ -24,8 +24,24 @@ const FEATURES = ['invite-page', 'leave'] as const;
 /** Rows in one answer. A project has little memory to put a big one together in. */
 const MAX_PULL_ROWS = 1000;
 
-/** Several times what a phone sends in one go. */
+/** More than a phone sends in one go. */
+const MAX_PUSH_ROWS = 500;
 const MAX_SYNC_BYTES = 8 * 1024 * 1024;
+
+/**
+ * What one project may write in a day, in the rows Cloudflare counts: about
+ * four for every record. All projects together may write 100,000 on the free
+ * plan, and nobody should be able to use that up for everybody else.
+ */
+const ROWS_A_DAY = 20_000;
+
+const ENOUGH_FOR_TODAY = refuse(
+  429,
+  'enough_for_today',
+  'This project has taken in as much as it can in one day. The rest follows after midnight (UTC).',
+);
+
+const today = (): string => new Date().toISOString().slice(0, 10);
 
 export class Project extends DurableObject<Env> {
   private readonly db: ProjectDatabase;
@@ -42,7 +58,7 @@ export class Project extends DurableObject<Env> {
     this.connections = new Connections(ctx);
     this.api = new ProjectApi(
       this.store,
-      new SyncEngine(this.db, { maxPullRows: MAX_PULL_ROWS }),
+      new SyncEngine(this.db, { maxPullRows: MAX_PULL_ROWS, maxPushRows: MAX_PUSH_ROWS }),
       this.connections,
       {
         features: FEATURES,
@@ -72,6 +88,8 @@ export class Project extends DurableObject<Env> {
         return route === 'POST /api/spaces/join' ? NO_SUCH_INVITE : UNAUTHORIZED;
       }
       const user = this.whose(bearerToken(request.headers.get('authorization')));
+      const isPush = user !== null && route === 'POST /api/sync';
+      if (isPush && this.writtenToday >= ROWS_A_DAY) return ENOUGH_FOR_TODAY;
       const response = await this.api.handle({
         method: request.method,
         path: pathname,
@@ -80,8 +98,25 @@ export class Project extends DurableObject<Env> {
         user,
         newSpaceId: this.exists ? null : this.ctx.id.toString(),
       });
+      if (isPush) this.keepCount();
       return response ?? (user ? NO_SUCH_ROUTE : UNAUTHORIZED);
     });
+  }
+
+  private get writtenToday(): number {
+    const [day, rows] = String(this.db.prepare("SELECT value FROM meta WHERE key = 'written'").get()?.value).split(' ');
+    return day === today() ? Number(rows) : 0;
+  }
+
+  /** In the database, because the project forgets everything else when it goes to sleep. */
+  private keepCount(): void {
+    const rows = this.db.countWritten();
+    if (rows === 0) return;
+    this.db
+      .prepare("INSERT INTO meta (key, value) VALUES ('written', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+      .run(`${today()} ${this.writtenToday + rows + 1}`);
+    // Which was one more, and is in there already.
+    this.db.countWritten();
   }
 
   private whose(token: string | undefined): AuthenticatedUser | null {

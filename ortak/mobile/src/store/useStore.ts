@@ -110,6 +110,7 @@ const NOTHING_YET: Project = {
   members: [NOBODY],
   entities: emptyRecords(),
   pending: emptyRecords(),
+  noteOrigins: {},
   share: null,
   phone: { settings: DEFAULT_CALENDAR_SETTINGS, calendarCopies: [], reminderCopies: [] },
 };

@@ -10,7 +10,7 @@
 import { textLimit } from '../../shared/src/limits.js';
 import type { EntityKind } from '../../shared/src/types.js';
 
-export type FieldType = 'text' | 'int' | 'real' | 'bool' | 'json';
+export type FieldType = 'text' | 'int' | 'date' | 'real' | 'bool' | 'list';
 
 export interface FieldSpec {
   /** snake_case database column. */
@@ -22,6 +22,8 @@ export interface FieldSpec {
   fallback?: unknown;
   /** Optional whitelist for enum-ish text columns. */
   oneOf?: readonly string[];
+  /** For a list: an entry as it is stored, or undefined when it makes no sense. */
+  entry?: (raw: unknown) => unknown;
 }
 
 export interface EntitySpec {
@@ -29,6 +31,37 @@ export interface EntitySpec {
   table: string;
   /** Keyed by the JSON property name the app uses. */
   fields: Record<string, FieldSpec>;
+}
+
+// Everything the phones calculate with is checked here. They trust what they
+// get, so a single record that makes no sense could stop the app of everybody
+// in the project, each time they open it.
+
+/** Dates outside of this are somebody's mistake, or worse. */
+const EARLIEST = Date.UTC(1900, 0);
+const LATEST = Date.UTC(2200, 0);
+const MOST_ENTRIES = 1000;
+
+const isDate = (value: unknown): value is number =>
+  typeof value === 'number' && value >= EARLIEST && value <= LATEST;
+const isText = (value: unknown, most: number): value is string => typeof value === 'string' && value.length <= most;
+const isNumberIfAny = (value: unknown): boolean =>
+  value === undefined || value === null || (typeof value === 'number' && Number.isFinite(value));
+
+const tag = (raw: unknown) => (isText(raw, 200) ? raw : undefined);
+
+/** One time that a chore was done. */
+function completion(raw: unknown) {
+  const { by, at } = Object(raw) as Record<string, unknown>;
+  return isText(by, 64) && isDate(at) ? { by, at } : undefined;
+}
+
+/** What one person has to do with an expense. */
+function split(raw: unknown) {
+  const { memberId, weight, amountCents } = Object(raw) as Record<string, unknown>;
+  return isText(memberId, 64) && isNumberIfAny(weight) && isNumberIfAny(amountCents)
+    ? { memberId, weight, amountCents }
+    : undefined;
 }
 
 export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
@@ -39,8 +72,8 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
       title: { column: 'title', type: 'text' },
       notes: { column: 'notes', type: 'text', nullable: true },
       location: { column: 'location', type: 'text', nullable: true },
-      startsAt: { column: 'starts_at', type: 'int' },
-      endsAt: { column: 'ends_at', type: 'int' },
+      startsAt: { column: 'starts_at', type: 'date' },
+      endsAt: { column: 'ends_at', type: 'date' },
       allDay: { column: 'all_day', type: 'bool', fallback: false },
       timezone: { column: 'timezone', type: 'text', nullable: true },
       reminderMinutes: { column: 'reminder_minutes', type: 'int', nullable: true },
@@ -54,8 +87,8 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
     table: 'busy_blocks',
     fields: {
       ownerId: { column: 'owner_id', type: 'text' },
-      startsAt: { column: 'starts_at', type: 'int' },
-      endsAt: { column: 'ends_at', type: 'int' },
+      startsAt: { column: 'starts_at', type: 'date' },
+      endsAt: { column: 'ends_at', type: 'date' },
       allDay: { column: 'all_day', type: 'bool', fallback: false },
       label: { column: 'label', type: 'text', nullable: true },
       sourceCalendarId: { column: 'source_calendar_id', type: 'text', nullable: true },
@@ -69,9 +102,9 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
     fields: {
       title: { column: 'title', type: 'text', fallback: '' },
       body: { column: 'body', type: 'text', fallback: '' },
-      tags: { column: 'tags', type: 'json', fallback: [] },
+      tags: { column: 'tags', type: 'list', fallback: [], entry: tag },
       pinned: { column: 'pinned', type: 'bool', fallback: false },
-      exportedAt: { column: 'exported_at', type: 'int', nullable: true },
+      exportedAt: { column: 'exported_at', type: 'date', nullable: true },
       linkedEventId: { column: 'linked_event_id', type: 'text', nullable: true },
     },
   },
@@ -82,11 +115,11 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
     fields: {
       title: { column: 'title', type: 'text' },
       notes: { column: 'notes', type: 'text', nullable: true },
-      dueAt: { column: 'due_at', type: 'int', nullable: true },
-      deferAt: { column: 'defer_at', type: 'int', nullable: true },
+      dueAt: { column: 'due_at', type: 'date', nullable: true },
+      deferAt: { column: 'defer_at', type: 'date', nullable: true },
       assigneeId: { column: 'assignee_id', type: 'text', nullable: true },
       done: { column: 'done', type: 'bool', fallback: false },
-      doneAt: { column: 'done_at', type: 'int', nullable: true },
+      doneAt: { column: 'done_at', type: 'date', nullable: true },
       doneBy: { column: 'done_by', type: 'text', nullable: true },
       category: { column: 'category', type: 'text', nullable: true },
       priority: { column: 'priority', type: 'int', fallback: 0 },
@@ -100,11 +133,11 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
     fields: {
       title: { column: 'title', type: 'text' },
       everyDays: { column: 'every_days', type: 'int', fallback: 7 },
-      nextDueAt: { column: 'next_due_at', type: 'int' },
+      nextDueAt: { column: 'next_due_at', type: 'date' },
       mode: { column: 'mode', type: 'text', fallback: 'rotate', oneOf: ['rotate', 'fixed', 'anyone'] },
       assigneeId: { column: 'assignee_id', type: 'text', nullable: true },
       effort: { column: 'effort', type: 'int', fallback: 1 },
-      history: { column: 'history', type: 'json', fallback: [] },
+      history: { column: 'history', type: 'list', fallback: [], entry: completion },
       paused: { column: 'paused', type: 'bool', fallback: false },
     },
   },
@@ -119,7 +152,7 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
       store: { column: 'store', type: 'text', nullable: true },
       checked: { column: 'checked', type: 'bool', fallback: false },
       checkedBy: { column: 'checked_by', type: 'text', nullable: true },
-      checkedAt: { column: 'checked_at', type: 'int', nullable: true },
+      checkedAt: { column: 'checked_at', type: 'date', nullable: true },
       priceCents: { column: 'price_cents', type: 'int', nullable: true },
       note: { column: 'note', type: 'text', nullable: true },
       position: { column: 'position', type: 'real', fallback: 0 },
@@ -136,7 +169,7 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
       description: { column: 'description', type: 'text', nullable: true },
       imageUrl: { column: 'image_url', type: 'text', nullable: true },
       siteName: { column: 'site_name', type: 'text', nullable: true },
-      tags: { column: 'tags', type: 'json', fallback: [] },
+      tags: { column: 'tags', type: 'list', fallback: [], entry: tag },
       note: { column: 'note', type: 'text', nullable: true },
       archived: { column: 'archived', type: 'bool', fallback: false },
     },
@@ -148,7 +181,7 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
     fields: {
       chatName: { column: 'chat_name', type: 'text' },
       author: { column: 'author', type: 'text', nullable: true },
-      sentAt: { column: 'sent_at', type: 'int' },
+      sentAt: { column: 'sent_at', type: 'date' },
       body: { column: 'body', type: 'text', fallback: '' },
       kind: {
         column: 'kind',
@@ -165,7 +198,7 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
       },
       importId: { column: 'import_id', type: 'text', nullable: true },
       starred: { column: 'starred', type: 'bool', fallback: false },
-      tags: { column: 'tags', type: 'json', fallback: [] },
+      tags: { column: 'tags', type: 'list', fallback: [], entry: tag },
     },
   },
 
@@ -175,8 +208,8 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
     fields: {
       name: { column: 'name', type: 'text' },
       currency: { column: 'currency', type: 'text', fallback: 'EUR' },
-      startsAt: { column: 'starts_at', type: 'int', nullable: true },
-      endsAt: { column: 'ends_at', type: 'int', nullable: true },
+      startsAt: { column: 'starts_at', type: 'date', nullable: true },
+      endsAt: { column: 'ends_at', type: 'date', nullable: true },
       notes: { column: 'notes', type: 'text', nullable: true },
       archived: { column: 'archived', type: 'bool', fallback: false },
     },
@@ -203,7 +236,7 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
       currency: { column: 'currency', type: 'text', fallback: 'EUR' },
       rateToTrip: { column: 'rate_to_trip', type: 'real', fallback: 1 },
       paidBy: { column: 'paid_by', type: 'text' },
-      spentAt: { column: 'spent_at', type: 'int' },
+      spentAt: { column: 'spent_at', type: 'date' },
       category: { column: 'category', type: 'text', nullable: true },
       splitMode: {
         column: 'split_mode',
@@ -211,7 +244,7 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
         fallback: 'equal',
         oneOf: ['equal', 'shares', 'exact', 'percent'],
       },
-      splits: { column: 'splits', type: 'json', fallback: [] },
+      splits: { column: 'splits', type: 'list', fallback: [], entry: split },
       note: { column: 'note', type: 'text', nullable: true },
     },
   },
@@ -224,7 +257,7 @@ export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
       fromMemberId: { column: 'from_member_id', type: 'text' },
       toMemberId: { column: 'to_member_id', type: 'text' },
       amountCents: { column: 'amount_cents', type: 'int' },
-      settledAt: { column: 'settled_at', type: 'int' },
+      settledAt: { column: 'settled_at', type: 'date' },
       note: { column: 'note', type: 'text', nullable: true },
     },
   },
@@ -260,9 +293,13 @@ function coerceField(kind: EntityKind, name: string, spec: FieldSpec, raw: unkno
       return value;
     }
     case 'int': {
-      if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new ValidationError(`"${name}" must be a number`);
-      }
+      const whole = typeof value === 'number' ? Math.trunc(value) : value;
+      // Beyond that, what comes out of the database is not what went in.
+      if (!Number.isSafeInteger(whole)) throw new ValidationError(`"${name}" must be a number, and not too big`);
+      return whole;
+    }
+    case 'date': {
+      if (!isDate(value)) throw new ValidationError(`"${name}" must be a date between 1900 and 2200`);
       return Math.trunc(value);
     }
     case 'real': {
@@ -273,12 +310,12 @@ function coerceField(kind: EntityKind, name: string, spec: FieldSpec, raw: unkno
     }
     case 'bool':
       return value ? 1 : 0;
-    case 'json': {
-      try {
-        return JSON.stringify(value);
-      } catch {
-        throw new ValidationError(`"${name}" is not serialisable`);
-      }
+    case 'list': {
+      if (!Array.isArray(value)) throw new ValidationError(`"${name}" must be a list`);
+      if (value.length > MOST_ENTRIES) throw new ValidationError(`"${name}" has more than ${MOST_ENTRIES} entries`);
+      const entries = value.map((raw) => spec.entry?.(raw));
+      if (entries.includes(undefined)) throw new ValidationError(`"${name}" has an entry that makes no sense`);
+      return JSON.stringify(entries);
     }
   }
 }
@@ -304,7 +341,8 @@ export function toColumns(
   if (typeof row.id !== 'string' || !ID_RE.test(row.id)) {
     throw new ValidationError('"id" must be 1-64 characters of [A-Za-z0-9_-]');
   }
-  if (typeof row.updatedAt !== 'number' || !Number.isFinite(row.updatedAt)) {
+  const updatedAt = Math.trunc(row.updatedAt);
+  if (!Number.isSafeInteger(updatedAt) || updatedAt < 0) {
     throw new ValidationError('"updatedAt" must be a timestamp in milliseconds');
   }
 
@@ -318,7 +356,7 @@ export function toColumns(
     values[field.column] = deleted ? emptyValue(field) : coerceField(spec.kind, name, field, row[name]);
   }
 
-  return { id: row.id, updatedAt: Math.trunc(row.updatedAt), deleted, values };
+  return { id: row.id, updatedAt, deleted, values };
 }
 
 /**
@@ -333,7 +371,7 @@ function emptyValue(field: FieldSpec): unknown {
     switch (field.type) {
       case 'bool':
         return field.fallback ? 1 : 0;
-      case 'json':
+      case 'list':
         return JSON.stringify(field.fallback);
       default:
         return field.fallback;
@@ -343,10 +381,11 @@ function emptyValue(field: FieldSpec): unknown {
     case 'text':
       return '';
     case 'int':
+    case 'date':
     case 'real':
     case 'bool':
       return 0;
-    case 'json':
+    case 'list':
       return '[]';
   }
 }
@@ -368,7 +407,7 @@ export function fromRow(spec: EntitySpec, row: Record<string, unknown>): Record<
       case 'bool':
         out[name] = Boolean(value);
         break;
-      case 'json':
+      case 'list':
         try {
           out[name] = value === null || value === undefined ? [] : JSON.parse(String(value));
         } catch {

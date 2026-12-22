@@ -35,6 +35,8 @@ export class ApiError extends Error {
 const DEFAULT_TIMEOUT_MS = 20_000;
 /** Imports carry a whole chat history, so they get much longer. */
 const IMPORT_TIMEOUT_MS = 120_000;
+/** What gets through on the slowest line that is worth waiting for. */
+const CHARS_PER_MS = 5;
 
 export interface SpaceInfo {
   id: string;
@@ -77,6 +79,8 @@ export interface PushAnswer {
   serverTime: number;
   applied: Partial<Record<EntityKind, string[]>>;
   stale: Partial<Record<EntityKind, string[]>>;
+  /** Not taken, because they are not `basedOn` what somebody else has made of them since. */
+  conflicts?: Partial<Record<EntityKind, string[]>>;
   errors: { kind: EntityKind; id: string | null; message: string }[];
 }
 
@@ -206,7 +210,11 @@ export class ProjectClient {
   }
 
   push(changes: Partial<Record<EntityKind, unknown[]>>): Promise<PushAnswer> {
-    return this.post('/api/sync', { changes });
+    const body = JSON.stringify({ changes });
+    // On a slow line a big batch takes its time, and giving up too soon would
+    // mean sending all of it again.
+    const timeoutMs = DEFAULT_TIMEOUT_MS + body.length / CHARS_PER_MS;
+    return this.request('/api/sync', { method: 'POST', body, timeoutMs });
   }
 
   presence(context: string): Promise<{ entries: PresenceEntry[] }> {

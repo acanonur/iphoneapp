@@ -181,6 +181,34 @@ export function projectContract(host: HostUnderTest): void {
       expect((await pull(ada)).changes.notes[0].title).toBe('Late');
     });
 
+    it('replaces a note only with what was made from it', async () => {
+      const ada = await start();
+      const deniz = await join(ada.code);
+      const first = note('n1', 'Packing', 'Tent');
+      await push(ada, { notes: [first] });
+      const second = { ...note('n1', 'Packing', 'Tent, 2 people'), basedOn: first.updatedAt };
+      const other = { ...note('n1', 'Packing', 'Tent, hats'), basedOn: first.updatedAt };
+
+      expect((await push(ada, { notes: [second] })).body).toMatchObject({ applied: { notes: ['n1'] }, conflicts: {} });
+      expect((await push(deniz, { notes: [other] })).body).toMatchObject({ applied: {}, stale: {}, conflicts: { notes: ['n1'] } });
+      expect((await pull(ada)).changes.notes).toMatchObject([{ body: 'Tent, 2 people' }]);
+
+      // Sent again because no answer came, that is no disagreement.
+      expect((await push(ada, { notes: [second] })).body).toMatchObject({ applied: {}, conflicts: {} });
+      const both = { ...note('n1', 'Packing', 'Tent, 2 people, hats'), basedOn: second.updatedAt };
+      expect((await push(deniz, { notes: [both] })).body).toMatchObject({ applied: { notes: ['n1'] }, conflicts: {} });
+
+      // Written in the same moment, and still not the same.
+      const twin = { ...both, body: 'Tent, 2 people, hats, keys', basedOn: second.updatedAt };
+      expect((await push(ada, { notes: [twin] })).body).toMatchObject({ applied: {}, conflicts: { notes: ['n1'] } });
+
+      // One that was deleted meanwhile is there again, as it always was.
+      await push(ada, { notes: [{ id: 'n1', updatedAt: tick(), deleted: true }] });
+      const late = { ...note('n1', 'Packing', 'Tent, 3 people'), basedOn: both.updatedAt };
+      expect((await push(deniz, { notes: [late] })).body.applied).toEqual({ notes: ['n1'] });
+      expect((await pull(ada)).changes.notes).toMatchObject([{ body: 'Tent, 3 people', deleted: false }]);
+    });
+
     it('does not make anyone pull for a push that changed nothing', async () => {
       const ada = await start();
       const record = note('n1', 'Once');
@@ -197,6 +225,34 @@ export function projectContract(host: HostUnderTest): void {
       });
       expect(body.applied).toEqual({ notes: ['good'] });
       expect(body.errors.map((e: { kind: string }) => e.kind)).toEqual(['notes', 'tasks']);
+    });
+
+    it('refuses what the other phones could not show', async () => {
+      const ada = await start();
+      const row = (id: string, fields: object) => ({ id, updatedAt: tick(), deleted: false, ...fields });
+      const expense = (id: string, splits: unknown) =>
+        row(id, { tripId: 'trip', description: 'Ferry', amountCents: 100, currency: 'EUR', paidBy: 'm', spentAt: 1, splits });
+      const chore = (id: string, history: unknown) => row(id, { title: 'Bins', nextDueAt: 1, history });
+      const { body } = await push(ada, {
+        events: [
+          row('no-date', { title: 'Party', startsAt: 1e18, endsAt: 1e18 }),
+          row('fine', { title: 'Party', startsAt: Date.UTC(2027, 0), endsAt: Date.UTC(2027, 0, 2) }),
+        ],
+        notes: [
+          row('huge', { title: 'x', updatedAt: 1e300 }),
+          row('later', { title: 'x', updatedAt: Date.UTC(2200, 0) }),
+          row('tags', { title: 'x', tags: [{}] }),
+        ],
+        chores: [chore('nothing', [null]), chore('no-list', 'x'), chore('no-time', [{ by: 'a', at: 'x' }]), chore('done', [{ by: ada.id, at: 5 }])],
+        expenses: [expense('nobody', [null]), expense('no-share', [{ memberId: 'm', amountCents: 'x' }]), expense('split', [{ memberId: 'm', weight: 1 }])],
+      });
+      expect(body.applied).toEqual({ events: ['fine'], chores: ['done'], expenses: ['split'] });
+      expect(body.errors.map((e: { id: string }) => e.id).sort()).toEqual([
+        'huge', 'later', 'no-date', 'no-list', 'no-share', 'no-time', 'nobody', 'nothing', 'tags',
+      ]);
+      const { changes } = await pull(ada);
+      expect(changes.chores).toMatchObject([{ history: [{ by: ada.id, at: 5 }] }]);
+      expect(changes.expenses).toMatchObject([{ splits: [{ memberId: 'm', weight: 1 }] }]);
     });
 
     it('refuses something that is not a set of changes', async () => {
@@ -317,6 +373,23 @@ export function projectContract(host: HostUnderTest): void {
       expect((await pull(ada)).changes.notes.find((n: { id: string }) => n.id === 'from-ada').title).toBe('Mine');
     });
 
+    it('leaves the others what they have worked on as well', async () => {
+      const ada = await start();
+      const deniz = await join(ada.code);
+      const list = note('list', 'Packing', 'Tent');
+      await push(ada, { notes: [list, note('own', 'Diary')], tasks: [{ id: 't1', updatedAt: tick(), deleted: false, title: 'Call' }] });
+      await push(ada, { notes: [{ ...note('own', 'Diary', 'More'), basedOn: undefined }] });
+      await push(deniz, { notes: [note('list', 'Packing', 'Tent, hats')] });
+      await push(ada, { notes: [note('list', 'Packing', 'Tent, hats, keys')] });
+      await push(deniz, { tasks: [{ id: 't1', updatedAt: tick(), deleted: false, title: 'Call', done: true }] });
+
+      await host.request('DELETE', '/api/me?content=remove', { token: ada.token });
+      const { changes } = await pull(deniz);
+      expect(changes.notes.filter((n: { deleted: boolean }) => !n.deleted)).toMatchObject([{ id: 'list', body: 'Tent, hats, keys' }]);
+      expect(changes.tasks).toMatchObject([{ id: 't1', done: true, deleted: false }]);
+      expect(JSON.stringify(changes)).not.toContain('changedByOthers');
+    });
+
     it('leaves the others a ledger they have entered something in', async () => {
       const ada = await start();
       const deniz = await join(ada.code);
@@ -341,7 +414,7 @@ export function projectContract(host: HostUnderTest): void {
         changes[kind].filter((r: { deleted: boolean }) => !r.deleted).map((r: { id: string }) => r.id).sort();
       expect(left('trips')).toEqual(['settled', 'together']);
       expect(left('tripMembers')).toEqual(['settled-Ada', 'settled-Deniz', 'together-Ada', 'together-Deniz']);
-      expect(left('expenses')).toEqual(['d']);
+      expect(left('expenses')).toEqual(['a', 'b', 'd']);
       expect(left('settlements')).toEqual(['s']);
     });
 
@@ -382,6 +455,46 @@ export function projectContract(host: HostUnderTest): void {
       const attempt = await host.request('DELETE', `/api/members/${ada.id}`, { token: stranger.token });
       expect(attempt.status).toBe(404);
       expect(names(await pull(ada))).toEqual(['Ada']);
+    });
+  });
+
+  describe('ledgers', () => {
+    const row = (id: string, fields: object) => ({ id, updatedAt: tick(), deleted: false, ...fields });
+    const paid = (id: string) =>
+      row(id, { tripId: 'trip', description: id, amountCents: 100, currency: 'EUR', paidBy: 'm1', spentAt: 1, splits: [] });
+
+    it('go with everything that is in them', async () => {
+      const ada = await start();
+      const deniz = await join(ada.code);
+      await push(ada, {
+        trips: [row('trip', { name: 'Sardinia', currency: 'EUR' }), row('home', { name: 'Home', currency: 'EUR' })],
+        tripMembers: [row('m1', { tripId: 'trip', name: 'Ada' }), row('m2', { tripId: 'home', name: 'Ada' })],
+      });
+      await push(deniz, { expenses: [paid('ferry')] });
+      const { rev } = await pull(deniz);
+
+      // Whoever deletes it does not know of the ferry yet, or has an older app.
+      await push(ada, { trips: [{ id: 'trip', updatedAt: tick(), deleted: true }] });
+      const { changes } = await pull(deniz, rev);
+      const gone = (kind: string) => changes[kind].map((r: { id: string; deleted: boolean }) => [r.id, r.deleted]);
+      expect([gone('trips'), gone('tripMembers'), gone('expenses')]).toEqual([[['trip', true]], [['m1', true]], [['ferry', true]]]);
+      expect(changes.expenses[0]).toMatchObject({ description: '', amountCents: 0 });
+    });
+
+    it('take nothing more once they are gone', async () => {
+      const ada = await start();
+      const deniz = await join(ada.code);
+      await push(ada, { trips: [row('trip', { name: 'Sardinia', currency: 'EUR' })], tripMembers: [row('m1', { tripId: 'trip', name: 'Ada' })] });
+      await push(ada, { trips: [{ id: 'trip', updatedAt: tick(), deleted: true }] });
+
+      const late = await push(deniz, { trips: [row('trip', { name: 'Sardinia 2', currency: 'EUR' })], expenses: [paid('ferry')], notes: [note('n1', 'Fine')] });
+      expect(late.body.applied).toEqual({ notes: ['n1'] });
+      expect(late.body.errors).toMatchObject([
+        { kind: 'trips', id: 'trip', message: 'somebody has deleted the ledger it was for' },
+        { kind: 'expenses', id: 'ferry', message: 'somebody has deleted the ledger it was for' },
+      ]);
+      // Deleting something in it, on the other hand, is what has happened anyway.
+      expect((await push(deniz, { tripMembers: [{ id: 'm1', updatedAt: tick(), deleted: true }] })).body.errors).toEqual([]);
     });
   });
 

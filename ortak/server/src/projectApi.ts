@@ -68,13 +68,17 @@ const CONTEXT_MAX = 100;
 export const OPEN_ROUTES: ReadonlySet<string> = new Set(['POST /api/spaces', 'POST /api/spaces/join']);
 
 const ok = (body: unknown, status = 200): ApiResponse => ({ status, body });
-const refuse = (status: number, error: string, message: string): ApiResponse => ({
+export const refuse = (status: number, error: string, message: string): ApiResponse => ({
   status,
   body: { error, message },
 });
 
 export const UNAUTHORIZED = refuse(401, 'unauthorized', 'Missing or invalid token.');
-export const NO_SUCH_INVITE = refuse(404, 'not_found', 'That invite code does not exist.');
+export const NO_SUCH_INVITE = refuse(
+  404,
+  'not_found',
+  'This invite does not work any more, or was mistyped. Ask for a new one.',
+);
 
 /** Presence older than this is dropped: someone has left the shop or the app. */
 export const PRESENCE_TTL_MS = 90_000;

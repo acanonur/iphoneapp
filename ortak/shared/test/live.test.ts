@@ -11,7 +11,7 @@ import { Folder } from './folder.js';
  */
 
 /** What stands between the phone and the server. */
-const air = { requests: true, sockets: true, shutOut: false };
+const air = { requests: true, sockets: true, shutOut: false, trouble: 0, full: false };
 let sockets: FakeSocket[] = [];
 let pushed: string[] = [];
 let rev = 0;
@@ -55,6 +55,7 @@ async function throughTheAir<T>(answer: () => T): Promise<T> {
   await Promise.resolve();
   if (!air.requests) throw new ApiError('No reception', 0);
   if (air.shutOut) throw new ApiError('Not in it any more', 401);
+  if (air.trouble) throw new ApiError('Request failed', air.trouble);
   return answer();
 }
 
@@ -67,6 +68,7 @@ const server = {
   joinSpace: () => throughTheAir(() => ({ token: 't', space, user: member, features: [] })),
   push: (changes: Record<string, { id: string }[]>) =>
     throughTheAir(() => {
+      if (air.full) throw new ApiError('Enough for one day', 429);
       pushed.push(...Object.values(changes).flatMap((rows) => rows.map((row) => row.id)));
       rev++;
       return { rev, applied: {}, conflicts: {}, errors: [], serverTime: Date.now() };
@@ -86,7 +88,7 @@ const write = (note: string) => projects.edit(id, 'notes', [{ id: note, title: n
 beforeEach(async () => {
   vi.useFakeTimers({ now: new Date('2026-05-01T10:00:00Z') });
   vi.stubGlobal('WebSocket', FakeSocket);
-  Object.assign(air, { requests: true, sockets: true, shutOut: false });
+  Object.assign(air, { requests: true, sockets: true, shutOut: false, trouble: 0, full: false });
   sockets = [];
   pushed = [];
   rev = 1;
@@ -209,5 +211,37 @@ describe('a live connection', () => {
     expect(link().shutOut).toBe(true);
     await after(120_000);
     expect(sockets).toHaveLength(1);
+  });
+});
+
+describe('when something is wrong', () => {
+  it('does not blame the connection for what the server cannot do', async () => {
+    live.start();
+    await after(100);
+    air.requests = false;
+    await projects.sync(id);
+    expect(link()).toMatchObject({ online: false, outage: false });
+    Object.assign(air, { requests: true, trouble: 503 });
+    await projects.sync(id);
+    expect(link()).toMatchObject({ online: false, outage: true, problem: null });
+    air.trouble = 0;
+    await projects.sync(id);
+    expect(link()).toMatchObject({ online: true, outage: false });
+  });
+
+  it('still hears from the others while the server takes nothing more', async () => {
+    live.start();
+    await after(100);
+    air.full = true;
+    write('n1');
+    rev = 7;
+    await projects.sync(id);
+    expect(link()).toMatchObject({ online: false, outage: true });
+    expect(projects.get(id)!.share!.rev).toBe(7);
+    expect(pendingCount(projects.get(id)!)).toBe(1);
+    air.full = false;
+    await after(60_000);
+    expect(pushed).toEqual(['n1']);
+    expect(link()).toMatchObject({ online: true, outage: false });
   });
 });
