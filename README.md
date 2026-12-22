@@ -1,9 +1,10 @@
-> **This repository holds three independent apps.**
+> **This repository holds four independent apps.**
 >
 > | App | Folder | What it is |
 > |---|---|---|
 > | **AI Secretary** 📞 | [`ios/`](ios/) + [`backend/`](backend/) | Described below: an AI that makes phone calls for you and reports back in your language. |
 > | **Hane** (formerly Ortak) | [`ortak/`](ortak/README.md) | A calendar, to-do lists and notes for yourself, and for what you do with others: start a project for your home or a trip, invite people, and share plans, lists, recurring chores that take turns, notes and money. Writes into **everybody's own** calendar and keeps a searchable WhatsApp archive. Runs on **iOS and Android** from one Expo codebase, works without a server, and shares through a small service you put online once. See the [Hane README](ortak/README.md). |
+> | **Tutam** | [`tutam/`](tutam/README.md) | A recipe box for food and drinks in English, Turkish and German: 25 starter recipes, your own and imported ones, servings and unit conversion in place, cook mode, "what can I make?" and a shopping list. Runs on **iOS and Android** from one Expo codebase; everything stays on the phone. See the [Tutam README](tutam/README.md). |
 > | **KnitStudio** 🧶 | [`ios-knitstudio/`](ios-knitstudio/) (Apple)<br>[`android/`](android/) (Android) | A knitting technique guide, pattern calculator, chart tool and yarn shopping list. Runs on **iPhone, iPad, Mac and Android**; fully on-device. The knitting engine exists twice — Swift and Kotlin — and both are tested against the same verified numbers. See [**how to run it on a Mac**](docs/running-on-your-mac.md), the [Apple README](ios-knitstudio/README.md), the [Android README](android/README.md), [how the numbers work](docs/knitstudio.md), and [how to release it](docs/platforms-and-release.md). |
 
 ---
