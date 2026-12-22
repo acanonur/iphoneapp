@@ -46,6 +46,9 @@ export function readDatedTodo(
   return {
     title,
     notes: aside.join('\n') || null,
-    dueAt: allDay ? dueOn(startsAt, options.utcOffsetMinutes ?? 0) : startsAt,
+    dueAt: allDay
+      ? dueOn(startsAt, options.utcOffsetMinutes ?? 0)
+      : // Due at midnight is due at the end of that day, not on the next one.
+        startsAt - (hasHour(startsAt, options.utcOffsetMinutes ?? 0) ? 0 : MINUTE),
   };
 }

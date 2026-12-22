@@ -33,6 +33,11 @@ describe('readDatedTodo', () => {
     expect(read('call the landlord tomorrow 3pm')).toMatchObject({ title: 'call the landlord', notes: null });
   });
 
+  it('is due before midnight, not on the next day', () => {
+    expect(clock(read('hand in the essay friday midnight')!.dueAt)).toBe('2026-12-25T23:59:00');
+    expect(clock(read('Steuer Freitag 24:00')!.dueAt)).toBe('2026-12-25T23:59:00');
+  });
+
   it('leaves what says no day as it was typed', () => {
     expect(read('buy stamps at the post office')).toBeNull();
   });

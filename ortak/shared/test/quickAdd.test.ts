@@ -218,6 +218,48 @@ describe('times', () => {
     });
   });
 
+  it('knows an early shift from a late one', () => {
+    check({
+      'shift friday 6-14': 'shift | Fri 25 Dec 06:00-14:00',
+      'shift friday 5:30-13:30': 'shift | Fri 25 Dec 05:30-13:30',
+      'shift friday 14-22': 'shift | Fri 25 Dec 14:00-22:00',
+      'shift friday 9-5': 'shift | Fri 25 Dec 09:00-17:00',
+    });
+  });
+
+  it('means tonight by "today at 8" later in the day, but the next morning by "8 to 12"', () => {
+    check(
+      {
+        'call Ben today at 8': 'call Ben | Tue 22 Dec 20:00-21:00',
+        'heute um halb 8 Zahnarzt': 'Zahnarzt | Tue 22 Dec 19:30-20:30',
+        'call Ben today 8am': 'call Ben | Tue 22 Dec 08:00-09:00',
+        'call Ben tomorrow at 8': 'call Ben | Wed 23 Dec 08:00-09:00',
+        'plumber between 8 and 12': 'plumber | Wed 23 Dec 08:00-12:00',
+        'plumber today between 8 and 12': 'plumber | Tue 22 Dec 08:00-12:00',
+      },
+      { now: at(16) },
+    );
+  });
+
+  it('leaves in the title until which day something goes on', () => {
+    check({
+      'Hotel 02.01. 15:00 - 05.01. 11:00': 'Hotel 15:00 - 05.01. 11:00 | Sat 02 Jan 2027 15:00-16:00',
+      'car hire 2 jan 10am to 5 jan 10am': 'car hire to 5 jan 10am | Sat 02 Jan 2027 10:00-11:00',
+      'trip fri 6pm to 3 jan': 'to-do',
+    });
+  });
+
+  it('knows "room 5" from "room at 5"', () => {
+    check({
+      'room 5 tomorrow': 'room 5 | Wed 23 Dec',
+      'book room at 5 tomorrow': 'book room | Wed 23 Dec 17:00-18:00',
+      'clean house from 5 to 7 tomorrow': 'clean house | Wed 23 Dec 17:00-19:00',
+      'Bus 8 morgen': 'Bus 8 | Wed 23 Dec',
+      'Bus um 8 morgen': 'Bus | Wed 23 Dec 08:00-09:00',
+      'line 4 at 5 tomorrow': 'line 4 | Wed 23 Dec 17:00-18:00',
+    });
+  });
+
   it('does not take the German "am" for a morning', () => {
     check({
       'Treffen um 19:30 am Bahnhof': 'Treffen am Bahnhof | Tue 22 Dec 19:30-20:30',
@@ -342,6 +384,59 @@ describe('days', () => {
     });
   });
 
+  it('reads short names behind the hour as well', () => {
+    check({
+      'dentist 3pm sat': 'dentist | Sat 26 Dec 15:00-16:00',
+      'party at 8 sat': 'party | Sat 26 Dec 20:00-21:00',
+      'swim 9:30-10:30 sun': 'swim | Sun 27 Dec 09:30-10:30',
+      'Training 18 Uhr Mo': 'Training | Mon 28 Dec 18:00-19:00',
+      'Zahnarzt um 8 Fr': 'Zahnarzt | Fri 25 Dec 08:00-09:00',
+      'Yoga abends Do': 'Yoga | Thu 24 Dec 19:00-20:00',
+      'diş 17:00 cum': 'diş | Fri 25 Dec 17:00-18:00',
+      'spor akşam 7 cum': 'spor | Fri 25 Dec 19:00-20:00',
+      'geht es abends so': 'to-do',
+    });
+  });
+
+  it('goes by the number that stands with the name of a day', () => {
+    check({
+      'Zahnarzt Do 24. 15 Uhr': 'Zahnarzt | Thu 24 Dec 15:00-16:00',
+      'Elternabend Mi 13. um 19 Uhr': 'Elternabend | Wed 13 Jan 2027 19:00-20:00',
+      'Mi 13. Elternabend 19 Uhr': 'Elternabend | Wed 13 Jan 2027 19:00-20:00',
+      'wed 13 7pm parents evening': 'parents evening | Wed 13 Jan 2027 19:00-20:00',
+      'sat 26th party 8pm': 'party | Sat 26 Dec 20:00-21:00',
+      'sun 27 brunch 11am': 'brunch | Sun 27 Dec 11:00-12:00',
+      'diş per 24 15:00': 'diş | Thu 24 Dec 15:00-16:00',
+      'friday 3 beers 8pm': '3 beers | Fri 25 Dec 20:00-21:00',
+      'friday 7 to 8pm yoga': 'yoga | Fri 25 Dec 19:00-20:00',
+      // The 25th is a Friday.
+      'Zahnarzt Do 25. 15 Uhr': 'to-do',
+      'dentist thursday 25th 3pm': 'to-do',
+      'Mi 14. Elternabend 19 Uhr': 'to-do',
+      'table wed 4 7pm': 'to-do',
+    });
+  });
+
+  it('knows "tomorrow" however it is typed', () => {
+    check({
+      'dentist tmr 3pm': 'dentist | Wed 23 Dec 15:00-16:00',
+      'gym 2moro 9am': 'gym | Wed 23 Dec 09:00-10:00',
+      'gym tommorow 9am': 'gym | Wed 23 Dec 09:00-10:00',
+      'öbürgün 10:00 toplantı': 'toplantı | Thu 24 Dec 10:00-11:00',
+    });
+  });
+
+  it('does not book for today what is on a day it cannot read', () => {
+    const texts = [
+      'Party Fr ab 20 Uhr', 'Praxis Mi bis 12 Uhr', 'Fr: Zahnarzt 9 Uhr', 'Kaffee Fr so gegen 15 Uhr', 'Friseur 14 Uhr 8.',
+      'call Ben sat after 3pm', 'sat: football 10am', 'lunch 1pm sat with Mia', 'dentist 3pm 24th',
+      'ayın 24ünde 10:00 diş', '24unde 15:00 dis', 'persembeye 15:00 dis', 'yarinki 10:00 toplantisi',
+      'jeden 2. Montag 18 Uhr Chor', 'erster Montag im Januar 10 Uhr', 'her 2. pazartesi koro 18:00',
+      '1st friday of the month drinks 7pm', 'choir 2nd monday 6pm',
+    ];
+    check(Object.fromEntries(texts.map((text) => [text, 'to-do'])));
+  });
+
   it('knows these words from the names of days', () => {
     check({
       'what to do at 5': 'what to do | Tue 22 Dec 17:00-18:00',
@@ -350,6 +445,9 @@ describe('days', () => {
       'we sat at 3 different tables': 'to-do',
       'So um 10 Leute einladen': 'to-do',
       'Do um 5 cm kürzen': 'to-do',
+      'komme so gegen 18 Uhr': 'to-do',
+      'can we do 3pm': 'can we do | Tue 22 Dec 15:00-16:00',
+      'so 3pm works': 'so works | Tue 22 Dec 15:00-16:00',
       'Fr um 5 vor 12 Ben treffen': 'to-do',
     });
   });
@@ -369,6 +467,9 @@ describe('days', () => {
       'Friday 25th dinner': 'dinner | Fri 25 Dec',
       'wed 2 tickets': '2 tickets | Wed 23 Dec',
       'birthday 29.2.': 'birthday | Tue 29 Feb 2028',
+      'dentist 1/5 at 2': 'dentist | Sat 01 May 2027 14:00-15:00',
+      'Zahnarzt 5.1 um 9': 'Zahnarzt | Tue 05 Jan 2027 09:00-10:00',
+      'diş 5 ocakta 15:00': 'diş | Tue 05 Jan 2027 15:00-16:00',
       '24.12., 9.10 Zahnarzt': 'Zahnarzt | Thu 24 Dec 09:10-10:10',
       'toplantı 2 saat 24 aralık': 'toplantı 2 saat | Thu 24 Dec',
     });

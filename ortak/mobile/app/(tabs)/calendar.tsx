@@ -107,10 +107,10 @@ export default function CalendarScreen() {
   const tapped = Number(suggestStart) > now ? Number(suggestStart) : null;
   const plan = useMemo(() => {
     if (!text) return null;
-    const startsAt = tapped ?? new Date(now).setMinutes(60, 0, 0);
-    return (
-      readPlan(text, now) ?? { title: text, startsAt, endsAt: startsAt + HOUR, allDay: false, location: null }
-    );
+    const read = readPlan(text, now);
+    // Without a day or an hour it can rely on, it asks instead of booking today.
+    if (read || tapped === null) return read;
+    return { title: text, startsAt: tapped, endsAt: tapped + HOUR, allDay: false, location: null };
   }, [text, now, tapped]);
 
   function addPlan() {
@@ -142,7 +142,9 @@ export default function CalendarScreen() {
               ? describePlan(plan)
               : tapped
                 ? `What are you doing ${relativeDay(tapped).toLowerCase()} at ${clockTime(tapped)}?`
-                : 'Type it the way you’d say it — English, Türkçe or Deutsch.'
+                : text
+                  ? 'And when? Say it like “friday 8pm” or “24.12. 18:00”.'
+                  : 'Type it the way you’d say it — English, Türkçe or Deutsch.'
           }
           containerStyle={{ marginBottom: 0 }}
         />

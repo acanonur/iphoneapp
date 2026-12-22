@@ -84,8 +84,8 @@ const MONTHS: Record<string, number> = {
 /** Word → offset in days from today. */
 const RELATIVE_DAYS: Record<string, number> = {
   today: 0, bugün: 0, bugun: 0, heute: 0,
-  tomorrow: 1, tmrw: 1, yarın: 1, yarin: 1, morgen: 1,
-  'day after tomorrow': 2, 'öbür gün': 2, 'obur gun': 2, 'ertesi gün': 2, übermorgen: 2, uebermorgen: 2,
+  tomorrow: 1, tomorow: 1, tommorow: 1, tommorrow: 1, tomoz: 1, tmrw: 1, tmr: 1, '2moro': 1, '2morrow': 1, yarın: 1, yarin: 1, morgen: 1,
+  'day after tomorrow': 2, 'öbür gün': 2, 'obur gun': 2, öbürgün: 2, oburgun: 2, 'ertesi gün': 2, übermorgen: 2, uebermorgen: 2,
 };
 
 /** "in two weeks". An hour is never said this way. */
@@ -185,6 +185,9 @@ const HOUR_BEHIND = new RegExp(`^[\\s.,]+${LOOSE_HOUR.source}`, 'u');
  */
 const SHORT_DAY_AND_HOUR =
   /^(?:(?:so|mo|di|mi|do|fr|sa)[\s.,]+(?:um|gegen)|(?:sun|sat)[\s.,]+(?:at|around|@)|(?:paz|sal|çar|per|cum)[\s.,]+(?:saat|\d))/u;
+/** Written small, these are more than the short name of a day: "so gegen 18 Uhr", "so 3pm works", "do 5pm instead". */
+const A_WORD_AFTER_ALL = /^(?:so\s+(?:um|gegen|ab|zwischen)\s|(?:so|do)\s+\d{1,2}(?:[:.]\d\d)?\s*[ap]\.?m)/;
+const ENGLISH_DO = /(?:^|\s)(?:to|i|we|you|they|can|could|should|will|would|must|lets|let['’]s|please|not|never|just|also|what|how|and|or)\s+do$/i;
 const SHORT_DAY_AND_WEEKS = /^(?:(?:mo|di|mi|do|fr|sa)[\s.,]+in\s+\S+\s+wochen?|(?:sun|sat)[\s.,]+in\s+\S+\s+weeks?)(?!\p{L})/u;
 
 /** What makes the number before it an amount. */
@@ -240,6 +243,11 @@ const DAY_WORD = new RegExp(
   'gu',
 );
 const A_WEEKDAY = new RegExp(`${BEGIN}(?:${anyOf(WEEKDAYS)})${END}`, 'u');
+/** The hour in "um 5 Mo", "akşam 7 cum" and "abends Fr" is only read once the day is known. */
+const HOUR_BEFORE = new RegExp(
+  `(?:^|\\s)(?:(?:at|around|um|gegen|saat|${anyOf(TURKISH_PARTS)})\\s+\\d{1,2}|${anyOf(GERMAN_PARTS)})\\s+$`,
+  'u',
+);
 /** All there may be between "friday" and "in two weeks". */
 const PAIRED = /^,?\s+(?:(?:on|am|from)\s+)?$/;
 
@@ -255,7 +263,7 @@ const NTH = '(?:\\.|st|nd|rd|th)?';
 const OF = `(?:${NTH}\\s*(?:of\\s+)?|-)`;
 /** 16 august, 16. August, 16-Aug-2027, 3-5 january, from the 3rd to the 5th of january. */
 const DAY_AND_MONTH = new RegExp(
-  `${NUMBER}(?:(?<first>\\d{1,2})${NTH}\\s*(?:${UNTIL}|[/&]|and|und|ve|ile|ila)\\s*(?:(?:the|zum|dem|den)\\s+)?)?(?<day>\\d{1,2})${OF}(?<month>${anyOf(MONTHS)})(?:['’](?:de|da|te|ta))?${END}(?:\\.(?=[\\s,]|$))?(?:-(?=\\d{4}))?${YEAR}`,
+  `${NUMBER}(?:(?<first>\\d{1,2})${NTH}\\s*(?:${UNTIL}|[/&]|and|und|ve|ile|ila)\\s*(?:(?:the|zum|dem|den)\\s+)?)?(?<day>\\d{1,2})${OF}(?<month>${anyOf(MONTHS)})(?:['’]?(?:de|da|te|ta))?${END}(?:\\.(?=[\\s,]|$))?(?:-(?=\\d{4}))?${YEAR}`,
   'gu',
 );
 /** august 16, which only English says: in Turkish and German the number would count what comes next. */
@@ -329,7 +337,7 @@ const SOME_OTHER = new RegExp(
 );
 /** Neither are "the first friday" and "öbür cuma", nor Black Friday and Frau Freitag. */
 const SOME_OTHER_WEEKDAY = new RegExp(
-  `${BEGIN}(?:some|any|first|second|third|following|irgendein(?:en)?|ersten|zweiten|dritten|(?:darauf)?folgenden|übernächste[nr]?|ilk|son|sonraki|öbür` +
+  `${BEGIN}(?:some|any|first|second|third|following|irgendein(?:en)?|(?:erste|zweite|dritte|vierte)[rn]|[1-4]\\.|[1-4](?:st|nd|rd|th)|(?:darauf)?folgenden|übernächste[nr]?|ilk|son|sonraki|öbür` +
     '|black|cyber|freaky|easter|palm|ash|schwarze[rn]|kara|efsane|mrs?|ms|frau|herrn?)\\s+$',
   'u',
 );
@@ -387,13 +395,15 @@ const OTHER_DAYS = [
   DATES,
   `(?:in|im|early|mid|late|anfang|mitte|ende|end of) (?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)}) ayı\\p{L}*|january|february|october|november|december|januar|februar|oktober|dezember|şubat|ağustos`,
   "(?:(?:on|am|den) (?:the )?\\d{1,2}(?:st|nd|rd|th|\\.)|the \\d{1,2}th)(?! (?:floor|level|street|avenue|stock|etage|gleis))|[0-3]?\\d(?:st|nd|rd|th)(?= (?:at )?\\d)",
-  "(?:ayın )?\\d{1,2}['’]\\p{L}{1,2}nd[ae]|ayın \\d{1,2}['’]\\p{L}+|(?:pazartesi|salı|çarşamba|perşembe|cumartesi|cuma|yarın)(?:y?[ae]|k[ıi]|[dt][ae]n?|n[ıi]n)",
+  '(?<=\\d(?: ?[ap]m)? )[0-3]?\\d(?:st|nd|rd|th)$|(?<=(?: uhr|:\\d\\d) )[0-3]?\\d\\.$',
+  "[0-3]?\\d\\.(?= (?:um )?\\d{1,2}(?::\\d\\d| uhr))|(?:ayın )?\\d{1,2}['’]?(?:[ıiuü]n?d[ae]|[ıiuü]nc[ıiuü])|(?:ayın )?\\d{1,2}['’]\\p{L}{1,2}nd[ae]|ayın \\d{1,2}['’]\\p{L}+|(?:pazartesi|sal[ıi]|çarşamba|carsamba|perşembe|persembe|cumartesi|cuma|yar[ıi]n)(?:y?[ae]|k[ıi]|[dt][ae]n?|n[ıi]n)",
   `${anyOf(WEEKDAYS)}|(?!morgen)(?:${anyOf(RELATIVE_DAYS)})|\\p{L}*(?:${GERMAN_DAYS})\\p{L}*|(?<=^)(?:${anyOf(WEEKDAYS)}|tomorrow)['’]s|so (?:um|gegen) \\d+`,
   `(?:${anyOf(SHORT_WEEKDAYS)})\\.?\\s*(?:[/&+,]|${DASH}|und|bis|and|ve)\\s*(?:${anyOf(SHORT_WEEKDAYS)})`,
 ].join('|');
 const OTHER_DAY = new RegExp(`${BEGIN}(?:${OTHER_DAYS})${END}`, 'u');
 /** "Do Elternabend 19 Uhr" is on a Thursday, though only the reader can tell. "Do homework 18:00" is not. */
-const LONELY_SHORT_DAY = /(?<!\S)(?:(?:So|Mo|Di|Mi|Do|Sa)\.?|Fr)\s+\p{Lu}|^(?:[Mm]o|[Dd]i|[Mm]i|[Ff]r|[Ss]at?|[Ss]un)\s+\p{L}|^(?:so|do)\s.*\suhr/u;
+const LONELY_SHORT_DAY =
+  /(?<!\S)(?:(?:So|Mo|Di|Mi|Do|Sa)\.?|Fr)\s+\p{Lu}|^(?:[Mm]o|[Dd]i|[Mm]i|[Ff]r|[Ss]at?|[Ss]un)\s+[\p{L}\d]|(?<!\S)(?:(?:So|Mo|Di|Mi|Do|Fr|Sa)[.,]?\s+\d{1,2}\.(?!\d)|(?:[Pp]az|[Ss]al|[Çç]ar|[Pp]er|[Cc]um)\s+\d)|^(?:so|do)\s.*\suhr|(?<=\S\s+)(?:So|Mo|Di|Mi|Do|Sa|Fr(?!\.))(?!\p{L}|\s+at\s)|^(?:So|Mo|Di|Mi|Do|Fr|Sa|[Ss]at|[Ss]un)\s*[:,–—-]|(?<=\S\s+)(?:sat|sun)\s+(?:after|before|from|until|till|around|\d)|(?<=\d(?:\s*[ap]m)?\s+)(?:[Ss]at|[Ss]un|[Pp]az|[Çç]ar|[Cc]um)(?!\p{L})/u;
 const SAYS_TODAY = new RegExp(`${BEGIN}(?:tonight|akşama|aksama|(?:this|bu)\\s+(?:${anyOf(PARTS)}))${END}`, 'u');
 
 /** The "am" in "um 7 am Bahnhof" is German, and an "on". */
@@ -437,6 +447,8 @@ class Reading {
   readonly matched: EventDraft['matched'] = [];
   /** Whether there is a date in it that is over, or cannot be. */
   hasOtherDay = false;
+  /** Whether it goes on until another day, but nobody can tell from which: "fri 6pm to 3 jan". */
+  isUnclear = false;
   private readonly understood: boolean[];
   private readonly inTitle: boolean[];
 
@@ -470,10 +482,14 @@ class Reading {
     for (let match = pattern.exec(this.lower); match; match = pattern.exec(this.lower)) {
       const span = { start: match.index, end: match.index + match[0].length };
       const next = pattern.lastIndex;
-      const isNew = !this.understood.slice(span.start, span.end).includes(true) && !SINCE.test(this.before(span));
-      if (isNew) yield { ...span, groups: match.groups ?? {} };
+      if (this.isNew(span) && !SINCE.test(this.before(span))) yield { ...span, groups: match.groups ?? {} };
       pattern.lastIndex = next;
     }
+  }
+
+  /** Whether nothing of this has been understood yet. */
+  isNew({ start, end }: Span): boolean {
+    return !this.understood.slice(start, end).includes(true);
   }
 
   /** Whether these two stand next to each other. */
@@ -494,6 +510,12 @@ class Reading {
     return this.isFollowed(span) || (last >= 0 && NOTHING_MUCH.test(this.lower.slice(last + 1, span.start)));
   }
 
+  /** Whether something understood comes right before this. */
+  isBehind({ start }: Span): boolean {
+    const last = start > 0 ? this.understood.lastIndexOf(true, start - 1) : -1;
+    return last >= 0 && this.lower.slice(last + 1, start).trim() === '';
+  }
+
   isFirst({ start }: Span): boolean {
     return start === 0;
   }
@@ -502,9 +524,9 @@ class Reading {
     return /^[\s.,!?)]*$/.test(this.after(span));
   }
 
-  /** Whether this number counts or names something, instead of telling a time or day. */
-  isAmount(span: Span): boolean {
-    return AMOUNT.test(this.after(span)) || LABEL.test(this.before(span));
+  /** Whether this number counts or names something, instead of telling a time or day: "room 5", but not "room at 5". */
+  isAmount(span: Span & Partial<Found>): boolean {
+    return AMOUNT.test(this.after(span)) || (!span.groups?.lead && LABEL.test(this.before(span)));
   }
 
   /** Whether a number like this one, 12.50, is money. */
@@ -615,6 +637,12 @@ function readClearTimes(reading: Reading): Times | null {
       [1, 2].some((n) => found.groups[`point${n}`] === ':' || found.groups[`mark${n}`]);
     // "from 3.01 to 10.01" is in January. Nobody plans to the minute.
     const isDates = [1, 2].every((n) => found.groups[`point${n}`] === '.' && /^(?:0[1-46-9]|1[12])$/.test(found.groups[`minute${n}`]!));
+    if (isSure && isUntilDate(reading, found)) {
+      // The first hour is read below, and the title says until when.
+      if (DATE_BEFORE.test(reading.before(found))) continue;
+      reading.isUnclear = true;
+      return null;
+    }
     if (!isSure || isDates || (/^(?:and|und|ve|ile|ila)$/.test(joint!) && !isBetween)) continue;
     const times = readRange(reading, found);
     if (times) return times;
@@ -631,6 +659,14 @@ function readClearTimes(reading: Reading): Times | null {
   return null;
 }
 
+/** Whether the second number is a day: "2 jan 10am to 5 jan", "02.01. 15:00 - 05.01." */
+function isUntilDate(reading: Reading, found: Found): boolean {
+  const { point2, minute2, mark2 } = found.groups;
+  const behind = reading.after(found);
+  if (mark2) return false;
+  return point2 ? point2 === '.' && /^(?:0[1-9]|1[0-2])$/.test(minute2!) && /^\.(?!\d)/.test(behind) : MONTH_BEHIND.test(behind);
+}
+
 function readRange(reading: Reading, found: Found): Times | null {
   const [from, to] = [readClock(found.groups, 1), readClock(found.groups, 2)];
   if (!from || !to || (to.bare && reading.isAmount(found))) return null;
@@ -644,6 +680,8 @@ function readRange(reading: Reading, found: Found): Times | null {
     if ((from.hour % 12) * 60 + from.minute <= (to.hour % 12) * 60 + to.minute) from.half = to.half;
     else from.exact = true;
   }
+  // Whoever writes "6-14" has a clock with 24 hours, and 6 is in the morning.
+  if (!from.half && from.hour < to.hour && to.hour > 12 && to.hour < 24) from.exact = true;
   reading.take(found, 'time-range');
   return { from, to };
 }
@@ -838,7 +876,6 @@ function* dayWords(reading: Reading, today: number): Generator<DayWord> {
     }
 
     if (always === 's' && name!.length < 5) continue;
-    if (name! in SHORT_WEEKDAYS && !isShortDay(reading, found)) continue;
     const weekday = ALL_WEEKDAYS[name as keyof typeof ALL_WEEKDAYS]!;
     const coming = (weekday - weekdayOf(today) + 7) % 7;
     const isNext = IS_NEXT.test(before);
@@ -852,20 +889,34 @@ function* dayWords(reading: Reading, today: number): Generator<DayWord> {
       ahead = 7;
     }
     const at = today + ahead * DAY;
-    // "friday 25th" says it twice, and may mean one further away. "friday 25" has to be the coming one.
-    const number = /^,?\s+(?:(?:the|de[rnm])\s+)?(\d{1,2})(st|nd|rd|th|\.)?(?=[\s,]|$)/.exec(reading.after(found));
-    const same =
-      number && nextWithNumber(today + coming * DAY, Number(number[1]), 7, number[2] ? 62 : ahead - coming);
-    if (same) {
-      const span = { start: found.start, end: found.end + number[0].length };
-      if (!reading.isAmount(span)) {
-        yield { ...span, at: same, kind: 'weekday', more: MORE_DAYS.test(reading.after(span)) };
-        continue;
-      }
+    const numbered = withNumber(reading, found, today + coming * DAY, at);
+    if (numbered?.at === null) {
+      reading.hasOtherDay = true;
+      return;
     }
+    if (numbered) {
+      yield { ...numbered, at: numbered.at, kind: 'weekday', more: MORE_DAYS.test(reading.after(numbered)) };
+      continue;
+    }
+    if (name! in SHORT_WEEKDAYS && !isShortDay(reading, found)) continue;
     const isDescribing = TURKISH_DAYS.test(name!) && !/günü/.test(reading.lower.slice(found.start, found.end)) && DESCRIBED.test(reading.after(found));
     yield { ...found, at, kind: 'weekday', more: more || isDescribing || always !== undefined || DAYS_BEFORE.test(before) };
   }
+}
+
+/** A day and its number: "friday 25th", "Do 24. 15 Uhr", "wed 13 7pm". There may be no such day, and then nobody knows which one is meant. */
+function withNumber(reading: Reading, day: Span, coming: number, at: number): (Span & { at: number | null }) | null {
+  const number = /^,?\s+(?:(?:the|de[rnm])\s+)?(\d{1,2})(st|nd|rd|th|\.)?(?=[\s,]|$)/.exec(reading.after(day));
+  const span = number && { start: day.start, end: day.end + number[0].length };
+  if (!span || reading.isAmount(span) || !reading.isNew(span)) return null;
+  const isBeforeHour = isBeforeTime(reading, span);
+  // Written small, "so 3. Runde" and "do 2 loads" are no days.
+  if (/^(?:so|do)(?!\p{L})/u.test(reading.text.slice(day.start)) && !isBeforeHour) return null;
+  // "friday 25th" and "friday 25 8pm" may be further away. "friday 25" has to be the coming one.
+  const same = nextWithNumber(coming, Number(number[1]), 7, number[2] || isBeforeHour ? 62 : (at - coming) / DAY);
+  if (same !== null) return { ...span, at: same };
+  const isDay = isBeforeHour || (number[2] !== undefined && (reading.isLast(span) || hourBehind(reading, span) !== null));
+  return isDay ? { ...span, at: null } : null;
 }
 
 /** The day that these words name, if they name one: with other weeks around it, nobody knows which friday it is. */
@@ -900,9 +951,14 @@ function isBeforeTime(reading: Reading, day: Span): boolean {
 
 /** "so 10:00", "Fr um 8" and "am Mi" are days. "so she knows" and "sun cream" are not. */
 function isShortDay(reading: Reading, found: Span): boolean {
+  // "so um 10 Uhr" is around ten, and "can we do 3pm" on no particular day.
+  if (A_WORD_AFTER_ALL.test(reading.text.slice(found.start)) || ENGLISH_DO.test(reading.text.slice(0, found.end))) return false;
   if (isBeforeTime(reading, found) || SHORT_DAY_AND_WEEKS.test(reading.lower.slice(found.start))) return true;
   const isLed = SHORT_DAY_LEADS.test(reading.before(found));
   const isCapital = /\p{Lu}/u.test(reading.text[found.start]!);
+  // "3pm sat" and "um 5 Mo". But "abends so" is no sunday.
+  const isBehindHour = HOUR_BEFORE.test(reading.before(found)) && (isCapital || !reading.lower.startsWith('so', found.start));
+  if (reading.isLast(found) && (isBehindHour || reading.isBehind(found))) return true;
   const hour = SHORT_DAY_AND_HOUR.test(reading.lower.slice(found.start)) ? hourBehind(reading, found) : null;
   if (hour) {
     // "so um 8" is around eight, and "we sat at 3 tables" goes on behind the number.
@@ -968,7 +1024,8 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
       if (word && word.kind === 'relative-day' && word.at !== at && reading.areTogether(found, word)) continue;
       // "1.5" and "1/2" are more often amounts.
       const isAmountLike = mark === '.' ? b!.length === 1 || reading.isMoney(found) : Number(a) < Number(b) && Number(b) <= 10;
-      const isBeside = reading.isBeside(found) || (word !== null && reading.areTogether(found, word));
+      const isBeside =
+        reading.isBeside(found) || hourBehind(reading, found) !== null || (word !== null && reading.areTogether(found, word));
       if (isAmountLike && !isBeside && !isLed(found)) continue;
     }
     return asDate(found, at, first !== undefined);
@@ -1069,7 +1126,7 @@ export function parseQuickAdd(input: string, options: QuickAddOptions = {}): Eve
   times ??= readLooseTimes(reading, day !== null || part !== null) ?? readLooseHour(reading, day, part);
 
   // A time without a day is the next such time. "Dentist yesterday 3pm" is not.
-  if (!day && ((!times && !part) || namesOtherDay(reading))) {
+  if (reading.isUnclear || (!day && ((!times && !part) || namesOtherDay(reading)))) {
     return { title: text, startsAt: null, endsAt: null, allDay: false, location: null, confidence: 'none', matched: [] };
   }
 
@@ -1092,7 +1149,10 @@ export function parseQuickAdd(input: string, options: QuickAddOptions = {}): Eve
   const isToday = !day || day.at === today;
   let start: number;
   if (times) {
-    start = minutesOf(times.from, part?.part ?? partInTitle(reading, times.from), reading.lower, day !== null, recently);
+    // "today at 8", said at four, is tonight. "Between 8 and 12" is not, whenever it is said.
+    const isLong = times.to !== null && (times.to.hour - times.from.hour + 24) % 12 > 3;
+    const isGiven = isLong || (day !== null && (!isToday || day.kind === 'weekday'));
+    start = minutesOf(times.from, part?.part ?? partInTitle(reading, times.from), reading.lower, isGiven, recently);
   } else {
     const [from, until] = PART_HOURS[part!.part];
     start = from * 60;

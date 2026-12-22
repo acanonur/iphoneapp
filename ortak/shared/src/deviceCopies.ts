@@ -112,6 +112,10 @@ const TODOS: Kind<TaskItem> = {
 /** How many entries to write before putting them on record. */
 const NOTE_EVERY = 25;
 
+const MINUTE = 60_000;
+/** A to-do without an hour is one second past nine, and an app that shows no seconds may not keep them. */
+const minuteOf = (at: number | null): number | null => at && Math.floor(at / MINUTE);
+
 /**
  * Find the entry that was made from a record like this, and take it off the
  * list. With an id, only that one will do.
@@ -126,13 +130,12 @@ function take<T extends EventItem | TaskItem>(
     (entry) =>
       !entry.done &&
       entry.title === record.title &&
-      entry.at === kind.at(record) &&
+      minuteOf(entry.at) === minuteOf(kind.at(record)) &&
       (nativeId === undefined || entry.nativeId === nativeId),
   );
   return index < 0 ? null : entries.splice(index, 1)[0]!;
 }
 
-const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** How often to compare notes with a calendar that others may write to as well. */
 const COMPARE_EVERY = 5 * MINUTE;

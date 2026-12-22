@@ -358,6 +358,15 @@ describe('to-dos in Reminders', () => {
     expect(reminders.shows()).toEqual(['Buy stamps (done)']);
   });
 
+  it('knows a reminder again whose time has lost its seconds', async () => {
+    choose(projects.personal.id, { reminderListId: 'home' });
+    const nine = new Date(Date.now() + 24 * HOUR).setHours(9, 0, 0, 0);
+    todo('t1', 'Water the plants', { dueAt: nine + 1000 });
+    reminders.entries.set('a', { place: 'home', title: 'Water the plants', at: nine, byHane: true });
+    await copies.run();
+    expect(reminders.shows()).toEqual(['Water the plants']);
+  });
+
   it('works on phones that have none', async () => {
     copies = new DeviceCopies(projects, { calendar, reminders: null });
     choose(projects.personal.id, { calendarId: 'home', reminderListId: 'home' });
