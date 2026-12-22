@@ -467,7 +467,7 @@ function ShoppingList() {
                   {item.quantity ? <Text style={typography.small}>{item.quantity}</Text> : null}
                 </Row>
                 {store.alone ? null : (
-                  <Text style={typography.tiny}>added by {memberName(store, item.createdBy) || 'someone who left'}</Text>
+                  <Text style={typography.tiny}>added by {memberName(store, item.createdBy)}</Text>
                 )}
               </Pressable>
             </View>
@@ -493,7 +493,7 @@ function ShoppingList() {
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={[typography.body, { color: colors.textMuted }]}>{item.name}</Text>
                 {store.alone || !item.checkedBy ? null : (
-                  <Text style={typography.tiny}>{memberName(store, item.checkedBy) || 'Someone who left'} got this</Text>
+                  <Text style={typography.tiny}>{memberName(store, item.checkedBy)} got this</Text>
                 )}
               </View>
               <Field
