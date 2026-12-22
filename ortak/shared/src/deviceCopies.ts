@@ -500,10 +500,7 @@ export class DeviceCopies {
     const unseen = mine(current).filter(
       (block) => hidden.has(block.sourceCalendarId ?? '') && block.endsAt > window.windowStart,
     );
-    // The project's own plans are in there too, and everybody has those.
-    const own = new Set(current.phone.calendarCopies.map((copy) => copy.nativeId));
-    const others = found.filter((block) => !(block.externalId && own.has(block.externalId)));
-    const blocks = [...others, ...unseen].map((block) => ({
+    const blocks = [...this.forOthers(current, found), ...unseen].map((block) => ({
       ...block,
       label: shareBusyTitles ? (block.label ?? null) : null,
     }));
@@ -511,5 +508,28 @@ export class DeviceCopies {
     const { write, remove } = planBusyUpdate(current.user.id, mine(current), { ...window, blocks });
     this.projects.edit(id, 'busyBlocks', write, remove.map((block) => block.id));
     this.published.set(id, { choices, at: now });
+  }
+
+  /**
+   * What the others in a project may know about what is in this calendar.
+   *
+   * The project's own plans are in there too, and everybody has those. Plans
+   * from elsewhere take up time as well, but nobody here is told what they are,
+   * whatever this person has chosen for their own appointments.
+   */
+  private forOthers(project: Project, entries: readonly BusyEntry[]): CalendarBlock[] {
+    const onRecord = ({ phone }: Project): string[] => phone.calendarCopies.map((copy) => copy.nativeId);
+    const here = new Set(onRecord(project));
+    const elsewhere = new Set(this.projects.all.filter(({ id }) => id !== project.id).flatMap(onRecord));
+    const plans = new Set(PLANS.records(project).map((plan) => `${plan.startsAt} ${plan.title}`));
+
+    return entries.flatMap(({ ours = false, ...block }) => {
+      const id = block.externalId ?? '';
+      const saysSo = plans.has(`${block.startsAt} ${block.label}`);
+      // What is on record may be something else by now, see recount(), and what
+      // somebody else's phone has written is not on record.
+      if (here.has(id) ? ours || saysSo : ours && saysSo) return [];
+      return [ours || elsewhere.has(id) ? { ...block, label: null } : block];
+    });
   }
 }

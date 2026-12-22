@@ -441,20 +441,77 @@ describe('busy times', () => {
     expect(published(id).map((block) => block.label)).toEqual(['Secret meeting', 'Secret meeting']);
   });
 
-  it('does not repeat the project’s own plans, but counts those from elsewhere', async () => {
-    const { id } = await sharedProject();
-    choose(id, { calendarId: 'work', availabilityCalendarIds: ['work'] });
-    choose(projects.personal.id, { calendarId: 'work' });
-    plan('e1', 'Our dinner', 10, id);
-    plan('e2', 'My dentist', 20);
-    calendar.busy = async () =>
-      [...calendar.entries].map(([externalId, entry]) => ({
-        startsAt: entry.at!, endsAt: entry.at! + HOUR, label: entry.title, sourceCalendarId: 'work', externalId,
-      }));
-    await copies.run();
-    choose(id, { shareBusyTitles: true });
-    await copies.run();
-    expect(published(id).map((block) => block.label)).toEqual(['My dentist']);
+  describe('from a calendar that Hane copies plans into', () => {
+    let id: string;
+
+    beforeEach(async () => {
+      ({ id } = await sharedProject());
+      choose(id, { calendarId: 'work', availabilityCalendarIds: ['work'], shareBusyTitles: true });
+      choose(projects.personal.id, { calendarId: 'work' });
+      calendar.busy = async () =>
+        [...calendar.entries].map(([externalId, { title, at, byHane }]) => ({
+          startsAt: at!, endsAt: at! + HOUR, label: title, sourceCalendarId: 'work', externalId, ours: byHane,
+        }));
+    });
+
+    const put = (title: string, inHours: number, byHane: boolean) =>
+      calendar.entries.set(title, { place: 'work', title, at: Date.now() + inHours * HOUR, byHane });
+    const entry = (title: string) => [...calendar.entries.values()].find((one) => one.title === title)!;
+
+    /** What the others get to know: "2: Lunch" for something called that in two hours. */
+    const told = async (): Promise<string[]> => {
+      copies = new DeviceCopies(projects, { calendar, reminders });
+      await copies.run();
+      return published(id)
+        .map(({ startsAt, label }) => `${Math.round((Number(startsAt) - Date.now()) / HOUR)}: ${label}`)
+        .sort();
+    };
+
+    it('does not repeat the project’s own plans, and never says what those from elsewhere are', async () => {
+      put('Lunch', 2, false);
+      plan('e1', 'Our dinner', 3, id);
+      plan('e2', 'My dentist', 4);
+      expect(await told()).toEqual(['2: Lunch', '4: null']);
+    });
+
+    it('nor after a plan was renamed, or “from Hane” deleted in the calendar', async () => {
+      plan('e1', 'Our dinner', 3, id);
+      plan('e2', 'Our walk', 4, id);
+      plan('e3', 'My dentist', 5);
+      plan('e4', 'My therapy', 6);
+      await copies.run();
+      calendar.refuses.add('Our breakfast').add('My surgery');
+      projects.edit(id, 'events', [{ id: 'e1', title: 'Our breakfast' }]);
+      projects.edit(projects.personal.id, 'events', [{ id: 'e3', title: 'My surgery' }]);
+      entry('Our walk').byHane = false;
+      entry('My therapy').byHane = false;
+      expect(await told()).toEqual(['5: null', '6: null']);
+    });
+
+    it('nor when somebody else’s phone has put them there', async () => {
+      choose(id, { calendarId: null });
+      put('Our dinner', 3, true);
+      put('Ben’s therapy', 4, true);
+      plan('e1', 'Our dinner', 3, id);
+      projects.edit(id, 'events', [{ id: 'e1', startsAt: entry('Our dinner').at }]);
+      expect(await told()).toEqual(['4: null']);
+    });
+
+    it('nor once the project they were from has been left', async () => {
+      const band = projects.start('Band');
+      choose(band.id, { calendarId: 'work' });
+      plan('e1', 'Rehearsal', -2, band.id);
+      await copies.run();
+      await copies.takeOut(projects.forget(band.id)!);
+      expect(await told()).toEqual(['-2: null']);
+    });
+
+    it('takes no appointment for a plan because it has the number of an old copy', async () => {
+      plan('e1', 'Our dinner', 3, id);
+      await copies.run();
+      Object.assign(entry('Our dinner'), { title: 'Flight', byHane: false });
+      expect(await told()).toEqual(['3: Flight']);
+    });
   });
 
   it('looks again when somebody comes back, but not all the time', async () => {

@@ -128,7 +128,8 @@ export default function CalendarSettingsScreen() {
           <Text style={[typography.heading, { marginBottom: spacing.xs }]}>Show when you are busy</Text>
           <Muted style={{ marginBottom: spacing.sm }}>
             Tick the calendars that count. Everyone in {project.name} then sees when you are busy over the
-            next two months, and “Find a time for us” works around it.
+            next two months, and “Find a time for us” works around it. Plans copied there from your other
+            projects count too, without their names.
           </Muted>
           {calendars === null ? (
             <Button
