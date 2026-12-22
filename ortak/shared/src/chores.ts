@@ -18,7 +18,7 @@
  * result. Days are judged against the *local* day, like the rest of planning.
  */
 
-import { dayStart, type UtcOffset } from './localTime.js';
+import { dayStart, sameDate, type UtcOffset } from './localTime.js';
 
 export type ChoreMode = 'rotate' | 'fixed' | 'anyone';
 
@@ -33,7 +33,7 @@ export interface ChoreLike {
   title: string;
   /** Repeat interval in days, at least 1. */
   everyDays: number;
-  /** Epoch ms; the start of the local day it is next due. */
+  /** Epoch ms; midnight at the start of the day it is next due, for whoever set it. */
   nextDueAt: number;
   mode: ChoreMode;
   /** Whose turn it is now. Null in `anyone` mode. */
@@ -59,7 +59,7 @@ export const CHORE_HISTORY_LIMIT = 60;
 export function daysUntilDue(chore: ChoreLike, options: ChoreOptions = {}): number {
   const now = options.now ?? Date.now();
   const offset = options.utcOffsetMinutes ?? 0;
-  return Math.round((dayStart(chore.nextDueAt, offset) - dayStart(now, offset)) / DAY);
+  return Math.round((sameDate(chore.nextDueAt, offset) - dayStart(now, offset)) / DAY);
 }
 
 export type ChoreStatus = 'overdue' | 'today' | 'upcoming' | 'paused';

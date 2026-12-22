@@ -64,6 +64,8 @@ export default function CalendarSettingsScreen() {
 
   const writable = calendars?.filter((calendar) => calendar.writable) ?? [];
   const counting = settings.availabilityCalendarIds;
+  // Ticked on another phone, or deleted from this one since.
+  const missing = calendars ? counting.filter((id) => !calendars.some((calendar) => calendar.id === id)) : [];
 
   return (
     <Screen scroll>
@@ -149,6 +151,26 @@ export default function CalendarSettingsScreen() {
                   </Fragment>
                 );
               })}
+              {missing.length > 0 ? (
+                <>
+                  <Divider style={{ marginVertical: 0 }} />
+                  <Row style={{ paddingVertical: spacing.md }} gap={spacing.md}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={typography.body}>Not on this phone</Text>
+                      <Text style={typography.tiny}>
+                        You ticked {missing.length === 1 ? 'a calendar' : `${missing.length} calendars`} that Hane
+                        cannot find here.
+                      </Text>
+                    </View>
+                    <TickBox
+                      checked
+                      onPress={() =>
+                        change({ availabilityCalendarIds: counting.filter((id) => !missing.includes(id)) })
+                      }
+                    />
+                  </Row>
+                </>
+              ) : null}
               <Divider style={{ marginVertical: 0 }} />
               <Row style={{ paddingVertical: spacing.md }} gap={spacing.md}>
                 <View style={{ flex: 1, gap: 2 }}>

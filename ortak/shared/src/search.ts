@@ -17,8 +17,10 @@
  * find "Straße".
  */
 
-import type { EntityKind } from './types.js';
+import { planHere } from './calendarWork.js';
+import { deviceOffset, sameDate } from './localTime.js';
 import { expandedTags } from './tags.js';
+import type { EntityKind, EventItem } from './types.js';
 
 /** Characters that dropping accents does not reach. */
 const FOLD_MAP: Record<string, string> = {
@@ -419,6 +421,13 @@ export interface ProjectHit extends SearchHit {
   projectId: string;
 }
 
+/** Whole days begin at another moment in another time zone, but have the same date. */
+function onThisPhone(kind: EntityKind, row: SearchableRow): SearchableRow {
+  if (kind === 'events') return planHere(row as SearchableRow & EventItem);
+  if (kind === 'chores') return { ...row, nextDueAt: sameDate(Number(row.nextDueAt), deviceOffset) };
+  return row;
+}
+
 /**
  * Records never change in place, an edit makes a new one, so the words of a
  * record only ever have to be split out once.
@@ -445,7 +454,7 @@ export function searchProjects(
         if (row.deleted) continue;
         let document = indexed.get(row);
         if (document === undefined) {
-          const described = documentFor(kind, row);
+          const described = documentFor(kind, onThisPhone(kind, row));
           document = described && indexDocument({ ...described, entityId: row.id });
           indexed.set(row, document);
         }

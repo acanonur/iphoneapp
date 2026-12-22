@@ -40,6 +40,11 @@ export async function mayUseCalendar(): Promise<boolean> {
   return (await Calendar.getCalendarPermissionsAsync()).granted;
 }
 
+/** Whether somebody has said no, or has taken it back in the phone's settings. */
+async function isCalendarRefused(): Promise<boolean> {
+  return (await Calendar.getCalendarPermissionsAsync()).status === Calendar.PermissionStatus.DENIED;
+}
+
 /** Ask to use the calendar. Only ever in answer to a tap. */
 export async function askForCalendar(): Promise<boolean> {
   const { granted, canAskAgain } = await Calendar.requestCalendarPermissionsAsync();
@@ -199,8 +204,12 @@ function entryFor(event: EventItem, settings: CalendarSettings): Omit<Partial<Ca
 
 const DAY = 24 * 3600_000;
 
+/** Both spellings: iOS answers with one that the library's own list does not have. */
+const CALLED_OFF = /^cancell?ed$/;
+
 export const phoneCalendar: PhoneCalendar = {
   allowed: mayUseCalendar,
+  refused: isCalendarRefused,
 
   async places() {
     const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
@@ -220,9 +229,9 @@ export const phoneCalendar: PhoneCalendar = {
     String(await Calendar.createEventAsync(calendarId, entryFor(event, settings))),
 
   async update(nativeId, event, settings) {
-    // Android changes nothing, and says nothing, if the entry is gone.
-    if (platform === 'android' && !(await Calendar.getEventAsync(nativeId))) throw new Error('No such entry.');
+    if (!(await Calendar.getEventAsync(nativeId).catch(() => null))) return false;
     await Calendar.updateEventAsync(nativeId, entryFor(event, settings));
+    return true;
   },
 
   remove: (nativeId) => Calendar.deleteEventAsync(nativeId),
@@ -231,15 +240,15 @@ export const phoneCalendar: PhoneCalendar = {
     // Asking about a calendar that has gone would fail the whole question.
     const known = new Set((await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT)).map(({ id }) => id));
     const ids = calendarIds.filter((id) => known.has(id));
-    if (ids.length === 0) return [];
+    if (ids.length === 0) return null;
 
     const entries = await Calendar.getEventsAsync(ids, new Date(from), new Date(to));
     return entries
       .filter(
         (entry) =>
-          // Declining a meeting does not make anybody busy, and an entry marked
-          // "free" is exactly that.
-          entry.status !== Calendar.EventStatus.CANCELED && entry.availability !== Calendar.Availability.FREE,
+          // A meeting that was called off does not make anybody busy, and an entry
+          // marked "free" is exactly that.
+          !CALLED_OFF.test(entry.status ?? '') && entry.availability !== Calendar.Availability.FREE,
       )
       .map((entry) => ({
         ...timesOf(entry),
@@ -285,24 +294,27 @@ export const phoneReminders: CopyTarget<TaskItem> | null =
         async ours(listId) {
           const reminders = await Calendar.getRemindersAsync([listId], null, null, null);
           return reminders
-            .filter((reminder) => !reminder.completed && MARKED.test(reminder.notes ?? ''))
+            .filter((reminder) => MARKED.test(reminder.notes ?? ''))
             .map((reminder) => ({
               nativeId: reminder.id ?? '',
               title: reminder.title ?? '',
               at: reminder.dueDate ? time(reminder.dueDate) : null,
+              done: reminder.completed,
             }));
         },
 
         create: (listId, task) => Calendar.createReminderAsync(listId, reminderFor(task)),
 
         async update(nativeId, task) {
-          const before = await Calendar.getReminderAsync(nativeId);
+          const before = await Calendar.getReminderAsync(nativeId).catch(() => null);
+          if (!before) return false;
           if (before.dueDate && task.dueAt === null) {
             // A due date can be changed but not taken away, so start over.
             await Calendar.deleteReminderAsync(nativeId);
-            throw new Error('Needs a new one.');
+            return false;
           }
           await Calendar.updateReminderAsync(nativeId, reminderFor(task));
+          return true;
         },
 
         remove: (nativeId) => Calendar.deleteReminderAsync(nativeId),

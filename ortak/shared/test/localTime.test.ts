@@ -4,7 +4,7 @@ import { PhoneArchive } from '../src/chatArchive.js';
 import { completeChore, daysUntilDue, type ChoreLike } from '../src/chores.js';
 import { parseQuickAdd } from '../src/datetime.js';
 import { Documents } from '../src/documents.js';
-import { dayStart, deviceOffset, fromWallClock, wallClock } from '../src/localTime.js';
+import { dayStart, deviceOffset, fromWallClock, sameDate, wallClock } from '../src/localTime.js';
 import { bucketFor, groupUpcomingByDay } from '../src/planning.js';
 import { Folder } from './folder.js';
 
@@ -21,6 +21,33 @@ describe('with a fixed offset', () => {
     const late = Date.UTC(2025, 7, 16, 23, 30);
     expect(iso(dayStart(late, 120))).toBe('2025-08-16T22:00:00.000Z');
     expect(iso(dayStart(late, 120, 1))).toBe('2025-08-17T22:00:00.000Z');
+  });
+
+  it('keeps a date that began earlier or later somewhere else', () => {
+    const christmasEve = Date.UTC(2026, 11, 24);
+    // Honolulu, New York, London, Berlin, Kolkata, Auckland in summer.
+    const clocks = [-600, -300, 0, 60, 330, 780];
+    for (const there of clocks) {
+      for (const here of clocks) {
+        expect(sameDate(fromWallClock(christmasEve, there), here)).toBe(fromWallClock(christmasEve, here));
+      }
+    }
+  });
+});
+
+describe('where a day can begin at one in the morning', () => {
+  /** Clocks go from midnight straight to one on this day. */
+  const change = (at: number, before: number) => (moment: number) => (moment < at ? before : before + 60);
+
+  it('begins it then', () => {
+    const santiago = change(Date.UTC(2026, 8, 6, 4), -240);
+    const cairo = change(Date.UTC(2026, 3, 23, 22), 120);
+    expect(iso(fromWallClock(Date.UTC(2026, 8, 6), santiago))).toBe('2026-09-06T04:00:00.000Z');
+    expect(iso(fromWallClock(Date.UTC(2026, 3, 24), cairo))).toBe('2026-04-23T22:00:00.000Z');
+    expect(iso(dayStart(Date.UTC(2026, 8, 6, 15), santiago))).toBe('2026-09-06T04:00:00.000Z');
+
+    const plan = parseQuickAdd('picnic 6 september', { now: Date.UTC(2026, 8, 1, 12), utcOffsetMinutes: santiago });
+    expect([plan.startsAt!, plan.endsAt!].map(iso)).toEqual(['2026-09-06T04:00:00.000Z', '2026-09-07T03:00:00.000Z']);
   });
 });
 

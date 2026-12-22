@@ -19,7 +19,7 @@ import { NextStep, ProjectNotices } from '../../src/projects/Notices.js';
 import { ProjectPill } from '../../src/projects/ProjectPill.js';
 import { count, describePlan, nameList } from '../../src/projects/words.js';
 import { newPlan, newTodo, readPlan, ticked } from '../../src/store/create.js';
-import { memberColor, projects, useRecords, useStore } from '../../src/store/useStore.js';
+import { memberColor, plansOf, projects, usePlans, useRecords, useStore } from '../../src/store/useStore.js';
 import { Avatars, Button, Card, Divider, Field, Muted, Row, TickBox } from '../../src/ui/components.js';
 import { SearchIcon, SettingsIcon } from '../../src/ui/icons.js';
 import { Timeline } from '../../src/ui/Timeline.js';
@@ -35,7 +35,7 @@ export default function TodayScreen() {
   const page = useRef<ScrollView>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const events = useRecords<EventItem>('events');
+  const events = usePlans();
   const tasks = useRecords<TaskItem>('tasks');
   const shopping = useRecords<ShoppingItem>('shoppingItems');
   const { shared, elsewhere } = useBusyTimes();
@@ -255,9 +255,7 @@ export default function TodayScreen() {
 function glance(project: Project, now: number): string {
   const from = new Date(now).setHours(0, 0, 0, 0);
   const to = new Date(from).setHours(24);
-  const plans = (Object.values(project.entities.events) as unknown as EventItem[]).filter(
-    (event) => event.startsAt < to && event.endsAt > from,
-  ).length;
+  const plans = plansOf(project.entities).filter((event) => event.startsAt < to && event.endsAt > from).length;
   const due = bucketTasks(Object.values(project.entities.tasks) as unknown as TaskItem[], {
     now,
     utcOffsetMinutes: deviceOffset,

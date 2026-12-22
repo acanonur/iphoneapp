@@ -21,7 +21,7 @@ import { Offer } from '../../src/projects/Notices.js';
 import { TabHeader } from '../../src/projects/ProjectPill.js';
 import { describePlan, nameList } from '../../src/projects/words.js';
 import { newPlan, readPlan } from '../../src/store/create.js';
-import { memberColor, memberName, useRecords, useStore } from '../../src/store/useStore.js';
+import { memberColor, memberName, usePlans, useRecords, useStore } from '../../src/store/useStore.js';
 import {
   Button,
   Card,
@@ -58,7 +58,7 @@ export default function CalendarScreen() {
   const router = useRouter();
   const upsert = useStore((s) => s.upsert);
   const alone = useStore((s) => s.alone);
-  const events = useRecords<EventItem>('events');
+  const events = usePlans();
   const now = useNow();
 
   const [draft, setDraft] = useState('');
@@ -280,7 +280,7 @@ function EventRow({
  */
 function FindATime() {
   const { members, user, upsert } = useStore();
-  const events = useRecords<EventItem>('events');
+  const events = usePlans();
   const blocks = useRecords<BusyBlock>('busyBlocks');
   const { shared, elsewhere } = useBusyTimes();
 

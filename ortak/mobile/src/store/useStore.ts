@@ -19,8 +19,8 @@ import {
   type ProjectRecord,
   type Records,
 } from '../../../shared/src/projects.js';
-import type { EntityKind, Member } from '../../../shared/src/types.js';
-import { DEFAULT_CALENDAR_SETTINGS } from '../../../shared/src/calendarWork.js';
+import type { EntityKind, EventItem, Member } from '../../../shared/src/types.js';
+import { DEFAULT_CALENDAR_SETTINGS, planHere } from '../../../shared/src/calendarWork.js';
 import { colors, memberInk } from '../ui/theme.js';
 import { newId } from '../util/id.js';
 import { forgetLegacyState, phoneFiles, readLegacyState } from './files.js';
@@ -150,10 +150,20 @@ export async function openStore(): Promise<void> {
 // Reading it
 // ---------------------------------------------------------------------------
 
+/** The plans of a project, with whole days on their date in this phone's time zone. */
+export const plansOf = ({ events }: Pick<Records, 'events'>): EventItem[] =>
+  (Object.values(events) as unknown as EventItem[]).map(planHere);
+
 /** Every record of one kind in the project on screen. */
-export function useRecords<T>(kind: EntityKind): T[] {
+export function useRecords<T>(kind: Exclude<EntityKind, 'events'>): T[] {
   const records = useStore((state) => state.entities[kind]);
   return useMemo(() => Object.values(records) as unknown as T[], [records]);
+}
+
+/** Every plan in it. */
+export function usePlans(): EventItem[] {
+  const events = useStore((state) => state.entities.events);
+  return useMemo(() => plansOf({ events }), [events]);
 }
 
 export function memberName(state: Pick<StoreState, 'members'>, userId: string | null | undefined): string {

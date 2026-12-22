@@ -52,11 +52,13 @@ describe('daysUntilDue and choreStatus', () => {
     expect(choreStatus(later, opts)).toBe('upcoming');
   });
 
-  it('judges the day in the local timezone', () => {
+  it('is due on the same date for everybody, wherever they are', () => {
     // Due at local midnight on the 17th in UTC+2, which is 22:00 UTC on the 16th.
     const c = chore({ nextDueAt: Date.UTC(2025, 7, 16, 22, 0) });
     expect(daysUntilDue(c, { now: NOW, utcOffsetMinutes: 120 })).toBe(1);
-    expect(daysUntilDue(c, { now: NOW, utcOffsetMinutes: 0 })).toBe(0);
+    expect(daysUntilDue(c, { now: NOW, utcOffsetMinutes: 0 })).toBe(1);
+    // Still the 16th in New York, late in the evening.
+    expect(daysUntilDue(c, { now: Date.UTC(2025, 7, 17, 3), utcOffsetMinutes: -240 })).toBe(1);
   });
 
   it('reports paused ahead of anything else', () => {

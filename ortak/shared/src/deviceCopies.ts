@@ -14,6 +14,7 @@ import { planBusyUpdate, type CalendarBlock } from './availability.js';
 import {
   pendingCalendarWork,
   pendingReminderWork,
+  planHere,
   type CalendarSettings,
   type CopyWork,
   type DeviceCopy,
@@ -27,6 +28,8 @@ export interface FoundEntry {
   title: string;
   /** When it begins or is due. */
   at: number | null;
+  /** A reminder that has been ticked off. */
+  done?: boolean;
 }
 
 /** A calendar app or a reminders app, as far as Hane needs one. */
@@ -38,14 +41,19 @@ export interface CopyTarget<T> {
   /** What Hane has put in `place`, at least around the time of these records. */
   ours(place: string, records: readonly T[]): Promise<FoundEntry[]>;
   create(place: string, record: T, settings: CalendarSettings): Promise<string>;
-  /** Throws if the entry is not there any more. */
-  update(nativeId: string, record: T, settings: CalendarSettings): Promise<void>;
+  /** Returns false if the entry is not there any more. */
+  update(nativeId: string, record: T, settings: CalendarSettings): Promise<boolean>;
   remove(nativeId: string): Promise<void>;
 }
 
 export interface PhoneCalendar extends CopyTarget<EventItem> {
-  /** What is in these calendars between two moments, titles included. */
-  busy(calendarIds: readonly string[], from: number, to: number): Promise<CalendarBlock[]>;
+  /** Whether the person has said no, as opposed to never having been asked. */
+  refused(): Promise<boolean>;
+  /**
+   * What is in these calendars between two moments, titles included, or null if
+   * none of them is on this phone.
+   */
+  busy(calendarIds: readonly string[], from: number, to: number): Promise<CalendarBlock[] | null>;
 }
 
 /** Why plans or to-dos are not where the person asked for them to be. */
@@ -57,7 +65,12 @@ interface Kind<T> {
   list: 'calendarCopies' | 'reminderCopies';
   records(project: Project): T[];
   place(settings: CalendarSettings): string | null;
-  work(records: readonly T[], copies: readonly DeviceCopy[], place: string): CopyWork<T>;
+  work(
+    records: readonly T[],
+    copies: readonly DeviceCopy[],
+    place: string,
+    settings: CalendarSettings,
+  ): CopyWork<T>;
   at(record: T): number | null;
   /** Still to come, or still to do. */
   ahead(record: T): boolean;
@@ -66,7 +79,7 @@ interface Kind<T> {
 const PLANS: Kind<EventItem> = {
   name: 'calendar',
   list: 'calendarCopies',
-  records: (project) => Object.values(project.entities.events) as unknown as EventItem[],
+  records: (project) => (Object.values(project.entities.events) as unknown as EventItem[]).map(planHere),
   place: (settings) => settings.calendarId,
   work: pendingCalendarWork,
   at: (event) => event.startsAt,
@@ -86,13 +99,20 @@ const TODOS: Kind<TaskItem> = {
 /** How many entries to write before putting them on record. */
 const NOTE_EVERY = 25;
 
-function take<T>(list: T[], matches: (item: T) => boolean): T | null {
-  const index = list.findIndex(matches);
-  return index < 0 ? null : list.splice(index, 1)[0]!;
+/** Find the entry that was made from a record like this, and take it off the list. */
+function take<T extends EventItem | TaskItem>(kind: Kind<T>, entries: FoundEntry[], record: T): FoundEntry | null {
+  const index = entries.findIndex(
+    (entry) => !entry.done && entry.title === record.title && entry.at === kind.at(record),
+  );
+  return index < 0 ? null : entries.splice(index, 1)[0]!;
 }
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+/** How often to compare notes with a calendar that others may write to as well. */
+const COMPARE_EVERY = 5 * MINUTE;
+/** How long one phone waits for the other to make way before it does so itself. */
+const TURN = 10 * MINUTE;
 /** How far ahead busy times are published. Two months covers any real planning. */
 const BUSY_AHEAD = 60 * DAY;
 /** How old published busy times may get while the app is open, … */
@@ -108,6 +128,8 @@ export class DeviceCopies {
   /** Versions of records that could not be written, so as not to keep trying. */
   private readonly failed = new Set<string>();
   private readonly troubles = new Map<string, CopyTrouble>();
+  /** When a project's entries were last compared with what is in the calendar. */
+  private readonly compared = new Map<string, number>();
   /** When a project's busy times were last published, and with what choices. */
   private readonly published = new Map<string, { choices: string; at: number }>();
 
@@ -157,6 +179,7 @@ export class DeviceCopies {
 
   private async pass(): Promise<void> {
     const oldest = this.returning ? BUSY_ON_RETURN : BUSY_EVERY;
+    if (this.returning) this.compared.clear();
     this.returning = false;
 
     const attempt = async (work: Promise<void>): Promise<void> => {
@@ -164,8 +187,12 @@ export class DeviceCopies {
       await work.catch(() => undefined);
     };
     for (const { id } of this.projects.all) {
+      await attempt(this.compare(id, PLANS, this.phone.calendar));
       await attempt(this.copy(id, PLANS, this.phone.calendar));
-      if (this.phone.reminders) await attempt(this.copy(id, TODOS, this.phone.reminders));
+      if (this.phone.reminders) {
+        await attempt(this.compare(id, TODOS, this.phone.reminders));
+        await attempt(this.copy(id, TODOS, this.phone.reminders));
+      }
       await attempt(this.publishBusy(id, oldest));
     }
   }
@@ -190,7 +217,11 @@ export class DeviceCopies {
     const place = kind.place(settings);
     if (!place) return this.report(id, kind.name, null);
 
-    const { write, remove } = kind.work(kind.records(project), project.phone[kind.list], place);
+    const records = kind.records(project);
+    const work = kind.work(records, project.phone[kind.list], place, settings);
+    const { write } = work;
+    // Joined a moment ago: what is missing has not gone, it is still on its way.
+    const remove = project.share?.rev === 0 ? [] : work.remove;
     const keyOf = (record: T): string => `${place}|${record.id}|${record.updatedAt}`;
     const todo = write.filter(({ record }) => !this.failed.has(keyOf(record)));
     if (todo.length === 0 && remove.length === 0) {
@@ -200,11 +231,15 @@ export class DeviceCopies {
     if (!(await target.allowed())) return this.report(id, kind.name, 'permission');
     if (!(await target.places()).includes(place)) return this.report(id, kind.name, 'gone');
 
-    for (const { nativeId } of remove) await this.takeAway(target, nativeId);
+    for (const copy of remove) {
+      // As long as there is a plan, others may want the entry their phone made for it.
+      const isOver = !records.some((record) => record.id === copy.id);
+      if (isOver || !copy.foreign) await this.takeAway(target, copy.nativeId);
+    }
     this.projects.noteCopies(kind.list, [], remove);
 
     const strays = todo.some(({ existing }) => !existing)
-      ? await this.strays(kind, target, place, todo.map(({ record }) => record))
+      ? this.strays(kind, await target.ours(place, todo.map(({ record }) => record)).catch(() => []))
       : [];
 
     const written: DeviceCopy[] = [];
@@ -215,12 +250,12 @@ export class DeviceCopies {
       for (const { nativeId } of homeless) await this.takeAway(target, nativeId);
     };
 
-    for (const { record, existing } of todo) {
-      const known =
-        existing ?? take(strays, (entry) => entry.title === record.title && entry.at === kind.at(record));
+    for (const { record, existing, note: copy } of todo) {
+      const stray = existing ? null : take(kind, strays, record);
+      const known = existing ?? (stray && { ...copy, nativeId: stray.nativeId, foreign: isShared(project) });
       try {
         const nativeId = await this.put(kind, target, place, record, known?.nativeId ?? null, settings);
-        if (nativeId) written.push({ id: record.id, nativeId, place, version: record.updatedAt });
+        if (nativeId) written.push({ ...(nativeId === known?.nativeId ? known : {}), ...copy, nativeId });
         else if (existing) lost.push(existing);
       } catch {
         this.failed.add(keyOf(record));
@@ -241,14 +276,10 @@ export class DeviceCopies {
     settings: CalendarSettings,
   ): Promise<string | null> {
     if (known) {
-      try {
-        await target.update(known, record, settings);
-        return known;
-      } catch {
-        // Deleted by hand. Changing the plan afterwards says it is still on,
-        // but there is no reason to bring back what is over.
-        if (!kind.ahead(record)) return null;
-      }
+      if (await target.update(known, record, settings)) return known;
+      // Deleted by hand. Changing the plan afterwards says it is still on, but
+      // there is no reason to bring back what is over.
+      if (!kind.ahead(record)) return null;
     }
     return target.create(place, record, settings);
   }
@@ -261,18 +292,69 @@ export class DeviceCopies {
    * Whatever the reason, taking over the entry that is there beats adding a
    * second one next to it.
    */
-  private async strays<T>(
+  private strays<T>(kind: Kind<T>, entries: readonly FoundEntry[]): FoundEntry[] {
+    const known = new Set(this.projects.all.flatMap((project) => project.phone[kind.list].map((copy) => copy.nativeId)));
+    return entries.filter((entry) => !known.has(entry.nativeId));
+  }
+
+  /**
+   * See what has become of a shared project's entries in the calendar.
+   *
+   * It may be a family calendar that the others copy into as well. One entry
+   * does for everybody, and whoever comes second takes over the one that is
+   * there. That leaves two things to put right. Two phones may have written the
+   * same plan at the same moment, before either could see the other's entry. And
+   * somebody who leaves the project takes the entries their phone made along.
+   */
+  private async compare<T extends EventItem | TaskItem>(
+    id: string,
     kind: Kind<T>,
     target: CopyTarget<T>,
-    place: string,
-    records: readonly T[],
-  ): Promise<FoundEntry[]> {
-    const known = new Set(this.projects.all.flatMap((project) => project.phone[kind.list].map((copy) => copy.nativeId)));
-    try {
-      return (await target.ours(place, records)).filter((entry) => !known.has(entry.nativeId));
-    } catch {
-      return [];
+  ): Promise<void> {
+    const project = this.projects.get(id);
+    const place = project && kind.place(project.phone.settings);
+    if (!project || !place || !isShared(project)) return;
+    if (Date.now() - (this.compared.get(`${kind.name}:${id}`) ?? 0) < COMPARE_EVERY) return;
+
+    const ahead = new Map(kind.records(project).filter(kind.ahead).map((record) => [record.id, record]));
+    const copies = project.phone[kind.list].filter((copy) => copy.place === place && ahead.has(copy.id));
+    if (copies.length === 0) return;
+    if (!(await target.allowed()) || !(await target.places()).includes(place)) return;
+    this.compared.set(`${kind.name}:${id}`, Date.now());
+
+    const entries = await target.ours(place, copies.map((copy) => ahead.get(copy.id)!));
+    const there = new Set(entries.map((entry) => entry.nativeId));
+    const strays = this.strays(kind, entries);
+    const taken: DeviceCopy[] = [];
+    const gone: DeviceCopy[] = [];
+
+    for (const copy of copies) {
+      const record = ahead.get(copy.id)!;
+      const isThere = there.has(copy.nativeId);
+      if (isThere && (copy.foreign || !this.makesWay(project, record))) continue;
+
+      const other = take(kind, strays, record);
+      if (other) {
+        if (isThere) await this.takeAway(target, copy.nativeId);
+        // Not written by this phone yet, so without the alarm its owner wants.
+        taken.push({ ...copy, nativeId: other.nativeId, version: 0, foreign: isThere || copy.foreign });
+      } else if (!isThere && copy.foreign) {
+        gone.push(copy);
+      }
     }
+    this.projects.noteCopies(kind.list, taken, gone);
+  }
+
+  /**
+   * Whether it is this phone's entry that goes if a plan is in there twice.
+   *
+   * Never on the phone of whoever added the plan. The others take turns, or two
+   * of them might make way for each other.
+   */
+  private makesWay(project: Project, record: EventItem | TaskItem): boolean {
+    if (record.createdBy === project.user.id) return false;
+    const others = project.members.map((member) => member.id).filter((id) => id !== record.createdBy);
+    return Date.now() - record.updatedAt >= others.sort().indexOf(project.user.id) * TURN;
   }
 
   private async empty<T extends EventItem | TaskItem>(
@@ -281,7 +363,7 @@ export class DeviceCopies {
     project: Project,
   ): Promise<void> {
     const ahead = new Set(kind.records(project).filter(kind.ahead).map((record) => record.id));
-    const copies = project.phone[kind.list].filter((copy) => ahead.has(copy.id));
+    const copies = project.phone[kind.list].filter((copy) => ahead.has(copy.id) && !copy.foreign);
     if (copies.length === 0 || !(await target.allowed())) return;
     for (const { nativeId } of copies) await this.takeAway(target, nativeId);
   }
@@ -307,16 +389,18 @@ export class DeviceCopies {
         (block) => block.ownerId === from.user.id,
       );
 
-    if (availabilityCalendarIds.length === 0) {
-      // Not sharing, or not any more.
+    const withdraw = (): void => {
       this.published.delete(id);
-      return this.projects.edit(id, 'busyBlocks', [], mine(project).map((block) => block.id));
-    }
+      this.projects.edit(id, 'busyBlocks', [], mine(project).map((block) => block.id));
+    };
+    if (availabilityCalendarIds.length === 0) return withdraw();
 
     const choices = JSON.stringify([availabilityCalendarIds, shareBusyTitles]);
     const now = Date.now();
     const last = this.published.get(id);
     if (last?.choices === choices && now - last.at < oldest) return;
+    // Whoever takes the calendar away from Hane does not want it shown to others.
+    if (await this.phone.calendar.refused()) return withdraw();
     if (!(await this.phone.calendar.allowed())) return;
 
     // From a little earlier, so that something going on right now still counts.
@@ -325,7 +409,9 @@ export class DeviceCopies {
 
     // Read again: looking through a calendar takes a moment.
     const current = this.projects.get(id);
-    if (!current) return;
+    // On a new phone they have to be chosen again. Until then, what the old one
+    // said is better than nothing.
+    if (!current || !found) return;
     // The project's own plans are in there too, and everybody has those.
     const own = new Set(current.phone.calendarCopies.map((copy) => copy.nativeId));
     const blocks = found

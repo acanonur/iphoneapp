@@ -50,7 +50,7 @@ export interface EventItem extends SyncFields {
   title: string;
   notes: string | null;
   location: string | null;
-  /** Epoch ms, UTC. */
+  /** Epoch ms, UTC. A whole day runs from midnight to midnight where it was entered. */
   startsAt: number;
   endsAt: number;
   allDay: boolean;
@@ -158,7 +158,7 @@ export interface Chore extends SyncFields {
   title: string;
   /** Repeat interval in days. */
   everyDays: number;
-  /** Epoch ms; the start of the local day it is next due. */
+  /** Epoch ms; midnight at the start of the day it is next due, for whoever set it. */
   nextDueAt: number;
   mode: 'rotate' | 'fixed' | 'anyone';
   /** Whose turn it is now; null in `anyone` mode. */

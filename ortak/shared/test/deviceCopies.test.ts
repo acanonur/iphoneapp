@@ -16,6 +16,7 @@ interface Entry {
   title: string;
   at: number | null;
   done?: boolean;
+  alarm?: number | null;
   byHane: boolean;
 }
 
@@ -40,23 +41,25 @@ class App<T extends EventItem | TaskItem> implements CopyTarget<T> {
   async ours(place: string): Promise<FoundEntry[]> {
     return [...this.entries]
       .filter(([, entry]) => entry.byHane && entry.place === place)
-      .map(([nativeId, { title, at }]) => ({ nativeId, title, at }));
+      .map(([nativeId, { title, at, done }]) => ({ nativeId, title, at, done }));
   }
 
-  async create(place: string, record: T): Promise<string> {
+  async create(place: string, record: T, settings: CalendarSettings): Promise<string> {
     this.calls.push(`create ${record.title}`);
     if (this.refuses.has(record.title)) throw new Error('No.');
     const nativeId = `native-${++this.nextId}`;
-    this.entries.set(nativeId, { place, byHane: true, ...describeRecord(record) });
+    this.entries.set(nativeId, { place, byHane: true, alarm: settings.defaultReminderMinutes, ...describeRecord(record) });
     this.onCreate?.();
     return nativeId;
   }
 
-  async update(nativeId: string, record: T): Promise<void> {
+  async update(nativeId: string, record: T, settings: CalendarSettings): Promise<boolean> {
     this.calls.push(`update ${record.title}`);
+    if (this.refuses.has(record.title)) throw new Error('No.');
     const entry = this.entries.get(nativeId);
-    if (!entry) throw new Error('No such entry.');
-    this.entries.set(nativeId, { ...entry, ...describeRecord(record) });
+    if (!entry) return false;
+    this.entries.set(nativeId, { ...entry, alarm: settings.defaultReminderMinutes, ...describeRecord(record) });
+    return true;
   }
 
   async remove(nativeId: string): Promise<void> {
@@ -80,8 +83,12 @@ function describeRecord(record: EventItem | TaskItem): Pick<Entry, 'title' | 'at
 
 class CalendarApp extends App<EventItem> implements PhoneCalendar {
   busyTimes: CalendarBlock[] = [];
-  busy = async (calendarIds: readonly string[]): Promise<CalendarBlock[]> => {
+  /** Whether somebody who may not use it was told so, or has not asked yet. */
+  saidNo = true;
+  refused = async (): Promise<boolean> => !this.mayUse && this.saidNo;
+  busy = async (calendarIds: readonly string[]): Promise<CalendarBlock[] | null> => {
     this.calls.push('busy');
+    if (!calendarIds.some((id) => this.calendars.includes(id))) return null;
     return this.busyTimes.filter((block) => calendarIds.includes(block.sourceCalendarId ?? ''));
   };
 }
@@ -209,6 +216,23 @@ describe('plans in the phone’s calendar', () => {
     expect(calendar.shows('work')).toEqual(['Dentist']);
   });
 
+  it('changes the alarm of every entry when another one is chosen', async () => {
+    const { id } = projects.personal;
+    choose(id, { calendarId: 'home' });
+    plan('e1', 'Dentist');
+    plan('e2', 'Dinner');
+    await copies.run();
+    const alarms = () => [...calendar.entries.values()].map((entry) => entry.alarm);
+    expect(alarms()).toEqual([30, 30]);
+
+    choose(id, { defaultReminderMinutes: 1440 });
+    await copies.run();
+    choose(id, { defaultReminderMinutes: null });
+    await copies.run();
+    expect(alarms()).toEqual([null, null]);
+    expect(calendar.shows()).toEqual(['Dentist', 'Dinner']);
+  });
+
   it('leaves entries where they are when copying is switched off', async () => {
     const { id } = projects.personal;
     choose(id, { calendarId: 'home' });
@@ -279,6 +303,22 @@ describe('when something is in the way', () => {
     await copies.run();
     expect(copies.trouble(id, 'calendar')).toBeNull();
     expect(calendar.shows('work')).toEqual(['Dentist']);
+  });
+
+  it('does not add a second entry because the first could not be changed', async () => {
+    const { id } = projects.personal;
+    choose(id, { calendarId: 'home' });
+    plan('e1', 'Dentist');
+    await copies.run();
+    calendar.refuses.add('Dentist, upstairs');
+    projects.edit(id, 'events', [{ id: 'e1', title: 'Dentist, upstairs' }]);
+    await copies.run();
+    expect(calendar.shows()).toEqual(['Dentist']);
+    expect(copies.trouble(id, 'calendar')).toBe('failed');
+
+    calendar.refuses.clear();
+    await copies.run({ returning: true });
+    expect(calendar.shows()).toEqual(['Dentist, upstairs']);
   });
 
   it('does not let one plan hold up the others, or keep trying it', async () => {
@@ -439,6 +479,45 @@ describe('busy times', () => {
     choose(id, { shareBusyTitles: true });
     await copies.run();
     expect(published(id)).toHaveLength(1);
+  });
+
+  it('takes everything back when the phone’s settings no longer allow Hane to look', async () => {
+    const { id } = await sharedProject();
+    calendar.busyTimes = [meeting('m1', 2)];
+    choose(id, { availabilityCalendarIds: ['work'], shareBusyTitles: true });
+    await copies.run();
+    expect(published(id)).toHaveLength(1);
+
+    // A phone closes an app whose permissions change.
+    calendar.mayUse = false;
+    copies = new DeviceCopies(projects, { calendar, reminders });
+    await copies.run();
+    expect(published(id)).toEqual([]);
+
+    calendar.mayUse = true;
+    await copies.run();
+    expect(published(id)).toHaveLength(1);
+  });
+
+  it('leaves what another phone has published to that phone', async () => {
+    const { id } = await sharedProject();
+    calendar.busyTimes = [meeting('m1', 2)];
+    choose(id, { availabilityCalendarIds: ['work'] });
+    await copies.run();
+
+    // Restored from a backup. Nobody has been asked yet, and the calendars have other ids.
+    calendar.mayUse = false;
+    calendar.saidNo = false;
+    copies = new DeviceCopies(projects, { calendar, reminders });
+    await copies.run();
+    calendar.mayUse = true;
+    calendar.calendars = ['its own'];
+    await copies.run();
+    expect(published(id)).toHaveLength(1);
+
+    choose(id, { availabilityCalendarIds: [] });
+    await copies.run();
+    expect(published(id)).toEqual([]);
   });
 
   it('stays on the phone for a project nobody else is in', async () => {

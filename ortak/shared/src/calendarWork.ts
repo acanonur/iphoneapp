@@ -11,6 +11,7 @@
  * work with no signal and with no server at all, and nobody else needs it.
  */
 
+import { deviceOffset, sameDate } from './localTime.js';
 import type { EventItem, TaskItem } from './types.js';
 
 /** What the person has chosen for one project, on this phone. */
@@ -51,10 +52,19 @@ export interface DeviceCopy {
   place: string;
   /** The record's `updatedAt` when it was last written. */
   version: number;
+  /** How many minutes before the plan its alarm was asked for then. */
+  alarm?: number | null;
+  /** Put there by somebody else's phone, in a calendar that several people use. */
+  foreign?: boolean;
 }
 
 export interface CopyWork<T> {
-  write: { record: T; existing: DeviceCopy | null }[];
+  write: {
+    record: T;
+    existing: DeviceCopy | null;
+    /** What to remember about the entry once it is written. */
+    note: Omit<DeviceCopy, 'nativeId' | 'foreign'>;
+  }[];
   /**
    * Entries that should not be there any more: their record is gone, or is
    * being written to another place now.
@@ -72,20 +82,34 @@ function pending<T extends EventItem | TaskItem>(
   records: readonly T[],
   copies: readonly DeviceCopy[],
   place: string,
-  /** Whether it is worth copying, given that there is no entry yet. */
-  wanted: (record: T) => boolean,
-  /** Whether it is worth keeping an entry up to date. */
-  followed: (record: T) => boolean = () => true,
+  rules: {
+    /** Whether it is worth copying, given that there is no entry yet. */
+    wanted: (record: T) => boolean;
+    /** Whether it is worth keeping an entry up to date. */
+    followed?: (record: T) => boolean;
+    alarm?: (record: T) => number | null;
+  },
 ): CopyWork<T> {
   const live = new Set(records.filter((record) => !record.deleted).map((record) => record.id));
   const inPlace = new Map(copies.filter((copy) => copy.place === place).map((copy) => [copy.id, copy]));
 
   const write = records
     .filter((record) => !record.deleted)
-    .map((record) => ({ record, existing: inPlace.get(record.id) ?? null }))
-    .filter(({ record, existing }) =>
-      existing ? existing.version !== record.updatedAt && followed(record) : wanted(record),
-    );
+    .map((record) => ({
+      record,
+      existing: inPlace.get(record.id) ?? null,
+      note: {
+        id: record.id,
+        place,
+        version: record.updatedAt,
+        ...(rules.alarm ? { alarm: rules.alarm(record) } : {}),
+      },
+    }))
+    .filter(({ record, existing, note }) => {
+      if (!existing) return rules.wanted(record);
+      const isCurrent = existing.version === note.version && existing.alarm === note.alarm;
+      return !isCurrent && (rules.followed?.(record) ?? true);
+    });
 
   const startingOver = new Set(write.filter(({ existing }) => !existing).map(({ record }) => record.id));
   return { write, remove: copies.filter((copy) => !live.has(copy.id) || startingOver.has(copy.id)) };
@@ -93,8 +117,15 @@ function pending<T extends EventItem | TaskItem>(
 
 const WEEK_MS = 7 * 24 * 3600_000;
 
+type AlarmChoice = Pick<CalendarSettings, 'defaultReminderMinutes'>;
+
+/** How many minutes before a plan this person wants to hear about it. */
+const alarmFor = (plan: Pick<EventItem, 'reminderMinutes'>, settings: AlarmChoice): number | null =>
+  plan.reminderMinutes ?? settings.defaultReminderMinutes;
+
 /**
- * Plans that have no entry yet or have changed since, soonest first.
+ * Plans that have no entry yet or have changed since, soonest first. Entries
+ * carry their alarm, so another choice of alarm counts as a change as well.
  *
  * Only looks a week back: nobody needs last year's dentist visit recreated on a
  * new phone.
@@ -103,10 +134,15 @@ export function pendingCalendarWork(
   events: readonly EventItem[],
   copies: readonly DeviceCopy[],
   calendarId: string,
+  settings: AlarmChoice,
   now = Date.now(),
 ): CopyWork<EventItem> {
   const recent = (event: EventItem): boolean => event.startsAt >= now - WEEK_MS;
-  const work = pending(events, copies, calendarId, recent, recent);
+  const work = pending(events, copies, calendarId, {
+    wanted: recent,
+    followed: recent,
+    alarm: (event) => alarmFor(event, settings),
+  });
   work.write.sort((a, b) => a.record.startsAt - b.record.startsAt);
   return work;
 }
@@ -123,7 +159,7 @@ export function pendingReminderWork(
   copies: readonly DeviceCopy[],
   listId: string,
 ): CopyWork<TaskItem> {
-  return pending(tasks, copies, listId, (task) => !task.done);
+  return pending(tasks, copies, listId, { wanted: (task) => !task.done });
 }
 
 // ---------------------------------------------------------------------------
@@ -132,16 +168,18 @@ export function pendingReminderWork(
 
 const DAY_MS = 24 * 3600_000;
 
+/** A plan as it is on this phone: a whole day is on the same date everywhere. */
+export function planHere<T extends Pick<EventItem, 'startsAt' | 'endsAt' | 'allDay'>>(plan: T): T {
+  if (!plan.allDay) return plan;
+  const startsAt = sameDate(plan.startsAt, deviceOffset);
+  const endsAt = sameDate(plan.endsAt, deviceOffset);
+  return startsAt === plan.startsAt && endsAt === plan.endsAt ? plan : { ...plan, startsAt, endsAt };
+}
+
 /** Midnight, in UTC, of the day it is on this phone at `at`. */
 function utcMidnight(at: number): number {
   const local = new Date(at);
   return Date.UTC(local.getFullYear(), local.getMonth(), local.getDate());
-}
-
-/** Midnight on this phone of the day that starts at `at` in UTC. */
-function localMidnight(at: number): number {
-  const utc = new Date(at);
-  return new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate()).getTime();
 }
 
 /**
@@ -156,7 +194,7 @@ export function toNativeTimes(
   plan: Pick<EventItem, 'startsAt' | 'endsAt' | 'allDay'>,
   platform: 'ios' | 'android',
 ): { startsAt: number; endsAt: number } {
-  const { startsAt, endsAt } = plan;
+  const { startsAt, endsAt } = planHere(plan);
   if (!plan.allDay) return { startsAt, endsAt };
   if (platform === 'ios') return { startsAt, endsAt: Math.max(startsAt, endsAt - 1000) };
 
@@ -169,25 +207,27 @@ export function fromNativeTimes(
   entry: { startsAt: number; endsAt: number; allDay: boolean },
   platform: 'ios' | 'android',
 ): { startsAt: number; endsAt: number } {
-  const { startsAt, endsAt } = entry;
-  if (!entry.allDay || platform === 'ios') return { startsAt, endsAt };
-  return { startsAt: localMidnight(startsAt), endsAt: localMidnight(endsAt) };
+  const { startsAt, endsAt } = platform === 'ios' ? entry : planHere(entry);
+  return { startsAt, endsAt };
 }
+
+/** Phones ring at nine for whole days: half an hour before midnight is no use to anyone. */
+const NINE = 9 * 60;
 
 /**
  * Minutes between the start of a plan and its alarm, or null for none.
  *
- * Half an hour before a whole day is half past eleven the night before, which
- * is no use to anyone. Nine in the morning is what phones use for whole days.
- * Android can only be told about alarms before the start.
+ * Android can only be told about alarms before the start, so there a whole day
+ * only rings for those who want to know the day before.
  */
 export function alarmOffset(
   plan: Pick<EventItem, 'allDay' | 'reminderMinutes'>,
-  settings: Pick<CalendarSettings, 'defaultReminderMinutes'>,
+  settings: AlarmChoice,
   platform: 'ios' | 'android',
 ): number | null {
-  const minutes = plan.reminderMinutes ?? settings.defaultReminderMinutes;
+  const minutes = alarmFor(plan, settings);
   if (minutes === null) return null;
   if (!plan.allDay) return -Math.abs(minutes);
-  return platform === 'ios' ? 9 * 60 : null;
+  const offset = NINE - Math.floor(minutes / (24 * 60)) * 24 * 60;
+  return platform === 'ios' || offset < 0 ? offset : null;
 }

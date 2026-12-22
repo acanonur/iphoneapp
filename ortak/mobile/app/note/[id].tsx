@@ -6,11 +6,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { isShared } from '../../../shared/src/projects.js';
-import { memberName, projects, useRecords, useStore } from '../../src/store/useStore.js';
+import { memberName, projects, usePlans, useRecords, useStore } from '../../src/store/useStore.js';
 import { copyNote, noteTextUrl, openNotesApp, shareNote } from '../../src/notes/appleNotes.js';
 import { newId } from '../../src/util/id.js';
 import { parseTags, buildBacklinkIndex } from '../../../shared/src/tags.js';
-import type { EventItem, NoteItem } from '../../../shared/src/types.js';
+import type { NoteItem } from '../../../shared/src/types.js';
 import { Button, Card, Tag, Field, Muted, Row } from '../../src/ui/components.js';
 import { clockTime, colors, fonts, relativeDay, shortDateTime, spacing, typography } from '../../src/ui/theme.js';
 
@@ -66,7 +66,7 @@ export default function NoteScreen() {
   }, [note, title, body]);
 
   const allNotes = useRecords<NoteItem>('notes');
-  const events = useRecords<EventItem>('events');
+  const events = usePlans();
 
   /** Tags written in the text itself, Bear-style. */
   const tags = useMemo(() => parseTags(`${title}\n${body}`), [title, body]);

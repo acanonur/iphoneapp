@@ -171,4 +171,23 @@ describe('searchProjects', () => {
     expect(searchProjects(written('Plumber'), 'plumber').total).toBe(1);
     expect(searchProjects(written('Electrician'), 'plumber').total).toBe(0);
   });
+
+  it('has whole days on the same date as whoever wrote them down', () => {
+    // Midnight in Istanbul, wherever this runs.
+    const startsAt = Date.UTC(2026, 11, 23, 21);
+    const [birthday, bins] = searchProjects(
+      [
+        {
+          id: 'home',
+          entities: {
+            events: { e1: row('e1', { title: 'Party', startsAt, endsAt: startsAt + 86_400_000, allDay: true }) },
+            chores: { c1: row('c1', { title: 'Party cleaning', nextDueAt: startsAt }) },
+          },
+        },
+      ],
+      'party',
+    ).hits;
+    expect(birthday!.sortAt).toBe(new Date(2026, 11, 24).getTime());
+    expect(bins!.sortAt).toBe(new Date(2026, 11, 24).getTime());
+  });
 });

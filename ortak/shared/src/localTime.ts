@@ -28,15 +28,33 @@ export function wallClock(at: number, offset: UtcOffset): Date {
 
 /** The moment a wall clock reads this, given the way `wallClock` returns it. */
 export function fromWallClock(reading: number, offset: UtcOffset): number {
-  // Which distance applies depends on the moment being looked for. Taking a
-  // guess and asking again with that is right except in the hour that the
-  // clocks skip or go through twice, where there is no right.
+  // Which distance applies depends on the moment being looked for, so take a
+  // guess and ask again with that.
   const guess = reading - minutesAt(offset, reading) * MINUTE;
-  return reading - minutesAt(offset, guess) * MINUTE;
+  const moment = reading - minutesAt(offset, guess) * MINUTE;
+  // A time that the clocks skip is never read off any. What comes right after
+  // the gap will do: where midnight is skipped, the day begins at one.
+  return minutesAt(offset, moment) === minutesAt(offset, guess) ? moment : Math.max(guess, moment);
 }
 
 /** The midnight that begins the day `at` is in, or the day that many days on. */
 export function dayStart(at: number, offset: UtcOffset, days = 0): number {
   const midnight = wallClock(at, offset).setUTCHours(0, 0, 0, 0);
   return fromWallClock(midnight + days * DAY, offset);
+}
+
+/** But for a few small islands, clocks are from ten hours behind UTC to this much ahead of it. */
+const FURTHEST_AHEAD = 13.75 * 60 * MINUTE;
+
+/**
+ * When the same date begins on this clock, given the midnight it began with on
+ * somebody else's.
+ *
+ * A whole day is stored as the moment it began for whoever wrote it down. For
+ * somebody further west that is still the evening before, which would put a
+ * birthday on the wrong day. But those clocks are all less than a day apart, so
+ * there is only one date that can have begun at that moment.
+ */
+export function sameDate(midnight: number, offset: UtcOffset): number {
+  return fromWallClock(Math.floor((midnight + FURTHEST_AHEAD) / DAY) * DAY, offset);
 }
