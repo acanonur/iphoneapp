@@ -46,6 +46,14 @@ describe('catching up in pages', () => {
     expect(catchUp(sync, spaceId).ids).toEqual(expected.sort());
   });
 
+  it('puts less into one answer when it is a lot of text', () => {
+    const { sync, spaceId, userId } = setUp(10);
+    const notes = ['a', 'b', 'c', 'd', 'e'];
+    for (const id of notes) sync.push(spaceId, userId, { notes: [{ ...row(id), body: 'x'.repeat(4000) }] });
+    expect(sync.pull(spaceId, 0).changes.notes?.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(catchUp(sync, spaceId)).toEqual({ ids: notes, pulls: 3 });
+  });
+
   it('needs only one pull when everything fits', () => {
     const { sync, spaceId, userId } = setUp(100);
     sync.push(spaceId, userId, { notes: [row('a')], tasks: [row('b')] });

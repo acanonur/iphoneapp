@@ -19,6 +19,7 @@
  * tombstone holds only the news that the record is gone, not what it said.
  */
 
+import { textLimit } from '../../shared/src/limits.js';
 import { ENTITY_KINDS, type EntityKind } from '../../shared/src/types.js';
 import { documentFor } from '../../shared/src/search.js';
 import type { Db, SqlValue } from './database.js';
@@ -68,26 +69,47 @@ const LEDGER_OF: Partial<Record<EntityKind, string>> = {
   settlements: 'trip_id',
 };
 
+/**
+ * What a row counts for in an answer, in SQL: one, and one more for every
+ * thousand characters in it. A thousand to-dos are a small answer, a thousand
+ * long notes would be more than a server has memory for.
+ */
+const WEIGHTS = Object.fromEntries(
+  ENTITY_KINDS.map((kind) => {
+    const long = Object.entries(ENTITY_SPECS[kind].fields).filter(
+      ([name, { type }]) => type === 'list' || (textLimit(kind, name) ?? 0) > 1000,
+    );
+    return [kind, ['1', ...long.map(([, { column }]) => `ifnull(length(${column}), 0) / 1000`)].join(' + ')];
+  }),
+) as Record<EntityKind, string>;
+
 type ParsedRow = ReturnType<typeof toColumns>;
+
+export interface SyncOptions {
+  maxPullRows?: number;
+  maxPushRows?: number;
+  /** Only given on a host that keeps an index; the phones search their own copy. */
+  search?: SearchIndex;
+  /** Whether there is no more room for anything new. What is there can still be deleted. */
+  isFull?: () => boolean;
+}
 
 export class SyncEngine {
   private readonly search: SearchIndex | null;
   private readonly maxPullRows: number;
   private readonly maxPushRows: number;
+  private readonly isFull: () => boolean;
   /** The revision each space had when this server began to write in it. */
   private readonly firstRevs = new Map<string, number>();
 
-  /**
-   * `search` is only given on a host that keeps an index; the phones search
-   * their own copy.
-   */
   constructor(
     private readonly db: Db,
-    options: { maxPullRows?: number; maxPushRows?: number; search?: SearchIndex } = {},
+    options: SyncOptions = {},
   ) {
     this.search = options.search ?? null;
     this.maxPullRows = options.maxPullRows ?? MAX_PULL_ROWS;
     this.maxPushRows = options.maxPushRows ?? MAX_PUSH_ROWS;
+    this.isFull = options.isFull ?? (() => false);
   }
 
   /**
@@ -229,21 +251,25 @@ export class SyncEngine {
    * behind them one edit at a time.
    */
   private endOfPage(spaceId: string, since: number, kinds: readonly EntityKind[]): number | null {
-    const revs = kinds
+    const rows = kinds
       .flatMap((kind) =>
         this.db
-          .prepare(`SELECT rev FROM ${ENTITY_SPECS[kind].table} WHERE space_id = ? AND rev > ? ORDER BY rev LIMIT ?`)
+          .prepare(
+            `SELECT rev, ${WEIGHTS[kind]} AS weight FROM ${ENTITY_SPECS[kind].table}
+             WHERE space_id = ? AND rev > ? ORDER BY rev LIMIT ?`,
+          )
           .all(spaceId, since, this.maxPullRows + 1),
       )
-      .map((row) => Number(row.rev))
-      .sort((a, b) => a - b);
+      .map((row) => ({ rev: Number(row.rev), weight: Number(row.weight) }))
+      .sort((a, b) => a.rev - b.rev);
 
-    const tooMuch = revs[this.maxPullRows];
-    if (tooMuch === undefined) return null;
+    let room = this.maxPullRows;
+    const tooMuch = rows.find(({ weight }) => (room -= weight) < 0);
+    if (!tooMuch) return null;
     // A single revision can be bigger than a page: a WhatsApp import writes
     // every message at one. It is sent whole, or the phone would ask for the
     // same thing for ever.
-    return Math.max(tooMuch - 1, revs[0]!);
+    return Math.max(tooMuch.rev - 1, rows[0]!.rev);
   }
 
   /** Which project a stored row belongs to and when it was last edited, if there is one. */
@@ -365,6 +391,7 @@ export class SyncEngine {
       // Claimed at the end, and only if something was written: a revision with
       // nothing in it would make every other phone pull for no news.
       const rev = this.currentRev(spaceId) + 1;
+      const isFull = this.isFull();
 
       for (const kind of ENTITY_KINDS) {
         const appliedIds: string[] = [];
@@ -412,6 +439,11 @@ export class SyncEngine {
           // retried push a no-op instead of a pointless revision bump.
           if (existing && existing.updated_at >= parsed.updatedAt) {
             staleIds.push(parsed.id);
+            continue;
+          }
+
+          if (isFull && !parsed.deleted) {
+            errors.push({ kind, id: parsed.id, message: 'there is no more room in this project' });
             continue;
           }
 

@@ -162,6 +162,27 @@ describe('what one project may use', () => {
   });
 });
 
+describe('what one project may hold', () => {
+  it('is a lot, and once that is used up, things can still be deleted', async () => {
+    const ada = await start();
+    await write(ada.token, 'Boiler');
+    const database = await storage(ada.id);
+    for (let i = 0; i < 53; i++) {
+      await database.exec(`INSERT INTO meta (key, value) VALUES ('filler ${i}', zeroblob(2000000))`);
+    }
+
+    const { status, body } = await write(ada.token, 'Meters');
+    expect(status).toBe(200);
+    expect(body.errors).toEqual([expect.objectContaining({ id: 'Meters', message: 'there is no more room in this project' })]);
+    const gone = { notes: [{ id: 'Boiler', updatedAt: Date.now() + 1, deleted: true }] };
+    const removed = await request('POST', '/api/sync', { token: ada.token, body: { changes: gone } });
+    expect(removed.body).toMatchObject({ applied: { notes: ['Boiler'] }, errors: [] });
+
+    await database.exec("DELETE FROM meta WHERE key LIKE 'filler %'");
+    expect((await write(ada.token, 'Meters')).body).toMatchObject({ applied: { notes: ['Meters'] } });
+  });
+});
+
 describe('hanging up', () => {
   it('is answered, awake or not', async () => {
     const ada = await start();

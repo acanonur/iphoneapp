@@ -36,6 +36,12 @@ const MAX_SYNC_BYTES = 8 * 1024 * 1024;
  */
 const ROWS_A_DAY = 40_000;
 
+/**
+ * And what one may hold, as text about a hundred books. All of them together
+ * have five gigabytes on the free plan.
+ */
+const MOST_BYTES = 100 * 1024 * 1024;
+
 const ENOUGH_FOR_TODAY = refuse(
   429,
   'enough_for_today',
@@ -59,7 +65,11 @@ export class Project extends DurableObject<Env> {
     this.connections = new Connections(ctx);
     this.api = new ProjectApi(
       this.store,
-      new SyncEngine(this.db, { maxPullRows: MAX_PULL_ROWS, maxPushRows: MAX_PUSH_ROWS }),
+      new SyncEngine(this.db, {
+        maxPullRows: MAX_PULL_ROWS,
+        maxPushRows: MAX_PUSH_ROWS,
+        isFull: () => ctx.storage.sql.databaseSize > MOST_BYTES,
+      }),
       this.connections,
       {
         features: FEATURES,

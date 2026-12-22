@@ -74,7 +74,8 @@ changed, and send it once it goes on.
 
 A single project cannot use it up for everybody. After 40,000 rows in one day,
 the phones in that project keep what else changes there until midnight UTC, and
-all the others go on.
+all the others go on. And no project holds more than 100 MB, which is about a
+hundred books. All of them together may have 5 GB on the free plan.
 
 Move to the paid plan before it comes to that. It is $5 a month, and less than $20
 with ten thousand such households, both before tax. Along with it, set
