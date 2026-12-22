@@ -62,10 +62,24 @@ describe('loadPage', () => {
     expect(fetch.mock.calls[2]![1].headers).toEqual({ 'Accept-Language': 'de' });
   });
 
-  it('does not run in circles', async () => {
+  it('takes a site that sends it in circles for one that lets nobody in', async () => {
     fetch.mockResolvedValue(answer({ status: 302, location: 'https://example.com/again' }));
-    await expect(loadPage('https://example.com/', 'en')).rejects.toThrow('redirects');
+    expect(await loadPage('https://example.com/', 'en')).toEqual({
+      url: 'https://example.com/',
+      status: 403,
+      text: '',
+    });
     expect(fetch.mock.calls.length).toBeLessThan(15);
+  });
+
+  it('can end the way at an address without loading what is there', async () => {
+    fetch.mockResolvedValue(answer({ status: 302, location: 'https://example.com/post/7' }));
+    expect(await loadPage('https://example.com/share/x', 'en', (url) => url.includes('/post/'))).toEqual({
+      url: 'https://example.com/post/7',
+      status: 200,
+      text: '',
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('tries a broken connection twice, not more', async () => {
@@ -89,17 +103,29 @@ describe('loadPage', () => {
     expect(signal?.aborted).toBe(true);
   });
 
-  it('leaves pictures, videos and giants alone', async () => {
+  it('leaves pictures, videos and giants alone, and does not let them arrive', async () => {
     fetch.mockResolvedValueOnce(answer({ type: 'video/mp4' }));
     expect((await loadPage('https://example.com/a.mp4', 'en')).text).toBe('');
     fetch.mockResolvedValueOnce(answer({ length: 90_000_000 }));
     expect((await loadPage('https://example.com/a', 'en')).text).toBe('');
+    for (const [, init] of fetch.mock.calls) expect(init.signal.aborted).toBe(true);
   });
 
   it('reads old pages in their own alphabet', async () => {
     const bytes = new Uint8Array([0xde, 0x65, 0x6b, 0x65, 0x72, 0x20, 0x96, 0x20, 0xfd, 0xf0, 0xfe, 0xdd, 0xfc]);
     fetch.mockResolvedValueOnce(answer({ type: 'text/html; charset=windows-1254', body: bytes }));
     expect((await loadPage('https://example.com/', 'tr')).text).toBe('Şeker – ığşİü');
+  });
+
+  it('finds the alphabet in the page when the site does not name it', async () => {
+    const head = '<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-9"><p>';
+    const old = new Uint8Array([...new TextEncoder().encode(head), 0xde, 0xfd, 0xf0]);
+    fetch.mockResolvedValueOnce(answer({ type: 'text/html', body: old }));
+    expect((await loadPage('https://example.com/', 'tr')).text).toBe(`${head}Şığ`);
+    fetch.mockResolvedValueOnce(answer({ type: 'text/html', body: '<meta charset="utf-8"><p>Şığ' }));
+    expect((await loadPage('https://example.com/', 'tr')).text).toContain('Şığ');
+    fetch.mockResolvedValueOnce(answer({ type: 'text/html', body: 'Käse' }));
+    expect((await loadPage('https://example.com/', 'de')).text).toBe('Käse');
   });
 });
 

@@ -7,8 +7,8 @@
  *  - **Spoons stay spoons.** A teaspoon is a teaspoon in Berlin, Istanbul and
  *    Boston, so tsp and tbsp are never converted — only weights and the larger
  *    volumes are.
- *  - **Centilitres stay centilitres** in metric, because that is the unit a bar
- *    measure is marked in; they become fluid ounces in US units.
+ *  - **A bar has its own measures.** Centilitres stay centilitres in metric and
+ *    fluid ounces stay fluid ounces in US units; each becomes the other.
  *  - **A glass is somebody's glass.** Su bardağı, çay bardağı, Tasse, a
  *    handful: these are counts here. They scale, and are never turned into
  *    millilitres they were never measured in.
@@ -30,7 +30,8 @@ const MILLILITRES: Partial<Record<Unit, number>> = {
   tsp: 5,
   tbsp: 15,
   cup: 240,
-  floz: 29.5735,
+  // An eighth of that cup. Exactly it is 29.57, which would make 59 ml of two ounces.
+  floz: 30,
 };
 
 /** Whether a unit measures weight, volume, or just counts things. */
@@ -39,6 +40,11 @@ export function unitFamily(unit: Unit): UnitFamily {
   if (unit in MILLILITRES) return 'volume';
   return 'count';
 }
+
+const EACH: ReadonlySet<Unit> = new Set(['piece', 'clove', 'slice', 'leaf', 'sprig', 'bunch', 'can', 'packet']);
+
+/** Whether a unit says how much there is, and not how many things: "2 cups", "a handful", but not "2 cans". */
+export const isMeasure = (unit: Unit): boolean => !EACH.has(unit);
 
 /** Grams per unit for weights, millilitres per unit for volumes, null for counts. */
 export function baseFactor(unit: Unit): number | null {
@@ -76,7 +82,9 @@ export function convertAmount(amount: Amount, system: UnitSystem): Amount {
       if (unit === 'cl') return amount;
       return total >= 1000 ? { qty: total / 1000, unit: 'l' } : { qty: total, unit: 'ml' };
     }
-    return total < 60 ? { qty: total / 29.5735, unit: 'floz' } : { qty: total / 240, unit: 'cup' };
+    // Two ounces of gin are not a quarter of a cup.
+    const isBar = unit === 'cl' || unit === 'floz';
+    return total < (isBar ? 240 : 60) ? { qty: total / 30, unit: 'floz' } : { qty: total / 240, unit: 'cup' };
   }
 
   return amount;

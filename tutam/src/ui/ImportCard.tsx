@@ -7,16 +7,17 @@
  * `onFound`. Saving stays a decision of the cook.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Keyboard, Linking, Platform, Pressable, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { choose, findRecipe, type Brought, type Found } from '../import/findRecipe';
 import { loadPage } from '../import/http';
 import { isSameLink } from '../import/links';
+import { servicesRead } from '../import/switches';
 import { isWhole, type RecipeDraft } from '../logic/recipeDraft';
 import { localise } from '../logic/text';
-import type { Recipe } from '../model/types';
+import type { Lang, Recipe } from '../model/types';
 import { useLang, useStore, useT } from '../store/useStore';
 import { Button, Card, Chip, ChipRow, Field, Label } from './components';
 import { CheckIcon, CloseIcon, CopyIcon } from './icons';
@@ -50,19 +51,23 @@ function explain({ problems, platform, source }: Found, t: Translate): string[] 
 }
 
 /** One of the cook's own recipes that came from the same post or page. */
-function twinOf(recipes: Record<string, Recipe>, { source, via }: Found): Recipe | undefined {
+function twinOf(recipes: Record<string, Recipe>, { source, via, choices, title }: Found, lang: Lang) {
   const links = [source, via].filter((link) => link != null);
-  return Object.values(recipes).find((recipe) =>
-    links.some(
-      (link) =>
-        (recipe.source && isSameLink(recipe.source, link)) ||
-        (typeof recipe.notes === 'string' && recipe.notes.includes(link)),
-    ),
+  return Object.values(recipes).find(
+    (recipe) =>
+      // Of a page with five lemonades, the one in the book may be another.
+      (!choices || localise(recipe.title, lang) === title) &&
+      links.some(
+        (link) =>
+          (recipe.source && isSameLink(recipe.source, link)) ||
+          (typeof recipe.notes === 'string' && recipe.notes.includes(link)),
+      ),
   );
 }
 
 export function ImportCard({
   start,
+  isFilled,
   onFound,
   saveLabel,
   onSave,
@@ -70,6 +75,8 @@ export function ImportCard({
 }: {
   /** What the share menu handed over; it is read at once. */
   start?: Brought;
+  /** Unless the form was filled from it earlier. */
+  isFilled: boolean;
   /** Fills the form; `isChoice` for another recipe of the same page. False when the cook kept their own text. */
   onFound: (found: Found, isChoice: boolean) => Promise<boolean>;
   saveLabel: string;
@@ -88,9 +95,10 @@ export function ImportCard({
   const [showsText, setShowsText] = useState(false);
   /** The number of the latest reading. An older one that is still on its way no longer counts. */
   const run = useRef(0);
+  const twin = useMemo(() => found && twinOf(recipes, found, lang), [recipes, found, lang]);
 
   useEffect(() => {
-    if (start) void read(start);
+    if (start && !isFilled) void read(start);
     return () => {
       run.current += 1;
     };
@@ -111,9 +119,9 @@ export function ImportCard({
     setBusy(true);
     // Reading keeps the phone busy for a moment. The spinner should be there first.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    const result = await findRecipe(next, async (address, language) => {
+    const result = await findRecipe(next, async (address, language, isThere) => {
       goOn();
-      const page = await loadPage(address, language ?? lang);
+      const page = await loadPage(address, language ?? lang, isThere);
       goOn();
       return page;
     });
@@ -155,6 +163,8 @@ export function ImportCard({
   }
 
   const isRead = found !== null && isDone(found);
+  const services = servicesRead();
+  const sites = services ? t('import.hint.sites', { services }) : t('import.hint.sites.only');
 
   return (
     <Card style={{ marginBottom: spacing.lg, backgroundColor: colors.accentSoft }}>
@@ -176,7 +186,7 @@ export function ImportCard({
       {found ? (
         <Outcome
           found={found}
-          twin={twinOf(recipes, found)}
+          twin={twin ?? undefined}
           // What is still in the field needs no second place.
           text={typed ? '' : found.text}
           showsText={showsText}
@@ -237,7 +247,8 @@ export function ImportCard({
               cornerStyle="capsule"
               displayMode="iconAndLabel"
               onPress={(data) => {
-                if (data.type === 'text' && data.text) void read({ text: data.text });
+                if (data.type === 'text' && data.text?.trim()) void read({ text: data.text });
+                else setHasNothing(true);
               }}
               style={{ width: '100%', height: 50 }}
             />
@@ -255,7 +266,7 @@ export function ImportCard({
           ) : null}
           {found ? null : (
             <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
-              <Text style={type.small}>{t('import.hint')}</Text>
+              <Text style={type.small}>{t('import.hint', { sites })}</Text>
               {Platform.OS === 'ios' ? <Text style={type.small}>{t('import.hint.share')}</Text> : null}
             </View>
           )}

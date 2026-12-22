@@ -7,7 +7,8 @@
  */
 
 import { create } from 'zustand';
-import { deleteFile, readFiles } from './files';
+import type { RecipeForm } from '../logic/recipeForm';
+import { deleteFile, readFiles, writeFile } from './files';
 import { parseShared, type Shared } from './shared';
 
 interface Inbox {
@@ -15,6 +16,8 @@ interface Inbox {
   items: Shared[];
   /** Looks into the folder again; returns what was not there the last time. */
   refresh: () => Shared[];
+  /** Puts a recipe off, with the form as it is now. */
+  keep: (id: string, form: RecipeForm) => void;
   remove: (id: string) => void;
 }
 
@@ -33,6 +36,14 @@ export const useInbox = create<Inbox>((set, get) => ({
     const added = items.filter((item) => !known.has(item.id));
     if (added.length > 0 || items.length !== known.size) set({ items });
     return added;
+  },
+
+  keep(id, form) {
+    const items = get().items.map((item) => (item.id === id ? { ...item, form } : item));
+    const kept = items.find((item) => item.id === id);
+    if (!kept) return;
+    writeFile(id, JSON.stringify(kept));
+    set({ items });
   },
 
   remove(id) {

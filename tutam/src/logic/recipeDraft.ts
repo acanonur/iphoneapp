@@ -18,7 +18,8 @@ export interface RecipeDraft {
   summary: string;
   kind: Kind;
   category: Category;
-  alcoholic: boolean;
+  /** Null when the source does not say, which is no reason to call it alcohol-free. */
+  alcoholic: boolean | null;
   /** Null when the source does not say, so that the form can ask. */
   servings: number | null;
   prepMinutes: number;
@@ -42,15 +43,22 @@ const ASKED = /^(?!evde\s+nas|peki\s+nas)(.{3,}?)\s+nas[ıIi]l\s+(?:yap[ıIi]l|h
 /** "How to Make a Proper Mojito". */
 const HOW_TO = /^how to (?:make|cook|bake|prepare)\s+(?:(?:an?|the|your)\s+)?(?=\S{3})/i;
 
+/** "Kafeleri kıskandıran lezzet: Ev yapımı soğuk kahve" and then "nasıl yapılır?": the question is about the last part. */
+function askedFor(text: string): string {
+  const tail = text.split(/(?:[:!?…]|\.{3})\s+/).at(-1)!;
+  // "Revani tarifi: Şerbeti tam kıvamında revani": there the first part names it already.
+  return /^\p{Lu}\S* \S/u.test(tail) && !RECIPE_WORD.test(text) ? tail : text;
+}
+
 /** "Kısır Tarifi - Adım Adım Videolu Anlatım!" -> "Kısır": the dish, without what a site adds for search engines. */
 export function dishName(title: string): string {
   const asked = ASKED.exec(title);
-  if (asked) return dishName(asked[1]!);
+  if (asked) return dishName(askedFor(asked[1]!));
   if (HOW_TO.test(title)) {
     const dish = title.replace(HOW_TO, '');
     return dishName(dish[0]!.toUpperCase() + dish.slice(1));
   }
-  const parts = title.split(/\s*\|+\s*|\s+[–—»·-]\s+|[:!]\s+/);
+  const parts = title.split(/\s*\|+\s*|\s+[–—»·-]\s+|(?:[:!…]|\.{3})\s+/);
   let name = parts[0]!;
   // "Tatlıların kralı: Usta şeflerin Revani tarifi": the dish is in the half that ends in "tarifi".
   const tail = parts.at(-1)!;
@@ -119,8 +127,8 @@ export function draftFromText(text: string, postTitle = ''): RecipeDraft | null 
     summary: '',
     ...classifyRecipe(title, read.ingredients),
     servings: read.servings,
-    prepMinutes: 0,
-    cookMinutes: read.minutes ?? 0,
+    prepMinutes: read.prepMinutes,
+    cookMinutes: (read.minutes ?? 0) - read.prepMinutes,
     ingredients: read.ingredients,
     steps: inSteps(read.steps),
     notes: '',

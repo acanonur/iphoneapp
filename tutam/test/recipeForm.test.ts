@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { Found } from '../src/import/findRecipe';
 import type { RecipeDraft } from '../src/logic/recipeDraft';
-import { BLANK, fillForm, formOf, losesTyped, recipeFrom, type RecipeForm } from '../src/logic/recipeForm';
+import {
+  BLANK,
+  fillForm,
+  formOf,
+  isForm,
+  recipeFrom,
+  refill,
+  unfilled,
+  type Filling,
+  type RecipeForm,
+} from '../src/logic/recipeForm';
 import type { Recipe } from '../src/model/types';
 
 const SOUP: RecipeDraft = {
@@ -27,7 +37,8 @@ const found = (parts: Partial<Found>): Found => ({
   problems: [],
   ...parts,
 });
-const fill = (form: RecipeForm, parts: Partial<Found>) => fillForm(form, found(parts), (post) => `Gönderi: ${post}`);
+const postLine = (post: string) => `Gönderi: ${post}`;
+const fill = (form: RecipeForm, parts: Partial<Found>) => fillForm(form, found(parts), postLine);
 
 const REEL = 'https://www.instagram.com/reel/AbC123/';
 const PAGE = 'https://example.com/mercimek-corbasi/';
@@ -53,6 +64,21 @@ describe('fillForm', () => {
     expect(fill(BLANK, { draft: drink })).toMatchObject({ servings: '1', servingsGuessed: true });
   });
 
+  it('prefers a number typed by hand to a guess, and what the source says to both', () => {
+    const typed = { ...BLANK, servings: '8', cook: '45' };
+    const silent = { ...SOUP, servings: null, prepMinutes: 0, cookMinutes: 0 };
+    expect(fill(typed, { draft: silent })).toMatchObject({
+      servings: '8',
+      servingsGuessed: false,
+      prep: '0',
+      cook: '45',
+    });
+    expect(fill(typed, { draft: SOUP })).toMatchObject({ servings: '6', cook: '30' });
+    // A guess is no better for having been there before.
+    const guessed = fill(BLANK, { draft: { ...silent, steps: [] } });
+    expect(fill(guessed, { draft: silent })).toMatchObject({ servings: '4', servingsGuessed: true });
+  });
+
   it('keeps what was typed before: a name, a description, a note', () => {
     const typed = { ...BLANK, title: 'Annemin çorbası', summary: 'Kış için', notes: 'Limonla' };
     expect(fill(typed, { draft: { ...SOUP, summary: 'From the page', notes: 'Dondurulabilir' } })).toMatchObject({
@@ -71,6 +97,8 @@ describe('fillForm', () => {
       ...BLANK,
       title: 'En güzel çorba',
       givenTitle: 'En güzel çorba',
+      // Nobody knows how long it takes.
+      prep: '0',
       source: REEL,
     });
   });
@@ -127,22 +155,67 @@ describe('fillForm', () => {
   it('never touches a recipe when a link gives nothing', () => {
     const soup = fill(BLANK, { draft: SOUP });
     expect(fill(soup, { title: 'Something else', source: REEL })).toBe(soup);
+    const other = fill(BLANK, { draft: { ...SOUP, title: '' }, source: PAGE });
+    expect(fill(other, { title: 'Something else', source: REEL })).toBe(other);
+  });
+
+  it('keeps the link that was brought to a recipe typed by hand', () => {
+    const typed = { ...BLANK, title: 'Çorba', ingredients: '1 soğan' };
+    expect(fill(typed, { title: 'En güzel çorba', source: REEL })).toEqual({ ...typed, source: REEL });
   });
 });
 
-describe('losesTyped', () => {
-  const filled = fill(BLANK, { draft: { ...SOUP, steps: [] }, source: REEL });
-  const next = fill(filled, { draft: { ...SOUP, title: 'Another', ingredients: ['1 egg', 'salt'] }, source: PAGE });
+describe('refill', () => {
+  const tea = { ...SOUP, title: 'Adaçayı', ingredients: ['1 dal adaçayı', '2 su bardağı su'], steps: ['Demleyin.'] };
+  const again = (filling: Filling, now: RecipeForm, parts: Partial<Found>, isChoice = false) =>
+    refill(filling, now, found(parts), isChoice, postLine);
+  const first = again(unfilled(BLANK), BLANK, { draft: { ...SOUP, steps: [] }, source: REEL }).next;
 
-  it('asks only for what was typed since the last import', () => {
-    expect(losesTyped(filled, filled, next)).toBe(false);
-    expect(losesTyped({ ...filled, steps: 'My own way.' }, filled, next)).toBe(true);
-    expect(losesTyped({ ...filled, ingredients: `${filled.ingredients}\n1 limon` }, filled, next)).toBe(true);
+  it('asks before it replaces words typed since the last import', () => {
+    const { form } = first.after;
+    const other = { draft: tea, source: PAGE };
+    expect(again(first, form, other).losesTyped).toBe(false);
+    expect(again(first, { ...form, steps: 'Kendi usulüm.' }, other).losesTyped).toBe(true);
+    expect(again(first, { ...form, ingredients: `${form.ingredients}\n1 limon` }, other).losesTyped).toBe(true);
+    expect(again(first, { ...form, notes: 'Limonla' }, { draft: SOUP, source: REEL }).losesTyped).toBe(false);
   });
 
-  it('is content when the typed text is still there', () => {
-    const typed = { ...BLANK, title: 'Çorba', notes: 'Limonla' };
-    expect(losesTyped(typed, BLANK, fill(typed, { draft: { ...SOUP, notes: 'Dondurulabilir' } }))).toBe(false);
+  it('still knows words as typed after an import that left them alone', () => {
+    const typed = { ...BLANK, ingredients: '1 soğan\n2 havuç', steps: 'Kavurun.' };
+    const nothing = again(unfilled(BLANK), typed, { title: 'Bir gönderi', source: REEL }).next;
+    expect(nothing.after.form).toEqual({ ...typed, source: REEL });
+    expect(again(nothing, nothing.after.form, { draft: tea, source: PAGE }).losesTyped).toBe(true);
+  });
+
+  it('goes from one recipe of a page to the next without asking, and keeps the note typed before', () => {
+    const typed = { ...BLANK, notes: 'Limonla' };
+    const page = { source: PAGE, choices: [SOUP, tea] };
+    const soup = again(unfilled(BLANK), typed, { ...page, draft: { ...SOUP, notes: 'Dondurulabilir' } });
+    expect(soup.next.after.form.notes).toBe('Limonla\n\nDondurulabilir');
+    const other = again(soup.next, soup.next.after.form, { ...page, draft: tea }, true);
+    expect(other).toMatchObject({
+      losesTyped: false,
+      next: { after: { form: { title: 'Adaçayı', notes: 'Limonla' } } },
+    });
+    // What was typed after the first one is asked about.
+    const changed = { ...soup.next.after.form, steps: 'Kendi usulüm.' };
+    expect(again(soup.next, changed, { ...page, draft: tea }, true).losesTyped).toBe(true);
+  });
+
+  it('takes every word of a form that was put off as typed', () => {
+    const { form } = first.after;
+    expect(again(unfilled(form, BLANK), form, { draft: tea, source: PAGE }).losesTyped).toBe(true);
+  });
+});
+
+describe('isForm', () => {
+  it('knows a form that went through a file', () => {
+    const form = fill(BLANK, { draft: SOUP, source: PAGE });
+    expect(isForm(JSON.parse(JSON.stringify(form)))).toBe(true);
+    const { steps: _steps, ...lacking } = form;
+    for (const other of [undefined, null, 'form', [], {}, lacking, { ...form, alcoholic: 'no' }]) {
+      expect(isForm(other)).toBe(false);
+    }
   });
 });
 
@@ -166,11 +239,31 @@ describe('recipeFrom', () => {
     expect(recipe).not.toHaveProperty('alcoholic');
   });
 
+  it('takes the ounces of a drink for fluid ones, and those of a dish for a weight', () => {
+    const unit = (kind: 'food' | 'drink') =>
+      recipeFrom({ ...BLANK, kind, ingredients: '2 oz cream' }, 'r', undefined, 'en').ingredients[0]!.unit;
+    expect(unit('drink')).toBe('floz');
+    expect(unit('food')).toBe('oz');
+  });
+
+  it('calls a drink alcohol-free only when somebody said so', () => {
+    const drink = { ...SOUP, kind: 'drink', category: 'cold' } as const;
+    const recipe = (alcoholic: boolean | null) =>
+      recipeFrom(fill(BLANK, { draft: { ...drink, alcoholic } }), 'r', undefined, 'tr');
+    expect(recipe(null)).not.toHaveProperty('alcoholic');
+    expect(recipe(false)).toMatchObject({ alcoholic: false });
+    expect(recipe(true)).toMatchObject({ alcoholic: true });
+    // Opened and saved again, it still says nothing.
+    const silent = recipe(null);
+    expect(recipeFrom(formOf(silent, 'tr'), silent.id, silent, 'tr')).toEqual(silent);
+  });
+
   it('completes an address typed as the source, and leaves names alone', () => {
     const source = (typed: string) => recipeFrom({ ...BLANK, source: typed }, 'r', undefined, 'en').source;
     expect(source(' example.com/soup ')).toBe('https://example.com/soup');
     expect(source('www.example.com')).toBe('https://www.example.com');
     expect(source(REEL)).toBe(REEL);
+    expect(source('https://example.com/wiki/Mule_(cocktail)')).toBe('https://example.com/wiki/Mule_(cocktail)');
     for (const name of ['Grandma', 'St.Gallen', 'Das Kochbuch, S. 12', 'Ayşe teyze']) expect(source(name)).toBe(name);
     expect(source('  ')).toBeUndefined();
   });

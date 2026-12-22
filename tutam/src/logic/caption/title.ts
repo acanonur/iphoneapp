@@ -37,7 +37,11 @@ function tidyTitle(text: string): string | null {
   if (comma && DISH.test(fold(comma[1]!))) t = comma[1]!;
   t = t
     .replace(/^(?:anzeige|werbung|ad|reklam)\s*[|:/-]\s*/i, '')
-    .replace(/^(?:recipe|rezept|tarif)\s*(?:for|für|:|-|–)?\s+/i, '');
+    // "Rezept für 1 Zopf", "Recipe for 12 muffins"
+    .replace(
+      /^(?:recipe|rezept|tarif)\s*(?:(?:for|für)\s+(?:(?:\d{1,3}|eine?n?|an?)\s+(?=\p{L}{3}))?|(?::|-|–)?\s+)/iu,
+      '',
+    );
   t = t
     .replace(/^[\s*"'“”„:;,.!|~–-]+|[\s*"'“”„:;,.!|~–(-]+$/g, '')
     .replace(/^\d{1,3}(?:\s*-\s*\d+)?\s*kişilik\s+/iu, '')
@@ -48,7 +52,16 @@ function tidyTitle(text: string): string | null {
     .replace(/\s+at home$/i, '');
   t = t
     .replace(/(\p{L}+?[ıiuü])n[ıiuü]n\s+tarifi$/iu, '$1')
-    .replace(/\s*(?:\(|- )?(?:nefis |pratik )?(?:tar[iİ]f(?:[iİ]|ler[iİ])|rezept|recipe)$/i, '');
+    .replace(
+      /\s*(?:\(|- )?(?:nefis |pratik |nach (?:omas|mamas|meinem|unserem|eigenem) )?(?:tar[iİ]f(?:[iİ]|ler[iİ])|rezept|recipe)$/i,
+      '',
+    );
+  // "Deftige Linsensuppe zubereiten und kochen", "Apfelkuchen backen wie Oma"
+  const making =
+    /^(.{4,45}?)\s+(?:(?:selbst|selber|einfach|schnell|richtig)\s+)*(?:zubereiten|kochen|backen|machen)(?:\s.*)?$/i.exec(
+      t,
+    );
+  if (making && DISH.test(fold(making[1]!))) t = making[1]!;
   t = t.replace(/^[\s*"'“”„:;,.!|~–-]+|[\s*"'“”„:;,.!?‼⁉|~–(-]+$/g, '').trim();
   return t.length >= 3 &&
     wordCount(t) <= 14 &&

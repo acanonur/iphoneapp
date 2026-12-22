@@ -10,7 +10,7 @@
 import type { Found } from '../import/findRecipe';
 import { linkIn } from '../import/links';
 import type { Category, Kind, Lang, Recipe } from '../model/types';
-import { ingredientsFromText, ingredientSource } from './ingredientLine';
+import { inDrink, ingredientsFromText, ingredientSource } from './ingredientLine';
 import { stepsFromText, stepsToText } from './steps';
 import { localise } from './text';
 
@@ -29,6 +29,8 @@ export interface RecipeForm {
   steps: string;
   notes: string;
   alcoholic: boolean;
+  /** Nobody has said that it is alcohol-free; `alcoholic` is off only because nothing speaks of alcohol. */
+  alcoholGuessed: boolean;
   source: string;
   /** The name an import put into `title`. Any other name was typed. */
   givenTitle: string;
@@ -48,9 +50,16 @@ export const BLANK: RecipeForm = {
   steps: '',
   notes: '',
   alcoholic: false,
+  alcoholGuessed: false,
   source: '',
   givenTitle: '',
 };
+
+/** Whether this is a form, as a file gives it back. */
+export const isForm = (value: unknown): value is RecipeForm =>
+  typeof value === 'object' &&
+  value !== null &&
+  Object.entries(BLANK).every(([part, blank]) => typeof (value as Record<string, unknown>)[part] === typeof blank);
 
 export function formOf(recipe: Recipe, lang: Lang): RecipeForm {
   return {
@@ -67,6 +76,7 @@ export function formOf(recipe: Recipe, lang: Lang): RecipeForm {
     steps: stepsToText(recipe.steps, lang),
     notes: localise(recipe.notes, lang),
     alcoholic: recipe.alcoholic ?? false,
+    alcoholGuessed: recipe.alcoholic === undefined,
     source: recipe.source ?? '',
   };
 }
@@ -78,8 +88,8 @@ export function formOf(recipe: Recipe, lang: Lang): RecipeForm {
  * What someone began goes on: an empty form takes everything, the half of a
  * recipe gets its other half, and a text pasted because its link would not
  * open keeps that link. A form that holds a whole recipe is filled anew. A
- * link that gave nothing leaves its name and address behind, but never
- * touches a recipe.
+ * link that gave nothing leaves its name and address in an empty form, and
+ * only its address with a recipe that was typed by hand.
  */
 export function fillForm(form: RecipeForm, found: Found, postLine: (address: string) => string): RecipeForm {
   const { draft, source } = found;
@@ -90,8 +100,13 @@ export function fillForm(form: RecipeForm, found: Found, postLine: (address: str
 
   const title = typedTitle || draft?.title || found.title || (goesOn ? form.title : '');
   const named = { title, givenTitle: typedTitle ? '' : title };
-  // A text without a recipe leaves nothing: its first line is hardly the name of a dish.
-  if (!draft) return isEmpty && source ? { ...form, ...named, source } : form;
+  if (!draft) {
+    // A text without a recipe leaves nothing: its first line is hardly the name of a dish.
+    if (!source) return form;
+    // Nobody said that it takes ten minutes.
+    if (isEmpty) return { ...form, ...named, source, prep: form.prep === BLANK.prep ? '0' : form.prep };
+    return form.source || form.givenTitle ? form : { ...form, source };
+  }
 
   const [ingredients, steps] = [draft.ingredients.join('\n'), draft.steps.join('\n')];
   if (goesOn && !isEmpty && !(hasIngredients ? ingredients : steps)) {
@@ -105,6 +120,9 @@ export function fillForm(form: RecipeForm, found: Found, postLine: (address: str
     };
   }
 
+  /** A number set by hand, for where the source gives none. */
+  const typed = (part: 'servings' | 'prep' | 'cook'): string =>
+    goesOn && !form.servingsGuessed && form[part] !== BLANK[part] ? form[part].trim() : '';
   const notes = [goesOn ? form.notes.trim() : '', draft.notes, found.via ? postLine(found.via) : ''];
   return {
     ...BLANK,
@@ -112,11 +130,12 @@ export function fillForm(form: RecipeForm, found: Found, postLine: (address: str
     summary: (goesOn && form.summary.trim()) || draft.summary,
     kind: draft.kind,
     category: draft.category,
-    alcoholic: draft.alcoholic,
-    servings: String(draft.servings ?? (draft.kind === 'drink' ? 1 : 4)),
-    servingsGuessed: draft.servings === null,
-    prep: String(draft.prepMinutes),
-    cook: String(draft.cookMinutes),
+    alcoholic: draft.alcoholic ?? false,
+    alcoholGuessed: draft.alcoholic === null,
+    servings: String(draft.servings ?? (typed('servings') || (draft.kind === 'drink' ? 1 : 4))),
+    servingsGuessed: draft.servings === null && !typed('servings'),
+    prep: String(draft.prepMinutes || typed('prep') || 0),
+    cook: String(draft.cookMinutes || typed('cook') || 0),
     ingredients,
     steps,
     notes: [...new Set(notes)].filter(Boolean).join('\n\n'),
@@ -124,16 +143,59 @@ export function fillForm(form: RecipeForm, found: Found, postLine: (address: str
   };
 }
 
-/** Whether going from `form` to `next` throws away something typed by hand; `filled` is what the last import wrote. */
-export const losesTyped = (form: RecipeForm, filled: RecipeForm, next: RecipeForm): boolean =>
-  (['summary', 'ingredients', 'steps', 'notes'] as const).some(
-    (part) => form[part].trim() !== '' && form[part] !== filled[part] && !next[part].includes(form[part].trim()),
-  );
+/** A form, and what imports wrote into it: where the two differ, the words were typed by hand. */
+interface Stage {
+  form: RecipeForm;
+  written: RecipeForm;
+}
 
-/** "example.com/soup" -> "https://example.com/soup"; a name or a book stays what it is. */
+/** The form before and after the last import, to tell its words from the cook's. */
+export interface Filling {
+  before: Stage;
+  after: Stage;
+}
+
+/** Before any import. With `BLANK` for `written`, every word in the form counts as typed. */
+export const unfilled = (form: RecipeForm, written: RecipeForm = form): Filling => ({
+  before: { form, written },
+  after: { form, written },
+});
+
+/** The fields with words typed by hand, and whether they are still there in `next`. */
+const typedParts = (form: RecipeForm, written: RecipeForm, next: RecipeForm) =>
+  (['summary', 'ingredients', 'steps', 'notes'] as const)
+    .filter((part) => form[part].trim() !== '' && form[part] !== written[part])
+    .map((part) => ({ part, stays: next[part].includes(form[part].trim()) }));
+
+/**
+ * The next filling of the form that now reads `now`, and whether it throws away
+ * something typed by hand. `isChoice` is for another recipe of the same page: it
+ * starts from the form that the first one found.
+ */
+export function refill(
+  { before, after }: Filling,
+  now: RecipeForm,
+  found: Found,
+  isChoice: boolean,
+  postLine: (address: string) => string,
+): { next: Filling; losesTyped: boolean } {
+  const from = isChoice ? before : { form: now, written: after.written };
+  const form = fillForm(from.form, found, postLine);
+  const written = { ...form };
+  // Typed words that stay in the form are still the cook's.
+  for (const { part, stays } of typedParts(from.form, from.written, form))
+    if (stays) written[part] = from.written[part];
+  return {
+    next: { before: from, after: { form, written } },
+    losesTyped: typedParts(now, isChoice ? after.form : after.written, form).some(({ stays }) => !stays),
+  };
+}
+
+/** "example.com/soup" -> "https://example.com/soup"; an address, a name or a book stays what it is. */
 function sourceFrom(typed: string): string {
   const source = typed.trim();
-  return (/^\S+\.[a-z]{2,10}(?:[/?#]\S*)?$/.test(source) && linkIn(source)) || source;
+  const isAddress = !/^https?:/i.test(source) && /^\S+\.[a-z]{2,10}(?:[/?#]\S*)?$/.test(source);
+  return (isAddress && linkIn(source)) || source;
 }
 
 function atLeast(least: number, typed: string): number {
@@ -144,6 +206,7 @@ function atLeast(least: number, typed: string): number {
 /** The recipe in the form. `existing` is the one being edited, whose untouched lines and unseen fields are kept. */
 export function recipeFrom(form: RecipeForm, id: string, existing: Recipe | undefined, lang: Lang): Recipe {
   const [notes, source] = [form.notes.trim(), sourceFrom(form.source)];
+  const ingredients = ingredientsFromText(form.ingredients, existing?.ingredients ?? [], lang);
   return {
     id,
     kind: form.kind,
@@ -154,12 +217,15 @@ export function recipeFrom(form: RecipeForm, id: string, existing: Recipe | unde
     prepMinutes: atLeast(0, form.prep),
     cookMinutes: atLeast(0, form.cook),
     difficulty: Number(form.difficulty) as Recipe['difficulty'],
-    ingredients: ingredientsFromText(form.ingredients, existing?.ingredients ?? [], lang),
+    ingredients: form.kind === 'drink' ? ingredients.map(inDrink) : ingredients,
     steps: stepsFromText(form.steps, existing?.steps ?? [], lang),
     ...(notes ? { notes } : {}),
     tags: existing?.tags ?? [],
     ...(form.kind === 'drink'
-      ? { alcoholic: form.alcoholic, ...(existing?.glass ? { glass: existing.glass } : {}) }
+      ? {
+          ...(form.alcoholGuessed ? {} : { alcoholic: form.alcoholic }),
+          ...(existing?.glass ? { glass: existing.glass } : {}),
+        }
       : {}),
     ...(source ? { source } : {}),
   };

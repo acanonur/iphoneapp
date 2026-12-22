@@ -13,6 +13,8 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { STARTER_RECIPES } from '../data/starter';
 import { systemLang, translate, type StringKey } from '../i18n';
+import { FORMAT, toGlass, withOwnCups } from '../logic/oldCups';
+import { ingredientKey } from '../logic/pantry';
 import type { UnitSystem } from '../logic/quantity';
 import type { Lang, Recipe, Unit } from '../model/types';
 
@@ -37,6 +39,8 @@ interface Persisted {
   hidden: string[];
   pantry: string[];
   shopping: ShoppingItem[];
+  /** The `FORMAT` all this was written in. */
+  format: number;
 }
 
 interface State extends Persisted {
@@ -54,8 +58,8 @@ interface State extends Persisted {
   addShopping: (items: Omit<ShoppingItem, 'id' | 'done'>[]) => void;
   toggleShopping: (id: string) => void;
   clearShopping: (which: 'done' | 'all') => void;
-  /** Adds recipes from an export; returns how many were taken. */
-  importRecipes: (recipes: Recipe[]) => number;
+  /** Adds the recipes from an export. */
+  importRecipes: (recipes: Recipe[]) => void;
 }
 
 const DEFAULTS: Persisted = {
@@ -66,7 +70,24 @@ const DEFAULTS: Persisted = {
   hidden: [],
   pantry: [],
   shopping: [],
+  format: FORMAT,
 };
+
+/** What an earlier version stored, as this one keeps it. */
+function upToDate(saved: Persisted): Persisted {
+  // The keys follow the names in the starter recipes, and those can change with every version.
+  const pantry = [...new Set(saved.pantry.map(ingredientKey))];
+  if (saved.format >= FORMAT) return { ...saved, pantry };
+  const lang = saved.lang ?? systemLang();
+  const recipes = Object.entries(saved.recipes).map(([id, recipe]) => [id, withOwnCups(recipe, lang)] as const);
+  return {
+    ...saved,
+    pantry,
+    recipes: Object.fromEntries(recipes),
+    shopping: lang === 'en' ? saved.shopping : saved.shopping.map(toGlass),
+    format: FORMAT,
+  };
+}
 
 let counter = 0;
 /** A short id that is unique on this phone, which is all that is needed. */
@@ -83,8 +104,8 @@ export const useStore = create<State>((set, get) => {
   /** Applies a change and writes the result to storage. */
   const commit = (change: Partial<Persisted>) => {
     set(change);
-    const { lang, system, recipes, favourites, hidden, pantry, shopping } = get();
-    const snapshot: Persisted = { lang, system, recipes, favourites, hidden, pantry, shopping };
+    const { lang, system, recipes, favourites, hidden, pantry, shopping, format } = get();
+    const snapshot: Persisted = { lang, system, recipes, favourites, hidden, pantry, shopping, format };
     // A failed write costs the latest change, never the app: carry on.
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot)).catch(() => undefined);
   };
@@ -96,7 +117,12 @@ export const useStore = create<State>((set, get) => {
     async hydrate() {
       try {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
-        if (raw) set({ ...DEFAULTS, ...(JSON.parse(raw) as Partial<Persisted>) });
+        if (raw) {
+          const saved: Persisted = { ...DEFAULTS, format: 1, ...(JSON.parse(raw) as Partial<Persisted>) };
+          // Taken over first as it is, so that nothing is lost should the next line ever fail.
+          set(saved);
+          set(upToDate(saved));
+        }
       } catch {
         // Unreadable storage is treated as a first launch.
       }
@@ -135,9 +161,12 @@ export const useStore = create<State>((set, get) => {
     addShopping(items) {
       const list = [...get().shopping];
       for (const item of items) {
-        // The same thing in the same unit is one line with a bigger number.
+        // The same thing in the same unit is one line with a bigger number. "3 eggs" and "3 pieces" are one unit.
         const match = list.findIndex(
-          (l) => !l.done && l.unit === item.unit && l.name.toLowerCase() === item.name.toLowerCase(),
+          (l) =>
+            !l.done &&
+            (l.unit ?? 'piece') === (item.unit ?? 'piece') &&
+            l.name.toLowerCase() === item.name.toLowerCase(),
         );
         const found = match >= 0 ? list[match] : undefined;
         if (found) {
@@ -161,16 +190,12 @@ export const useStore = create<State>((set, get) => {
 
     importRecipes(incoming) {
       const recipes = { ...get().recipes };
-      let taken = 0;
       for (const recipe of incoming) {
-        if (!recipe || typeof recipe !== 'object' || !recipe.title || !Array.isArray(recipe.ingredients)) continue;
-        // Imported recipes always get a fresh id, so an import can never overwrite something.
+        // Always a fresh id, so an import can never overwrite something.
         const id = newId('recipe');
-        recipes[id] = { ...recipe, id, starter: false, favourite: undefined, createdAt: Date.now(), updatedAt: Date.now() };
-        taken += 1;
+        recipes[id] = { ...recipe, id, starter: false, createdAt: Date.now(), updatedAt: Date.now() };
       }
-      if (taken > 0) commit({ recipes });
-      return taken;
+      commit({ recipes });
     },
   };
 });

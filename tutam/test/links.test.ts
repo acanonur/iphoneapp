@@ -73,6 +73,18 @@ describe('linksIn', () => {
     ]);
   });
 
+  it('leaves the bracket that belongs to an address', () => {
+    const mule = 'https://example.com/wiki/Mule_(cocktail)';
+    for (const [text, url] of [
+      [`See ${mule}.`, mule],
+      [`A mule (${mule}).`, mule],
+      ['A soup (https://example.com/soup).', 'https://example.com/soup'],
+      ['“https://example.com/soup”', 'https://example.com/soup'],
+    ] as const) {
+      expect(linksIn(text)[0]?.url, text).toBe(url);
+    }
+  });
+
   it('can take them all out', () => {
     expect(withoutLinks('Try this https://example.com/a')).toBe('Try this');
     expect(withoutLinks('https://example.com/a')).toBe('');
@@ -98,6 +110,18 @@ describe('recipeLinks', () => {
       1,
     );
     expect(recipeLinks('https://example.com/about-us', 'Käsespätzle wie bei Oma')).toEqual([]);
+  });
+
+  it('does not take one of the cook’s other recipes for this one', () => {
+    const others = 'https://example.com/lentil-soup-recipe\nhttps://example.com/apple-pie-recipe';
+    expect(recipeLinks(others, 'My favourite way to cook aubergines')).toEqual([]);
+    expect(recipeLinks(`${others}\nhttps://example.com/aubergine-recipe`, 'My favourite aubergine')).toEqual([
+      'https://example.com/aubergine-recipe',
+    ]);
+    // A single one is most likely meant.
+    expect(recipeLinks('https://example.com/imam-bayildi-recipe', 'My favourite way to cook aubergines')).toHaveLength(
+      1,
+    );
   });
 
   it('names each page once, the likeliest first', () => {

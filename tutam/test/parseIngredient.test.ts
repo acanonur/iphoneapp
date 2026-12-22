@@ -224,6 +224,24 @@ describe('parseIngredient notes', () => {
     expect(parseIngredient('Salz n. B.')).toEqual({ qty: null, unit: null, name: 'Salz n. B.' });
   });
 
+  it('keeps the second of two amounts as a note, and adds up what a scale or a jug shows', () => {
+    expect(parseIngredient('1/4 cup + 2 tbsp sugar')).toEqual({ qty: 0.25, unit: 'cup', name: 'sugar', note: '+ 2 tbsp' });
+    expect(parseIngredient('1 su bardağı ve 2 yemek kaşığı un')).toEqual({ qty: 1, unit: 'glass', name: 'un', note: '+ 2 yemek kaşığı' });
+    expect(parseIngredient('1 cup minus 1 tbsp milk')).toEqual({ qty: 1, unit: 'cup', name: 'milk', note: 'minus 1 tbsp' });
+    expect(parseIngredient('200g + 50g Zucker')).toEqual({ qty: 250, unit: 'g', name: 'Zucker', note: '200 g + 50g' });
+    expect(parseIngredient('1 kg 200 g un')).toEqual({ qty: 1.2, unit: 'kg', name: 'un' });
+    expect(parseIngredient('1 lb 4 oz ground beef')).toEqual({ qty: 1.25, unit: 'lb', name: 'ground beef' });
+    // Another ingredient, and no second amount.
+    expect(parseIngredient('2 cups + more for dusting flour').name).toBe('+ more for dusting flour');
+    expect(parseIngredient('1 tsp salt and 1/2 tsp pepper').name).toBe('salt and 1/2 tsp pepper');
+  });
+
+  it('keeps a weight behind a stroke, but not the same volume once more', () => {
+    expect(parseIngredient('1 cup/125 g flour')).toEqual({ qty: 1, unit: 'cup', name: 'flour', note: '125 g' });
+    expect(parseIngredient('30 g / 2 EL Zucker')).toEqual({ qty: 30, unit: 'g', name: 'Zucker', note: '2 EL' });
+    expect(parseIngredient('1 cup / 240 ml milk')).toEqual({ qty: 1, unit: 'cup', name: 'milk' });
+  });
+
   it('takes a closing bracket as the note', () => {
     expect(parseIngredient('400 g tomatoes (canned)')).toEqual({ qty: 400, unit: 'g', name: 'tomatoes', note: 'canned' });
   });

@@ -7,8 +7,8 @@
 import { useState } from 'react';
 import { Linking, Platform, Share, Text, View } from 'react-native';
 import Constants from 'expo-constants';
-import type { Recipe } from '../../src/model/types';
-import { useStore, useT } from '../../src/store/useStore';
+import { fromExport, toExport } from '../../src/logic/exported';
+import { useLang, useStore, useT } from '../../src/store/useStore';
 import { Button, Card, Chip, Field, Header, Label, Screen, Seg } from '../../src/ui/components';
 import { ShareIcon } from '../../src/ui/icons';
 import { colors, fonts, spacing, type } from '../../src/ui/theme';
@@ -20,6 +20,7 @@ const open = (address: string) => void Linking.openURL(address).catch(() => unde
 
 export default function SettingsScreen() {
   const t = useT();
+  const spoken = useLang();
   const lang = useStore((s) => s.lang);
   const setLang = useStore((s) => s.setLang);
   const system = useStore((s) => s.system);
@@ -38,28 +39,20 @@ export default function SettingsScreen() {
       setMessage({ text: t('settings.export.none'), tone: 'bad' });
       return;
     }
-    void Share.share({ message: JSON.stringify({ app: 'tutam', version: 1, recipes: list }, null, 2) });
+    void Share.share({ message: toExport(list) });
   }
 
   function importPasted() {
-    try {
-      const parsed: unknown = JSON.parse(pasted);
-      const list: unknown = Array.isArray(parsed)
-        ? parsed
-        : parsed && typeof parsed === 'object'
-          ? (parsed as { recipes?: unknown }).recipes
-          : undefined;
-      if (!Array.isArray(list)) throw new Error('not an export');
-      const count = importRecipes(list as Recipe[]);
-      if (count === 0) throw new Error('nothing imported');
-      setPasted('');
-      setMessage({
-        text: count === 1 ? t('settings.import.done.one') : t('settings.import.done.many', { count }),
-        tone: 'ok',
-      });
-    } catch {
+    const list = fromExport(pasted, spoken);
+    if (list.length === 0) {
       setMessage({ text: t('settings.import.failed'), tone: 'bad' });
+      return;
     }
+    importRecipes(list);
+    setPasted('');
+    const text =
+      list.length === 1 ? t('settings.import.done.one') : t('settings.import.done.many', { count: list.length });
+    setMessage({ text, tone: 'ok' });
   }
 
   return (

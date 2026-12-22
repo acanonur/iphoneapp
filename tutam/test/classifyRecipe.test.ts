@@ -68,20 +68,22 @@ describe('alcohol', () => {
     expect(drink('Sunset', '1 oz triple sec', 'orange juice')).toBe(true);
   });
 
-  it('is not seen where the name only sounds like it', () => {
-    expect(drink('Limonata', '5 limon', '1 su bardağı şeker')).toBe(false);
-    expect(drink('Shrub', '2 tbsp white wine vinegar', '100 ml syrup')).toBe(false);
-    expect(drink('Ginger cooler', '200 ml ginger beer', '1 lime')).toBe(false);
-    expect(drink('Weinfreie Schorle', '0,0 % Wein', 'Wasser')).toBe(false);
+  it('is not seen where the name only sounds like it, which is no promise that there is none', () => {
+    expect(drink('Limonata', '5 limon', '1 su bardağı şeker')).toBeNull();
+    expect(drink('Shrub', '2 tbsp white wine vinegar', '100 ml syrup')).toBeNull();
+    expect(drink('Ginger cooler', '200 ml ginger beer', '1 lime')).toBeNull();
+    expect(drink('Weinfreie Schorle', '0,0 % Wein', 'Wasser')).toBeNull();
   });
 
   it('counts a cocktail as alcoholic unless it says otherwise', () => {
     expect(drink('House Cocktail', '60 ml base of your choice', 'ice')).toBe(true);
     expect(drink('Virgin Mojito', '10 mint leaves', 'soda')).toBe(false);
     expect(drink('Alkolsüz kokteyl', 'nar suyu', 'soda')).toBe(false);
+    // The name is not believed over the list.
+    expect(drink('Virgin Mojito', '4 cl white rum', 'soda')).toBe(true);
   });
 
   it('is never said about food', () => {
-    expect(of('Coq au vin', {}, ['1 chicken', '500 ml red wine']).alcoholic).toBe(false);
+    expect(of('Coq au vin', {}, ['1 chicken', '500 ml red wine']).alcoholic).toBeNull();
   });
 });

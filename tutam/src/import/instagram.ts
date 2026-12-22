@@ -1,10 +1,11 @@
 /**
  * Instagram: the caption of a public reel or post.
  *
- * The page puts the whole caption, with its line breaks, into the tag that
- * previews use: `NAME on Instagram: "CAPTION"`. Instagram sometimes answers
- * with its login page instead. Then the page made for embedding is asked once,
- * and after that the app gives up and says so.
+ * It is read from the page Instagram offers for showing a post on other sites.
+ * That page is small, asks nobody to sign in, and holds the whole caption with
+ * its line breaks. Should it come without words, the post's own page is asked
+ * once: it has the caption in the tag that previews use, `NAME on Instagram:
+ * "CAPTION"`. Where a login page appears, the app stops and says so.
  */
 
 import { decodeEntities } from '../logic/page/html';
@@ -13,8 +14,9 @@ import { parseUrl } from './links';
 import type { Page, PostReader } from './post';
 
 /** `NAME on Instagram: "CAPTION"` in any language: what stands between the first `: "` and the last quote. */
-function captionFromTitle(title: string): string | null {
-  return /^[\s\S]*?: ["“„«]([\s\S]*)["”“»]\s*$/.exec(title)?.[1] ?? null;
+function captionFromTitle(page: Page): string | null {
+  const title = metaContent(page.text, 'og:title') ?? '';
+  return /^[\s\S]*?: ["“„«]([\s\S]*)["”“»]\s*$/.exec(title)?.[1]?.trim() ?? null;
 }
 
 /** The caption on the page for embedding, below the name of the account. */
@@ -32,7 +34,11 @@ export function captionFromEmbed(html: string): string | null {
   return decodeEntities(text).trim();
 }
 
-const isLogin = (page: Page) => page.status === 429 || /\/accounts\/login/.test(page.url);
+/** The login page, a busy hour, or a service that is down: nothing to get around. */
+const isRefused = (page: Page) =>
+  page.status === 403 || page.status === 429 || page.status >= 500 || /\/accounts\/login/.test(page.url);
+
+const codeOf = (address: string) => /\/(?:p|reel|tv)\/([\w-]+)/.exec(address)?.[1];
 
 export const instagram: PostReader = {
   address(link) {
@@ -40,7 +46,7 @@ export const instagram: PostReader = {
     // The login page knows which post it stands in front of.
     const next = url?.pathname.startsWith('/accounts/login') ? url.searchParams.get('next') : null;
     if (next) return instagram.address(next.startsWith('/') ? `https://www.instagram.com${next}` : next);
-    // "Share" links do not say which post they mean; opening one does.
+    // "Share" links do not say which post they mean; the address they lead to does.
     const share = /^\/share\/(?:(?:p|reel)\/)?[\w-]+/.exec(url?.pathname ?? '');
     if (share) return `https://www.instagram.com${share[0]}/`;
     // /p/ID, /reel/ID, /reels/ID and /tv/ID, each also below /<user>/.
@@ -49,19 +55,26 @@ export const instagram: PostReader = {
   },
 
   async read(address, load) {
-    const page = await load(address);
-    if (page.status === 404) return 'gone';
-    // Where a /share/ link leads is known by now, even when the way there ended at the login page.
-    const there = instagram.address(page.url) ?? address;
-    const caption = isLogin(page) ? null : captionFromTitle(metaContent(page.text, 'og:title') ?? '');
-    if (caption !== null) return caption.trim() ? { title: '', text: caption, address: there } : 'empty';
-
-    const code = /\/(?:p|reel|tv)\/([\w-]+)/.exec(there)?.[1];
+    let there = address;
+    if (!codeOf(there)) {
+      const end = await load(address, undefined, (to) => codeOf(to) !== undefined);
+      if (end.status === 404) return 'gone';
+      if (isRefused(end)) return 'closed';
+      there = instagram.address(end.url) ?? address;
+    }
+    const code = codeOf(there);
     if (!code) return 'closed';
+
     const embed = await load(`https://www.instagram.com/p/${code}/embed/captioned/`);
-    const embedded = isLogin(embed) ? null : captionFromEmbed(embed.text);
+    if (isRefused(embed)) return 'closed';
+    const embedded = captionFromEmbed(embed.text);
     if (embedded) return { title: '', text: embedded, address: there };
-    // An open page without a caption is a private or a deleted post. A login page may be either, or a busy hour.
-    return isLogin(page) || isLogin(embed) ? 'closed' : 'gone';
+
+    const page = await load(there);
+    if (isRefused(page)) return 'closed';
+    const caption = captionFromTitle(page);
+    // An open page without a caption is a private or a deleted post.
+    if (caption === null) return 'gone';
+    return caption ? { title: '', text: caption, address: there } : 'empty';
   },
 };

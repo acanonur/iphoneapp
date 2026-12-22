@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { choose, findRecipe } from '../src/import/findRecipe';
 import type { LoadPage, Page } from '../src/import/post';
-import { READS } from '../src/import/switches';
+import { READS, servicesRead } from '../src/import/switches';
 
 const WHOLE = `Plum cake
 
@@ -166,7 +166,8 @@ describe('findRecipe, with a link to a post', () => {
 
   it('names a post without a recipe after its first line', async () => {
     const net = internet({
-      'https://www.instagram.com/p/Cab/': `<meta property="og:title" content="A on Instagram: &quot;Sundays are for baking 🥐 #baking&#10;Link in bio!&quot;">`,
+      'https://www.instagram.com/p/Cab/embed/captioned/':
+        '<div class="Caption">Sundays are for baking 🥐 #baking<br />Link in bio!</div>',
     });
     const found = await findRecipe({ url: 'https://www.instagram.com/p/Cab/?igsh=x' }, net.load);
     expect(found).toMatchObject({
@@ -208,6 +209,12 @@ describe('findRecipe, with a link to a post', () => {
 describe('findRecipe, with a service switched off', () => {
   const before = { ...READS };
   afterEach(() => void Object.assign(READS, before));
+
+  it('no longer lists it among those that work', () => {
+    expect(servicesRead()).toBe('YouTube, Instagram, TikTok, X');
+    READS.youtube = false;
+    expect(servicesRead()).toBe('Instagram, TikTok, X');
+  });
 
   it('asks only YouTube’s oEmbed service, and Instagram, TikTok and X nothing at all', async () => {
     Object.assign(READS, { youtube: false, instagram: false, tiktok: false, x: false });
@@ -277,18 +284,27 @@ describe('findRecipe, with any other link', () => {
     expect(await findRecipe({ url }, internet({}).load)).toMatchObject({ source: url, problems: ['offline'] });
   });
 
-  it('goes from a pin to the page it shows', async () => {
-    const net = internet({
-      'https://pin.it/abc': {
-        url: 'https://www.pinterest.com/pin/17/',
-        text: `<meta name="pinterestapp:source" content="${url}">`,
-      },
-      [url]: recipePage('Plum cake'),
-    });
-    expect(await findRecipe({ url: 'https://pin.it/abc' }, net.load)).toMatchObject({
-      title: 'Plum cake',
+  it('keeps the link it was given when that ends at a sign-in or at an index', async () => {
+    const signIn = { url: 'https://example.com/login?next=%2Fplum-cake', text: '<title>Sign in</title>' };
+    expect(await ask(signIn)).toMatchObject({ title: '', source: url, problems: ['closed'] });
+    const index = { url: 'https://example.com/recipes', text: '<title>All recipes</title><p>Our newest ones.</p>' };
+    expect(await ask(index)).toMatchObject({ source: url, problems: ['nothing'] });
+    expect(await ask({ url: 'https://example.com/film.mp4', text: '' })).toMatchObject({
       source: url,
+      problems: ['unsupported'],
     });
+  });
+
+  it('leaves a pin to the browser, where the page of the recipe is a tap away', async () => {
+    const net = internet({});
+    for (const pin of ['https://pin.it/abc', 'https://www.pinterest.com/pin/17/', 'https://tr.pinterest.com/pin/17/']) {
+      expect(await findRecipe({ url: pin }, net.load)).toMatchObject({
+        source: pin,
+        platform: 'web',
+        problems: ['closed'],
+      });
+    }
+    expect(net.asked).toEqual([]);
   });
 
   it('recognises a post behind a short link', async () => {

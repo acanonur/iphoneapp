@@ -153,6 +153,18 @@ const EN_COMMAND =
   /(?:^|[.!?;:)]\s+|,? (?:and|then|&) |(?:^|[.!?] )(?:then|next|now|finally|first|gently|carefully|slowly|lightly|meanwhile,?|immediately|quickly|just|to serve,?|once [^,]{3,40},)\s+)(?:add|mix|stir|combine|heat|preheat|bake|cook|boil|simmer|fry|whisk|pour|place|put|cut|chop|slice|dice|mince|blend|season|serve|let|remove|drain|bring|melt|knead|roll|spread|sprinkle|top|garnish|cover|transfer|set|refrigerate|chill|freeze|beat|fold|toss|rinse|wash|peel|grate|spoon|brush|turn|reduce|return|take|make|use|start|begin|roast|grill|shake|strain|marinate|rest|allow|repeat|saute|microwave|sift|warm|crack|break|squeeze|press|shape|form|line|grease|dust|arrange|layer|assemble|soak|lay|dip|coat|flip|stuff|fill|wrap|steam|toast|chuck|pop|brown|deglaze|throw|tip|leave|keep|scoop|drizzle|store|prepare|increase|lower|stand|pat|massage|insert|process|dissolve|activate|muddle|stretch|divide|separate|scatter|finish|wait|stick (?:it|them|the|in|everything))(?![a-z:])/g;
 export const ENGLISH_ORDER =
   /^(?:add|mix|stir|combine|heat|preheat|bake|cook|boil|simmer|fry|whisk|pour|place|put|cut|chop|slice|blend|season|let|drain|bring|melt|knead|roll|spread|sprinkle|cover|set|chill|freeze|beat|fold|toss|roast|grill|shake|strain|marinate|stick|chuck|pop|throw)(?![a-z])/;
+/** "Roast chicken", "Cut green beans", "Toast": in a list, the name of something that begins like an order. */
+export function namedLikeOrder(f: string): boolean {
+  EN_COMMAND.lastIndex = 0;
+  const isFirst = EN_COMMAND.exec(f)?.index === 0;
+  EN_COMMAND.lastIndex = 0;
+  if (!isFirst || wordCount(f) > 5) return false;
+  return f.includes(' ')
+    ? !/ (?:well|together|until|in|into|it|them|all|everything|for|with|aside|again|over|up|on|off|out|gently|slowly|the)(?![a-z])/.test(
+        f,
+      )
+    : /^(?:toast|garnish|roast|dip)$/.test(f);
+}
 const EN_SETTING =
   /(?:^|[.!?] )(?:in|to|into|on|over|using) (?:an? |the )?(?:\S+ ){0,3}(?:bowl|pan|pot|skillet|blender|jar|saucepan|processor|mixer|shaker|glass|dish|heat|pasta|mixture)(?![a-z])/g;
 export const OVEN =
@@ -185,7 +197,9 @@ export function commands(text: string): number {
   // "(chopped)" and "zum Bestreichen" describe; they do not tell.
   const f = fold(text)
     .replace(/\([^)]*\)/g, ' ')
-    .replace(/(?:^|[^a-z])(?:zum|beim|zur) [a-z]+/g, ' ');
+    .replace(/(?:^|[^a-z])(?:zum|beim|zur) [a-z]+/g, ' ')
+    // "Squeeze of lime" is an amount, "squeeze the lime" an order.
+    .replace(/^(?:squeeze|drizzle|sprinkle|slice|scoop|dusting|splash|dash)s? of (?!the )/, 'some ');
   let n = 0;
   for (const p of [
     ...(spoken.has('tr') ? [TR_ENDING, TR_COMMAND, TR_POLITE] : []),
@@ -338,5 +352,6 @@ export const plain = (f: string) =>
 export const DISH =
   /(?:corba|kofte|borek|kek(?![a-z]{3})|kurabiye|salata|pilav|pasta|makarna|tatli|pogaca|ekmek|kebap|dolma|sarma|helva|recel|omlet|pankek|kahve|limonata|tavuk|kavurma|tava|asure|muhallebi|puding|cheesecake|kuchen|torte|suppe|salat|auflauf|brot|kekse|curry|gulasch|pfanne|nudel|schnitzel|toast|lasagne|lasagna|pizza|cake|cookies?|soup|stew|bread|pie(?![a-z])|muffins?|cupcakes?|brownies?|chicken|salad|sauce|dip(?![a-z])|latte|smoothie|cocktail|lemonade|tacos?|burger|rice(?![a-z])|noodles?|pancakes?|pavlova|tiramisu|mousse|waffel|omelett|guac|crumble|tart(?![a-z]{3})|snack|dessert|meatball|patties|fritters?|sandwich|sandvic|wrap(?![a-z])|risotto|paella|quiche|gratin|knodel|klose|frikadelle|bulette|strudel|platzchen|gugelhupf|brotchen|spatzle|gozleme|pide(?![a-z])|lahmacun|manti|menemen|baklava|kunefe|revani|sutlac|gullac|lokum|simit|krep|waffle|granola|porridge|hummus|humus(?![a-z])|tursu|margarita|martini|mojito|fizz(?![a-z])|spritz|karamel sos|sirup|pesto|eintopf|bowl(?![a-z])|roll(?![a-z])|rolls)/;
 
+/** Talk about the dish rather than its name. "Karıştır" is an order, although it ends like "lezzetlidir". */
 export const SENTENCE =
-  /^(?:dies(?:er|e|es|en)|this)(?![a-z])|(?:^|[^a-z])(?:schmeckt|schmecken|kaldi|bayildi|herkes|ich|sie|ihrer|ihre|wird|werden|haben|habt|jeder|man|mir|dir|uns|unser|du|ihr|wir|dich|dein|deine|euch|heute|bist|hast|ist|sind|hat|i|i'm|you|your|we|my|these|it|is|are|was|if|so|ben|biz|siz|bugun|bunu|cok|yaptim|yaptik|oldu|neden|nasil|icin|serves|makes|[a-z]+(?:bilirim|iyorum|uyorum|siniz|sunuz|misin)|[a-z]{4,}(?:dir|dur|tir|tur))(?![a-z])/;
+  /^(?:dies(?:er|e|es|en)|this)(?![a-z])|(?:^|[^a-z])(?:schmeckt|schmecken|kaldi|bayildi|yok boyle|boyle bir|herkes|ich|sie|ihrer|ihre|wird|werden|haben|habt|jeder|man|mir|dir|uns|unser|du|ihr|wir|dich|dein|deine|euch|heute|bist|hast|ist|sind|hat|i|i'm|you|your|we|my|these|it|is|are|was|if|so|ben|biz|siz|bugun|bunu|cok|yaptim|yaptik|oldu|neden|nasil|icin|serves|makes|[a-z]+(?:bilirim|iyorum|uyorum|siniz|sunuz|misin)|(?!(?:karistir|dinlendir|yerlestir|mayalandir|paylastir|serpistir|doldur|dondur|kizdir|yedir|birlestir)(?![a-z]))[a-z]{4,}(?:dir|dur|tir|tur))(?![a-z])/;

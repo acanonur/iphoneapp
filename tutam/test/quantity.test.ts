@@ -79,13 +79,20 @@ describe('convertAmount', () => {
     expect(convertAmount({ qty: 5, unit: 'cl' }, 'metric')).toEqual({ qty: 5, unit: 'cl' });
     const us = convertAmount({ qty: 5, unit: 'cl' }, 'us');
     expect(us.unit).toBe('floz');
-    expect(us.qty).toBeCloseTo(1.69, 2);
+    expect(us.qty).toBeCloseTo(1.67, 2);
+    expect(convertAmount({ qty: 12, unit: 'cl' }, 'us')).toEqual({ qty: 4, unit: 'floz' });
+  });
+
+  it('keeps fluid ounces up to a cup, and makes round millilitres of them', () => {
+    expect(convertAmount({ qty: 2, unit: 'floz' }, 'us')).toEqual({ qty: 2, unit: 'floz' });
+    expect(convertAmount({ qty: 16, unit: 'floz' }, 'us')).toEqual({ qty: 2, unit: 'cup' });
+    expect(convertAmount({ qty: 1.5, unit: 'floz' }, 'metric')).toEqual({ qty: 45, unit: 'ml' });
   });
 
   it('uses fluid ounces under 60 ml and cups from there', () => {
     const shot = convertAmount({ qty: 30, unit: 'ml' }, 'us');
     expect(shot.unit).toBe('floz');
-    expect(shot.qty).toBeCloseTo(1.01, 2);
+    expect(shot.qty).toBe(1);
 
     const glass = convertAmount({ qty: 250, unit: 'ml' }, 'us');
     expect(glass.unit).toBe('cup');

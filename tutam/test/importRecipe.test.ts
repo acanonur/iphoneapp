@@ -38,7 +38,7 @@ describe('importFromHtml', () => {
       servings: 4,
       prepMinutes: 10,
       cookMinutes: 30,
-      alcoholic: false,
+      alcoholic: null,
       ingredients: ['200 g rote Linsen', '1 Zwiebel, gewürfelt', '1 EL Tomatenmark'],
       steps: ['Zwiebel anbraten.', 'Linsen zugeben.', '30 Minuten köcheln.'],
       notes: '',
@@ -98,7 +98,7 @@ describe('importFromHtml', () => {
     expect(importFromHtml(page({ name: 'Toast' }))).toEqual({
       kind: 'food',
       category: 'main',
-      alcoholic: false,
+      alcoholic: null,
       title: 'Toast',
       summary: '',
       servings: null,

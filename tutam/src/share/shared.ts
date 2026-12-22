@@ -5,11 +5,14 @@
  */
 
 import type { Brought } from '../import/findRecipe';
+import { isForm, type RecipeForm } from '../logic/recipeForm';
 
 export interface Shared extends Brought {
   /** The name of its file. */
   id: string;
   createdAt: number;
+  /** The form as it was put off. The app adds it to the file, so that nothing typed is lost. */
+  form?: RecipeForm;
 }
 
 const wordsOf = (value: unknown): string | undefined =>
@@ -33,5 +36,5 @@ export function parseShared(id: string, content: string): Shared | null {
   if (!brought.url && !brought.text) return null;
   // The name begins with the time as well, should the file not say it.
   const createdAt = typeof item.createdAt === 'number' ? item.createdAt : Number.parseInt(id, 10) || 0;
-  return { ...brought, id, createdAt };
+  return { ...brought, ...(isForm(item.form) ? { form: item.form } : {}), id, createdAt };
 }

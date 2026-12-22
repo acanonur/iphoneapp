@@ -152,6 +152,12 @@ describe('filterRecipes', () => {
     expect(ids(filterRecipes(all, { maxMinutes: 14 }, 'en'))).toEqual(['espresso', 'lemonade', 'negroni']);
   });
 
+  it('does not call a recipe quick that says nothing about its time', () => {
+    const silent = recipe({ id: 'silent', title: 'Sauerbraten', prepMinutes: 0, cookMinutes: 0 });
+    expect(filterRecipes([silent], { maxMinutes: 30 }, 'de')).toEqual([]);
+    expect(filterRecipes([silent], {}, 'de')).toHaveLength(1);
+  });
+
   it('filters by an exact tag', () => {
     expect(ids(filterRecipes(all, { tag: 'quick' }, 'en'))).toEqual(['porridge']);
     expect(ids(filterRecipes(all, { tag: 'qui' }, 'en'))).toEqual([]);

@@ -1,4 +1,5 @@
 import type { Ingredient, Lang } from '../model/types';
+import { scaledNote } from './noteAmounts';
 import { parseIngredient, parseQuantity } from './parseIngredient';
 import { displayQuantity, formatNumber, usesFractions, type UnitSystem } from './quantity';
 import { localise } from './text';
@@ -21,10 +22,12 @@ export function ingredientLine(
 ): IngredientLine {
   const shown = displayQuantity(ingredient, options);
   const label = unitLabel(shown.unit, shown.qty, options.lang);
+  const name = localise(ingredient.name, options.lang);
+  const note = localise(ingredient.note, options.lang);
   return {
     amount: [shown.text, label].filter(Boolean).join(' '),
-    name: localise(ingredient.name, options.lang),
-    note: localise(ingredient.note, options.lang),
+    name,
+    note: scaledNote({ ...ingredient, name, note }, options.factor, options.lang),
     qty: shown.qty,
     unit: shown.unit,
   };
@@ -33,6 +36,18 @@ export function ingredientLine(
 /** A recipe as plain text, for sharing into a message. */
 export function ingredientText(line: IngredientLine): string {
   return [line.amount, line.name].filter(Boolean).join(' ') + (line.note ? `, ${line.note}` : '');
+}
+
+const POURED =
+  /juice|syrup|liqueur|schnapps|brandy|nectar|pur[eé]e|cordial|milk|cream|water|soda|beer|ale|cider|wine|tea|coffee/i;
+const WEIGHED =
+  /berr(?:y|ies)|cherr(?:y|ies)|mango|pineapple|banana|peach|apple|melon|grapes|cucumber|ginger|leaves|chocolate|cocoa|powder|sugar|fruit|beans|\bice\b/i;
+
+/** "2 oz gin": behind a bar an ounce is poured, and only something like fruit or ice is weighed. */
+export function inDrink(ingredient: Ingredient): Ingredient {
+  const name = localise(ingredient.name, 'en');
+  const isWeighed = WEIGHED.test(name) && !POURED.test(name);
+  return ingredient.unit === 'oz' && !isWeighed ? { ...ingredient, unit: 'floz' } : ingredient;
 }
 
 /** A number as typed: "1½" or "1,5", never rounded to something else than it was. */

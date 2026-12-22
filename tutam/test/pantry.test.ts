@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bestNextBuy, ingredientKey, makeStatus, pantryCatalogue, STAPLE_KEYS, whatCanIMake } from '../src/logic/pantry';
+import { STARTER_RECIPES } from '../src/data/starter';
 import type { Ingredient, Recipe } from '../src/model/types';
 
 function recipe(id: string, names: Ingredient['name'][]): Recipe {
@@ -43,8 +44,22 @@ describe('ingredientKey', () => {
   });
 
   it('folds a plain name', () => {
-    expect(ingredientKey('Sarımsak')).toBe('sarimsak');
+    expect(ingredientKey('Kuşkonmaz')).toBe('kuskonmaz');
     expect(ingredientKey('  Crème  fraîche ')).toBe('creme fraiche');
+  });
+
+  it('knows the Turkish and German names of what the starter recipes use', () => {
+    for (const name of ['Yumurta', 'Eier', 'eggs']) expect(ingredientKey(name)).toBe('egg');
+    for (const name of ['Tuz', 'Salz', 'Su', 'Wasser']) expect(STAPLE_KEYS.has(ingredientKey(name)), name).toBe(true);
+  });
+
+  it('gives back a key as it is, so that what is stored can go through it again', () => {
+    for (const { ingredients } of STARTER_RECIPES) {
+      for (const { name } of ingredients) {
+        const key = ingredientKey(name);
+        expect(ingredientKey(key)).toBe(key);
+      }
+    }
   });
 
   it('drops words that only describe the state of the ingredient', () => {
@@ -213,7 +228,7 @@ describe('pantryCatalogue', () => {
 
   it('shows plain names as written', () => {
     expect(pantryCatalogue([own], 'tr')).toEqual([
-      { key: 'apfel', name: 'Apfel', count: 1 },
+      { key: 'apple', name: 'Apfel', count: 1 },
       { key: 'egg', name: 'Eggs', count: 1 },
     ]);
   });

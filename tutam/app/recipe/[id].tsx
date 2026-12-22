@@ -16,7 +16,9 @@ import { siteOf } from '../../src/import/links';
 import { ingredientLine, ingredientText } from '../../src/logic/ingredientLine';
 import { formatMinutes, scaleFactor } from '../../src/logic/quantity';
 import { totalMinutes } from '../../src/logic/search';
+import { recipeText } from '../../src/logic/recipeText';
 import { localise } from '../../src/logic/text';
+import type { Recipe } from '../../src/model/types';
 import { newId, useLang, useRecipe, useStore, useT } from '../../src/store/useStore';
 import { LinkText } from '../../src/ui/LinkText';
 import { Button, Card, Chip, EmptyState, Hairline, IconButton, Seg, Stepper, Tick } from '../../src/ui/components';
@@ -37,10 +39,15 @@ import { categoryColors, colors, fonts, radius, spacing, type } from '../../src/
 
 export default function RecipeScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const recipe = useRecipe(id);
+  // After an edit the page starts anew: ticks and servings belong to the old ingredients.
+  return <RecipePage key={`${id} ${recipe?.updatedAt ?? ''}`} recipe={recipe} />;
+}
+
+function RecipePage({ recipe }: { recipe: Recipe | undefined }) {
   const router = useRouter();
   const t = useT();
   const lang = useLang();
-  const recipe = useRecipe(id);
   const system = useStore((s) => s.system);
   const setSystem = useStore((s) => s.setSystem);
   const toggleFavourite = useStore((s) => s.toggleFavourite);
@@ -91,21 +98,10 @@ export default function RecipeScreen() {
 
   function share() {
     if (!recipe) return;
-    const parts = [
-      [title],
-      [summary],
-      hasIngredients
-        ? [`${t('recipe.ingredients')} (${wanted})`, ...lines.map((line) => `• ${ingredientText(line)}`)]
-        : [],
-      hasSteps ? [t('recipe.steps'), ...recipe.steps.map((step, i) => `${i + 1}. ${localise(step.text, lang)}`)] : [],
-      [notes],
-      [source ? `${t('recipe.source')}: ${source}` : ''],
-    ];
-    const message = parts
-      .map((part) => part.filter(Boolean).join('\n'))
-      .filter(Boolean)
-      .join('\n\n');
-    void Share.share({ message, title });
+    const ingredients = lines.map(ingredientText);
+    const steps = recipe.steps.map((step) => localise(step.text, lang));
+    const plain = { title, summary, servings: wanted, ingredients, steps, notes, source: source ?? '' };
+    void Share.share({ message: recipeText(plain, lang), title });
   }
 
   function duplicate() {
@@ -266,7 +262,8 @@ export default function RecipeScreen() {
                       setServings(next);
                       setAdded(false);
                     }}
-                    max={48}
+                    // A recipe for sixty biscuits starts at sixty.
+                    max={Math.max(48, recipe.servings * 2)}
                   />
                 </View>
                 {lines.map((line, index) => {

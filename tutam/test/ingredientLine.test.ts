@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ingredientLine, ingredientsFromText, ingredientSource, ingredientText } from '../src/logic/ingredientLine';
+import {
+  inDrink,
+  ingredientLine,
+  ingredientsFromText,
+  ingredientSource,
+  ingredientText,
+} from '../src/logic/ingredientLine';
 import { parseIngredient } from '../src/logic/parseIngredient';
 import { localise } from '../src/logic/text';
 import { LANGS, UNITS, type Ingredient, type Lang } from '../src/model/types';
@@ -18,6 +24,43 @@ describe('ingredientLine', () => {
   it('puts a range in the plural of its upper end', () => {
     const garlic: Ingredient = { qty: 1, upTo: 2, unit: 'clove', name: 'garlic' };
     expect(ingredientText(ingredientLine(garlic, metric))).toBe('1–2 cloves garlic');
+  });
+
+  it('scales the amounts in a note along with the rest', () => {
+    const twice = (line: string, lang: Lang = 'en') =>
+      ingredientLine(parseIngredient(line), { ...metric, lang, factor: 2 }).note;
+    expect(twice('2 cups flour (250 g)')).toBe('500 g');
+    expect(twice('½ cup (1 stick or 113g) butter, melted')).toBe('melted, 2 sticks or 225g');
+    expect(twice('2 tbsp (30 g/1 oz) butter')).toBe('60 g / 2 oz');
+    expect(twice('¾ cup + 1 tbsp (200 ml) oil')).toBe('+ 2 tbsp, 400 ml');
+    expect(twice('1,5 su bardağı un (yaklaşık 180 gram)', 'tr')).toBe('yaklaşık 360 gram');
+    expect(twice('10 g Salz (0,75 TL)', 'de')).toBe('1½ TL');
+    expect(twice('2 Möhren (ca. 180-200 g)', 'de')).toBe('ca. 360–400 g');
+    expect(ingredientLine(parseIngredient('2 cups flour (250 g)'), metric).note).toBe('250 g');
+  });
+
+  it('leaves the size of a single thing alone, and what is no amount', () => {
+    for (const line of [
+      '2 cans tomatoes, 400 g',
+      '1 Becher Sahne, 200 g',
+      '4 salmon fillets, 150 g each',
+      '4 Lachsfilets, je 150 g',
+      '200 g butter, cut into 2 cm cubes',
+      '1 su bardağı süt, 200 ml su bardağı ölçüsü',
+      '3/4 cup warm water, 110°F',
+    ]) {
+      const ingredient = parseIngredient(line);
+      expect(ingredientLine(ingredient, { ...metric, factor: 2 }).note, line).toBe(ingredient.note);
+    }
+  });
+
+  it('pours the ounces of a drink', () => {
+    const inBar = (line: string, system: 'metric' | 'us') =>
+      ingredientText(ingredientLine(inDrink(parseIngredient(line)), { ...metric, system }));
+    expect(inBar('2 oz gin', 'metric')).toBe('60 ml gin');
+    expect(inBar('2 oz gin', 'us')).toBe('2 fl oz gin');
+    expect(inBar('4 oz strawberries', 'us')).toBe('4 oz strawberries');
+    expect(inBar('1 oz strawberry syrup', 'metric')).toBe('30 ml strawberry syrup');
   });
 });
 

@@ -13,10 +13,22 @@
  * reason, so that the form can say what is missing and where to get it.
  */
 
+import { isExport } from '../logic/exported';
 import { cleanText, importAllFromHtml } from '../logic/importRecipe';
 import { draftFromText, isWhole, postName, type RecipeDraft } from '../logic/recipeDraft';
+import { fromRecipeText } from '../logic/recipeText';
 import { instagram } from './instagram';
-import { linkIn, linksIn, parseUrl, platformOf, recipeLinks, tidyLink, withoutLinks, type Platform } from './links';
+import {
+  isPin,
+  linkIn,
+  linksIn,
+  parseUrl,
+  platformOf,
+  recipeLinks,
+  tidyLink,
+  withoutLinks,
+  type Platform,
+} from './links';
 import { metaContent } from './meta';
 import type { LoadPage, Page, Post, PostReader } from './post';
 import { READS } from './switches';
@@ -49,7 +61,9 @@ export type Problem =
   /** Only the beginning of a long post. */
   | 'cut'
   /** YouTube shows a machine's translation, so measures may be off. */
-  | 'translated';
+  | 'translated'
+  /** All recipes of a Tutam, which belong into the import field in Settings. */
+  | 'export';
 
 export interface Found {
   draft: RecipeDraft | null;
@@ -134,6 +148,16 @@ const pageTitle = (page: Page) =>
 const isRefused = (status: number) =>
   status === 503 || (status >= 400 && status < 500 && status !== 404 && status !== 410);
 
+/** Where a private blog or a members' area sends its visitors. */
+const isSignIn = (address: string) => {
+  const url = parseUrl(address);
+  return (
+    url !== null &&
+    (/^accounts\./.test(url.hostname) ||
+      /\/(?:log-?in|sign-?in|anmelden|uye-giris\w*|wp-login\.php)(?:\/|$)/i.test(url.pathname))
+  );
+};
+
 async function fromLink(link: string, load: LoadPage, redirected = false): Promise<Found> {
   const platform = platformOf(link);
   const nothing = { draft: null, title: '', source: tidyLink(link), platform, text: '' };
@@ -152,28 +176,27 @@ async function fromLink(link: string, load: LoadPage, redirected = false): Promi
     if (post.closed) return { ...nothing, title: post.title, source: address, problems: ['closed'] };
     return fromPost(post, post.address ?? address, platform, load);
   }
-  if (platform === 'closed') return { ...nothing, problems: ['closed'] };
+  // The recipe behind a pin is a tap away in the browser, and can be shared from there.
+  if (platform === 'closed' || isPin(link)) return { ...nothing, problems: ['closed'] };
 
-  let page = await load(link);
-  // A pin is a picture of a recipe on another page, and says which.
-  const pinned = metaContent(page.text, 'pinterestapp:source');
-  if (pinned && parseUrl(pinned)) page = await load(tidyLink(pinned));
+  const page = await load(link);
   // A short link may have led to one of the services.
   if (platformOf(page.url) !== 'web' && !redirected) return fromLink(page.url, load, true);
 
   const source = tidyLink(page.url);
   const { draft, ...more } = inPage(page.text);
   if (draft) return { ...nothing, ...more, draft, title: draft.title, source, problems: problemsOf(draft) };
-  if (isRefused(page.status)) return { ...nothing, problems: ['closed'] };
+  if (isRefused(page.status) || isSignIn(page.url)) return { ...nothing, problems: ['closed'] };
   if (page.status === 404 || page.status === 410) return { ...nothing, problems: ['gone'] };
   if (page.status >= 500) return { ...nothing, problems: ['offline'] };
-  if (!page.text) return { ...nothing, source, problems: ['unsupported'] };
+  // Where no recipe was found, the link the cook brought is the one to keep.
+  if (!page.text) return { ...nothing, problems: ['unsupported'] };
   // Small services put the whole text of a post into the description for previews.
   const text = metaContent(page.text, 'og:description') ?? '';
   const described = draftFromText(text, pageTitle(page));
   return described
     ? { ...nothing, draft: described, title: described.title, source, text, problems: problemsOf(described) }
-    : { ...nothing, title: pageTitle(page), source, problems: ['nothing'] };
+    : { ...nothing, title: pageTitle(page), problems: ['nothing'] };
 }
 
 /** Share menus send a link with a few words around it; a copied caption is longer than that. */
@@ -181,6 +204,16 @@ const FEW_WORDS = 200;
 
 /** The plain address of a post on one of the services; null for any other link. */
 const postAddress = (link: string): string | null => READERS[platformOf(link)]?.address(link) ?? null;
+
+/** The link to open: the one that was handed over, or the one in a few words. */
+const linkOf = ({ url, text = '' }: Brought): string | null =>
+  url ?? (withoutLinks(text.trim()).length < FEW_WORDS ? linkIn(text) : null);
+
+/** The address to keep with the recipe, known before anything is read. */
+export function sourceOf(brought: Brought): string | null {
+  const link = linkOf(brought);
+  return link && (postAddress(link) ?? tidyLink(link));
+}
 
 /** Where a copied text comes from: the post whose link stands on a line of its own, above or below it. */
 function origin(text: string): string | null {
@@ -193,11 +226,20 @@ function origin(text: string): string | null {
 export async function findRecipe(brought: Brought, load: LoadPage): Promise<Found> {
   const text = brought.text?.trim() ?? '';
   const title = brought.title?.trim() ?? '';
-  const words = withoutLinks(text);
-  const link = brought.url ?? (words.length < FEW_WORDS ? linkIn(text) : null);
+  const link = linkOf(brought);
   const platform = link ? platformOf(link) : 'web';
-  const source = link ? (postAddress(link) ?? tidyLink(link)) : null;
-  const here = { title, source, platform, text: words && text };
+  const source = sourceOf(brought);
+  const here = { title, source, platform, text: withoutLinks(text) && text };
+
+  if (isExport(text)) return { ...here, draft: null, problems: ['export'] };
+  // iOS counts a formatted document as text, and hands over its codes.
+  if (text.startsWith('{\\rtf')) return { ...here, draft: null, problems: ['nothing'] };
+  const sent = fromRecipeText(text);
+  if (sent) {
+    const { draft } = sent;
+    const problems: Problem[] = draft.steps.length ? [] : ['noSteps'];
+    return { ...here, draft, title: draft.title, source: sent.source ?? source, problems };
+  }
 
   // 1. What came along: words that someone copied or marked themselves, or else the page they stand on.
   // A service's own page changes under the reader while it is open, so there only the link counts.
@@ -220,8 +262,8 @@ export async function findRecipe(brought: Brought, load: LoadPage): Promise<Foun
   // 2. and 3. The link, or the links in a longer text.
   let found: Found;
   let isUnreachable = false;
-  const ask: LoadPage = (address, language) =>
-    load(address, language).catch((error: unknown) => {
+  const ask: LoadPage = (...request) =>
+    load(...request).catch((error: unknown) => {
       isUnreachable = true;
       throw error;
     });

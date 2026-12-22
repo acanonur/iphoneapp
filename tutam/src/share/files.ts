@@ -33,6 +33,16 @@ export function readFiles(): { name: string; content: string }[] {
   return files;
 }
 
+/** Puts new content into one of them. Should that fail, the old content is still there. */
+export function writeFile(name: string, content: string): void {
+  try {
+    const folder = inbox();
+    if (folder) new File(folder, name).write(content);
+  } catch {
+    // Not written: what was shared is kept, what was typed is not.
+  }
+}
+
 export function deleteFile(name: string): void {
   try {
     const folder = inbox();

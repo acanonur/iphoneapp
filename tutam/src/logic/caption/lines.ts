@@ -23,6 +23,7 @@ import {
   PAN,
   PART,
   PICTURE,
+  PICTURES,
   plain,
   PROMO,
   SENTENCE,
@@ -129,8 +130,31 @@ const INLINE_HEADING = new RegExp(
   'g',
 );
 
+/** "Creamy mushrooms 🍄 Clean the mushrooms and ...": the name, a picture, and then the text. */
+const NAME_AND_TEXT = new RegExp(
+  `^((?:(?!${PICTURE}).){4,60}?[\\p{L})!])\\s*(?:${PICTURE}|\\s)*${PICTURE}(?:${PICTURE}|\\s)*(?=[\\p{Lu}\\d½⅓⅔¼¾])(.+)$`,
+  'u',
+);
+
 function splitRaw(line: string): string[] {
   let parts = [line];
+  const opening = NAME_AND_TEXT.exec(line);
+  if (
+    opening &&
+    wordCount(opening[1]!) <= 7 &&
+    wordCount(opening[2]!) >= 8 &&
+    !commands(opening[1]!) &&
+    // "Chicken 🍗 500 g, cut into small pieces": one ingredient.
+    (/^\p{Lu}/u.test(opening[2]!) || (commaItems(opening[2]!.split(/[.!]\s/)[0]!, false)?.length ?? 0) >= 3)
+  )
+    parts = [opening[1]!, opening[2]!];
+  // "🍅 2 tomatoes 🧅 1 onion 🧄 3 cloves garlic": pictures as bullets.
+  const pictured = line
+    .split(PICTURES)
+    .map((x) => x.trim())
+    .filter((x) => /\p{L}/u.test(x));
+  if (pictured.length >= 3 && pictured.filter((x) => leadingAmount(fold(x))).length >= pictured.length * 0.6)
+    return pictured;
   const cut = (at: RegExp, min: number) => {
     parts = parts.flatMap((p) => {
       const s = p
@@ -165,13 +189,28 @@ function splitRaw(line: string): string[] {
 }
 
 const NEXT_AMOUNT = new RegExp(`[a-z)]\\s+(?:und |and |ve )?(?=${NUMBER}\\s*(?:${UNIT})(?![a-z])\\s+[a-z]{2})`, 'g');
+/** "400 g kıyma 1 kuru soğan", "3 tbsp oil and a pinch of oregano": the second one counted, or measured by hand. */
+const NEXT_COUNT =
+  /[a-z)]\s+(?:und |and |ve )?(?=(?:[1-9]|1[0-2]|½) (?!cm|mm|inch|min|er |ser )[a-z]{3,}(?: [a-z]+){0,3}$)/g;
+const NEXT_PINCH =
+  /[a-z)]\s+(?:und|and|ve|plus)\s+(?=(?:an?|eine?|einen|1|bir)\s+(?:(?:good|small|big|generous|kleine|grose|guter|guten)\s+)?(?:pinch|handful|splash|dash|drizzle|squeeze|knob|prise|handvoll|schuss|spritzer|tutam|avuc|cimdik|fiske)(?![a-z]))/g;
+const NOT_NEXT =
+  /(?:^|[^a-z])(?:in|into|to|of|with|for|from|per|each|about|von|vom|mit|aus|fur|je|auf|ca|etwa|type?|tip|nr|no|x)\s+(?:und |and |ve )?$/;
 /** "2 adet yumurta 1 su bardağı un": two ingredients with nothing between them. */
 function twoAmounts(text: string): string[] | null {
   const f = fold(text).replace(/\([^)]*\)/g, (x) => '('.repeat(x.length));
   const lead = leadingAmount(f);
   if (!lead) return null;
-  NEXT_AMOUNT.lastIndex = lead.end;
-  const m = NEXT_AMOUNT.exec(f);
+  const next = (pattern: RegExp) => {
+    pattern.lastIndex = lead.end;
+    return pattern.exec(f);
+  };
+  const counted = next(NEXT_COUNT);
+  const m =
+    next(NEXT_AMOUNT) ??
+    next(NEXT_PINCH) ??
+    (counted && FOOD_WORD.test(f.slice(counted.index + counted[0].length)) ? counted : null);
+  if (m && NOT_NEXT.test(f.slice(0, m.index + m[0].length))) return null;
   if (
     !m ||
     !/[a-z]{2}/.test(f.slice(lead.end, m.index + 1)) ||
@@ -182,6 +221,8 @@ function twoAmounts(text: string): string[] | null {
   return [text.slice(0, m.index + 1).trim(), text.slice(at).trim()];
 }
 
+const ENDS_WITH_TWO =
+  /^(.+?)\s+(?:and|und|ve|&)\s+((?:(?:some|etwas|biraz|black|freshly ground|schwarzer|frischer|a (?:good |small )?(?:pinch|splash|dash) of|eine prise|bir tutam)\s+)*(?:salt|pepper|salz|pfeffer|tuz|karabiber|(?:olive )?oil|öl|olivenöl|yağ|zeytinyağı|water|wasser|su|parsley|petersilie|maydanoz|basil|basilikum|cilantro|koriander|dill|dereotu|oregano|chives|schnittlauch|herbs|kräuter|ice|eis|sugar|zucker|şeker|butter))$/iu;
 /** "400g Mehl, 250-280ml, Salz, 10g Hefe" -> its items; null when the commas do something else. */
 export function commaItems(text: string, afterHeading: boolean): string[] | null {
   const items: string[] = [];
@@ -207,19 +248,50 @@ export function commaItems(text: string, afterHeading: boolean): string[] | null
   )
     return real;
   if (real.length === 1) return twoAmounts(text);
+  // "…, 1 cup cream and salt": the last two, joined by a word.
+  const last = ENDS_WITH_TWO.exec(real[real.length - 1]!);
+  if (last && real.length >= 3 && leadingAmount(fold(last[1]!)) && /\p{L}{3}/u.test(last[1]!))
+    real.splice(-1, 1, last[1]!, last[2]!);
   if (real.length < 3 || real.some((x) => wordCount(x) > 9) || tellsToDo(text)) return null;
-  const amounts = real.filter((x) => leadingAmount(fold(x)) || TAIL_AMOUNT.test(fold(x))).length;
+  // In "1 can chickpeas, 400 g, drained" the 400 g are no ingredient of their own.
+  const amounts = real.map(fold).filter((x) => {
+    const lead = leadingAmount(x);
+    return lead ? /[a-z]{2}/.test(x.slice(lead.end)) : TAIL_AMOUNT.test(x);
+  }).length;
   return (amounts >= 2 && amounts >= real.length * 0.4) || (afterHeading && real.every((x) => wordCount(x) <= 6))
     ? real
     : null;
 }
 
-/** "2 oz rum, 1 oz lime juice, 1 tsp sugar. Shake well" -> the list, and what is said after it. */
-function listAndRest(part: string, afterHeading: boolean): string[] {
-  const end = /[.!]\s+(?=\p{Lu}\p{Ll}*\s)/u.exec(part);
-  if (!end || !part.slice(0, end.index).includes(',')) return [part];
-  const list = part.slice(0, end.index);
-  return (commaItems(list, afterHeading)?.length ?? 0) >= 3 ? [list, part.slice(end.index + end[0].length)] : [part];
+/** "Marry me chickpeas, you need 2 cans chickpeas" -> what is said, and where the first ingredient begins. */
+function withoutOpening(list: string): [string, string] | null {
+  const f = fold(list);
+  if (leadingAmount(f)) return null;
+  const firstEnd = f.search(/,(?!\d)/);
+  for (const m of f.slice(0, firstEnd).matchAll(/\s(?=[\d½⅓⅔¼¾])/g)) {
+    const at = m.index + 1,
+      lead = leadingAmount(f.slice(at));
+    if (!lead || !/[a-z]{2}/.test(f.slice(at + lead.end, firstEnd))) continue;
+    const opening = list.slice(0, m.index).trim();
+    return wordCount(opening) >= 3 && !commands(opening) ? [opening, list.slice(at)] : null;
+  }
+  return null;
+}
+/** "So good! 2 oz rum, 1 oz lime juice, 1 tsp sugar. Shake well" -> what is said, the list, and what is said after it. */
+function listInText(part: string, afterHeading: boolean): string[] {
+  const sentences = part.split(/(?<=[.!?…])\s+(?=\p{Lu}\p{Ll}*\s|[\d½⅓⅔¼¾])/u);
+  for (const [i, sentence] of sentences.entries()) {
+    if (!sentence.includes(',')) continue;
+    const [opening, list] = withoutOpening(sentence) ?? ['', sentence];
+    if ((opening || sentences.length > 1) && (commaItems(list.replace(/[.!]$/, ''), afterHeading)?.length ?? 0) >= 3)
+      return [
+        sentences.slice(0, i).join(' '),
+        opening,
+        list.replace(/[.!]$/, ''),
+        sentences.slice(i + 1).join(' '),
+      ].filter(Boolean);
+  }
+  return [part];
 }
 
 /** Gives a heading its own line, unless it closes a short one: "Mercimek Çorbası İçin Gerekli Malzemeler;" stays whole. */
@@ -239,7 +311,7 @@ export function toLines(text: string): Line[] {
     }
     for (const part of splitRaw(rawLine)) {
       const listed = !!out.length && out[out.length - 1]!.colon && H_INGREDIENTS.test(plain(out[out.length - 1]!.f));
-      for (const x of listAndRest(part, listed)) {
+      for (const x of listInText(part, listed)) {
         const l = toLine(x, blank);
         if (l) {
           out.push(l);
@@ -278,10 +350,14 @@ const LABEL =
 
 const WISH =
   /^(?:guten appetit|(?:simdiden )?afiyet(?:ler)? olsun|enjoy(?: it)?|bon appetit|lass(?:t)? es (?:dir|euch) schmecken|viel spas(?: beim \w+)?|elinize saglik)$/;
+/** "Würstchen nicht vergessen!": names an ingredient, not a step. */
+const REMINDER = /(?:^|[^a-z])(?:nicht vergessen|(?:don'?t|do not) forget|unutma(?:yin|yiniz|yalim)?)(?![a-z])/;
 /** "Easy Tomato Soup, Quick Tomato Soup, Best Tomato Soup": words for a search engine. */
 function repeatsItself(f: string): boolean {
   const items = f.split(/[,|]/);
   if (items.length < 5 || items.some((x) => wordCount(x) > 6)) return false;
+  // "1 cup sugar, 1 cup milk, 1 cup oil": a measure may return as often as it likes.
+  if (items.filter((x) => leadingAmount(x.trim())).length * 2 >= items.length) return false;
   const seen = new Map<string, number>();
   for (const it of items)
     for (const w of new Set(it.split(/[^a-z]+/).filter((x) => x.length > 3))) seen.set(w, (seen.get(w) ?? 0) + 1);
@@ -355,14 +431,15 @@ export function classify(l: Line): Kind {
       words <= 7 &&
       !TAIL_AMOUNT.test(l.f) &&
       !/(?:tarifi|rezept|recipe)\s*[:;]?$/.test(l.f) &&
-      (l.colon || TR_FOR.test(p) || (EN_DE_FOR.test(p) && !orders))
+      // "Sos için" stands above the sauce; "tuz, haşlama suyu için" is salt.
+      (l.colon || (TR_FOR.test(p) && !p.includes(',')) || (EN_DE_FOR.test(p) && !orders))
     )
       return 'component';
   }
   if (l.colon && PROMO.test(l.f) && !lead && words <= 12) return 'other';
   if (LABEL.test(l.f) && words <= 16) return 'food';
-  if ((TIME_LINE.test(l.f) || ((PEOPLE.some((x) => x.test(l.f)) || PEOPLE_WORD.test(l.f)) && !lead)) && words <= 14)
-    return 'time';
+  const people = !lead && (!orders || words <= 5) && (PEOPLE.some((x) => x.test(l.f)) || PEOPLE_WORD.test(l.f));
+  if ((TIME_LINE.test(l.f) || people) && words <= 14) return 'time';
   if (lead) {
     const after = l.text.slice(lead.end);
     if (commands(after) && !(lead.unit && words <= 5)) return 'do';
@@ -373,6 +450,7 @@ export function classify(l: Line): Kind {
   if (words <= 12 && TAIL_AMOUNT.test(l.f) && !orders) return 'food';
   if (PROMO.test(l.f) && (orders === 0 || (orders <= 2 && l.number === null && PROMO.test(fold(withoutTail(l.text))))))
     return 'promo';
+  if (words <= 6 && REMINDER.test(l.f)) return 'chat';
   if (orders || (OVEN.test(l.f) && DURATION.test(l.f) && words <= 20)) return 'do';
   if (TOOL.test(p)) return 'size';
   if (LEAD_UNIT.test(l.f) && words <= 8) return 'food';
@@ -398,7 +476,7 @@ export function foodLang(f: string): Lang | null {
 // ---------------------------------------------------------------- servings and time
 
 const PEOPLE = [
-  /(?:serves|servings?|yields?|makes|portionen|porsiyon|kisi sayisi|ergibt|reicht fur|fur|for)\s*(?:about|approx\.?|ca\.?|etwa|:|-|~|\s)*(\d{1,3})(?:\s*(?:-|to|bis)\s*\d{1,3})?\s*(?:servings?|people|persons?|portions?|personen|portionen|leute|glaser|glas|stuck|canapes|muffins|cookies|kekse|brotchen|kisi)(?![a-z])/,
+  /(?:serves|servings?|yields?|makes|portionen|porsiyon|kisi sayisi|ergibt|reicht fur|fur|for)\s*(?:about|approx\.?|ca\.?|etwa|:|-|~|\s)*(\d{1,3})(?:\s*(?:-|to|bis)\s*\d{1,3})?\s*(?:servings?|people|persons?|portions?|personen|portionen|leute|glaser|glas|tassen|stuck|canapes|muffins|cookies|kekse|brotchen|kisi)(?![a-z])/,
   /(?:serves|servings?|yields?|portionen|porsiyon|kisi sayisi)\s*(?:about|approx\.?|ca\.?|:|-|~|\s)*(\d{1,3})(?![\d.,]*\s*(?:g|ml|min|cup|°))/,
   /(\d{1,3})(?:\s*(?:-|to|bis|ila)\s*\d{1,3})?\s*(?:kisilik|porsiyon|portionen|portions|servings|personen|people|kisi(?![a-z])|tabak|canapes)/,
   /\(\s*(\d{1,3})\s*(?:adet|stuck|pieces|dilim)\s*\)/,
@@ -442,23 +520,32 @@ const toMinutes = (n: string, unit: string) => {
   return Math.round(/^(?:std|stund|h|saat)/.test(unit) ? v * 60 : v);
 };
 
-export function readTime(labels: string, talk: string): number | null {
-  const total = TOTAL_TIME.exec(labels);
-  if (total) return toMinutes(total[1]!, total[2]!);
-  let sum = 0;
+/** Which part of the time belongs to the stove; the rest is preparation. */
+const AT_THE_STOVE = /cook|bak|back|pis|koch|gar/;
+
+/** The time a recipe takes, and how much of it is preparation, as far as the text tells them apart. */
+export function readTime(labels: string, talk: string): { minutes: number; prep: number } | null {
+  let sum = 0,
+    prep = 0;
   const said = new Set<string>(); // some texts say it twice
   const add = (m: RegExpMatchArray) => {
     const once = m[0].replace(/[^a-z0-9]+/g, '');
     if (!said.has(once)) {
       said.add(once);
-      sum += toMinutes(m[1]!, m[2]!);
+      const minutes = toMinutes(m[1]!, m[2]!);
+      sum += minutes;
+      if (!AT_THE_STOVE.test(m[0])) prep += minutes;
     }
   };
   for (const m of labels.matchAll(PARTIAL_TIMES)) add(m);
   if (!sum) for (const m of talk.matchAll(TIMES_AFTER)) add(m);
-  if (sum) return sum;
+  // Only one of the two is named: then nothing is known about the other.
+  if (prep === sum) prep = 0;
+  const total = TOTAL_TIME.exec(labels);
+  if (total) sum = toMinutes(total[1]!, total[2]!);
+  if (sum) return { minutes: sum, prep: prep < sum ? prep : 0 };
   const r = READY.exec(talk);
-  return r ? toMinutes((r[1] ?? r[3] ?? r[5])!, (r[2] ?? r[4] ?? r[6])!) : null;
+  return r ? { minutes: toMinutes((r[1] ?? r[3] ?? r[5])!, (r[2] ?? r[4] ?? r[6])!), prep: 0 } : null;
 }
 export function readServings(lines: readonly Line[]): number | null {
   for (const p of PEOPLE)

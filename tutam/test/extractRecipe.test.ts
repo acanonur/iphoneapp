@@ -52,6 +52,7 @@ Afiyet olsun 🌸
       title: 'Schneller Gurkensalat für heiße Tage',
       servings: 2,
       minutes: null,
+      prepMinutes: 0,
       ingredients: ['1 Salatgurke', '150 g Joghurt', '1 EL Zitronensaft', '1 TL Zucker', 'Salz und Pfeffer'],
       steps: [
         'Die Gurke in dünne Scheiben hobeln und salzen. Joghurt, Zitronensaft und Zucker verrühren. Die Gurke ausdrücken, mit dem Dressing mischen und 10 Minuten ziehen lassen.',

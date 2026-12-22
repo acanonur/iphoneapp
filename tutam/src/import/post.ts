@@ -13,8 +13,11 @@ export interface Page {
   text: string;
 }
 
-/** Loads a page; throws when the phone is offline or nobody answers. `language` is "en", "tr" or "de". */
-export type LoadPage = (address: string, language?: string) => Promise<Page>;
+/**
+ * Loads a page; throws when the phone is offline or nobody answers. `language` is "en", "tr" or "de". With `isThere`
+ * the way ends at the first address it accepts, and the page there is not loaded.
+ */
+export type LoadPage = (address: string, language?: string, isThere?: (url: string) => boolean) => Promise<Page>;
 
 /** Why there is nothing to read. */
 export type Refusal =

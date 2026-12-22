@@ -10,8 +10,8 @@ import { useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Switch, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { Found } from '../../src/import/findRecipe';
-import { BLANK, fillForm, formOf, losesTyped, recipeFrom, type RecipeForm } from '../../src/logic/recipeForm';
+import { sourceOf, type Found } from '../../src/import/findRecipe';
+import { BLANK, formOf, recipeFrom, refill, unfilled, type RecipeForm } from '../../src/logic/recipeForm';
 import { DRINK_CATEGORIES, FOOD_CATEGORIES } from '../../src/model/types';
 import type { Kind } from '../../src/model/types';
 import { useInbox } from '../../src/share/inbox';
@@ -48,18 +48,26 @@ function Editor({
   const existing = useStore((s) => (isNew ? undefined : s.recipes[id]));
   const saveRecipe = useStore((s) => s.saveRecipe);
   const inbox = useInbox((s) => s.items);
+  const keepShared = useInbox((s) => s.keep);
   const removeShared = useInbox((s) => s.remove);
   const waiting = inbox.filter((item) => item.id !== shared);
 
   // Seeded once: later store changes must not wipe what is being typed.
   const [start] = useState(() => inbox.find((item) => item.id === shared));
-  const [form, setForm] = useState<RecipeForm>(() => (existing ? formOf(existing, lang) : BLANK));
-  const set = (change: Partial<RecipeForm>) => setForm((now) => ({ ...now, ...change }));
+  const [form, setForm] = useState<RecipeForm>(() => {
+    if (existing) return formOf(existing, lang);
+    // The link of a shared recipe is there from the start: reading it can fail, or be stopped.
+    return start?.form ?? { ...BLANK, source: (start && sourceOf(start)) ?? '' };
+  });
+  /** Changed by hand, so that a shared recipe is put off as it is now, and not to be read anew. */
+  const isTouched = useRef(start?.form !== undefined);
+  const set = (change: Partial<RecipeForm>) => {
+    isTouched.current = true;
+    setForm((now) => ({ ...now, ...change }));
+  };
 
   const opened = useRef(form);
-  /** What the last import wrote, and the form it found: another recipe of the same page starts from there. */
-  const filled = useRef(form);
-  const before = useRef(form);
+  const filling = useRef(start?.form ? unfilled(form, BLANK) : unfilled(form));
   // Reading takes seconds, and the cook may go on typing meanwhile.
   const latest = useRef(form);
   latest.current = form;
@@ -78,15 +86,15 @@ function Editor({
   }
 
   function take(found: Found, isChoice: boolean): Promise<boolean> {
-    const now = latest.current;
-    if (!isChoice) before.current = now;
-    const next = fillForm(before.current, found, (url) => t('import.post', { url }));
+    const postLine = (url: string) => t('import.post', { url });
+    const { next, losesTyped } = refill(filling.current, latest.current, found, isChoice, postLine);
     const put = () => {
-      filled.current = next;
-      setForm(next);
+      if (isChoice) isTouched.current = true;
+      filling.current = next;
+      setForm(next.after.form);
       return true;
     };
-    if (!losesTyped(now, filled.current, next)) return Promise.resolve(put());
+    if (!losesTyped) return Promise.resolve(put());
     return new Promise((resolve) => {
       Alert.alert(t('import.replace.title'), t('import.replace.body'), [
         { text: t('import.replace.no'), style: 'cancel', onPress: () => resolve(false) },
@@ -122,6 +130,9 @@ function Editor({
     if (shared && next) {
       onSaved(form.title.trim());
       openShared(next.id);
+    } else if (existing) {
+      // Back to the page the editor was opened from, not to a second one on top of it.
+      router.dismissTo(`/recipe/${recipe.id}`);
     } else {
       router.replace(`/recipe/${recipe.id}`);
     }
@@ -131,7 +142,13 @@ function Editor({
     if (shared && start) {
       Alert.alert(t('edit.shared.title'), undefined, [
         { text: t('edit.discard.keep'), style: 'cancel' },
-        { text: t('edit.shared.later'), onPress: leave },
+        {
+          text: t('edit.shared.later'),
+          onPress: () => {
+            if (isTouched.current) keepShared(shared, latest.current);
+            leave();
+          },
+        },
         {
           text: t('edit.shared.delete'),
           style: 'destructive',
@@ -194,14 +211,11 @@ function Editor({
         {isNew ? (
           <ImportCard
             start={start}
+            isFilled={start?.form !== undefined}
             onFound={take}
             saveLabel={saveLabel}
             onSave={save}
-            onOpen={(recipe) => {
-              // It is in the book already, so what was shared has done its work.
-              if (shared) removeShared(shared);
-              router.replace(`/recipe/${recipe}`);
-            }}
+            onOpen={(recipe) => router.push(`/recipe/${recipe}`)}
           />
         ) : null}
 
@@ -269,7 +283,7 @@ function Editor({
             />
           </View>
           {form.servingsGuessed ? (
-            <Text style={[type.small, { marginTop: 6, color: colors.mark, fontFamily: fonts.semi }]}>
+            <Text style={[type.small, { marginTop: 6, color: colors.text, fontFamily: fonts.semi }]}>
               {t('edit.servings.guess')}
             </Text>
           ) : null}
@@ -294,7 +308,7 @@ function Editor({
             <Text style={[type.body, { flex: 1 }]}>{t('edit.alcoholic')}</Text>
             <Switch
               value={form.alcoholic}
-              onValueChange={(alcoholic) => set({ alcoholic })}
+              onValueChange={(alcoholic) => set({ alcoholic, alcoholGuessed: false })}
               trackColor={{ true: colors.accent, false: colors.divider }}
             />
           </View>

@@ -38,7 +38,7 @@ export interface RecipeFilter {
   kind?: Kind | null;
   category?: Category | null;
   favouritesOnly?: boolean;
-  /** prepMinutes + cookMinutes must be at most this. */
+  /** prepMinutes + cookMinutes must be at most this. A recipe that does not say how long it takes is not among them. */
   maxMinutes?: number | null;
   /** An exact tag. */
   tag?: string | null;
@@ -76,7 +76,10 @@ function passes(recipe: Recipe, filter: RecipeFilter): boolean {
   if (filter.kind != null && recipe.kind !== filter.kind) return false;
   if (filter.category != null && recipe.category !== filter.category) return false;
   if (filter.favouritesOnly && !recipe.favourite) return false;
-  if (filter.maxMinutes != null && totalMinutes(recipe) > filter.maxMinutes) return false;
+  if (filter.maxMinutes != null) {
+    const minutes = totalMinutes(recipe);
+    if (minutes === 0 || minutes > filter.maxMinutes) return false;
+  }
   if (filter.tag != null && !recipe.tags.includes(filter.tag)) return false;
   if (filter.alcoholic != null && recipe.kind === 'drink' && Boolean(recipe.alcoholic) !== filter.alcoholic) {
     return false;

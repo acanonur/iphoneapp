@@ -5,7 +5,7 @@ import { tiktok } from '../src/import/tiktok';
 import { readEmbed, x } from '../src/import/x';
 import { youtube, youtubeId } from '../src/import/youtube';
 
-/** An internet of a few made-up pages; it notes what was asked for. */
+/** An internet of a few made-up pages; it notes what was asked for. `isThere` is left to the test of the loader. */
 function internet(answer: (address: string, language?: string) => Partial<Page> | undefined) {
   const asked: string[] = [];
   const load: LoadPage = async (address, language) => {
@@ -145,10 +145,16 @@ describe('YouTube', () => {
 
 describe('Instagram', () => {
   const post = 'https://www.instagram.com/reel/Cab_c-1/';
+  const embed = 'https://www.instagram.com/p/Cab_c-1/embed/captioned/';
+  const share = 'https://www.instagram.com/share/BAxyz/';
   const caption = 'Fırında "çıtır" patates\n\nMalzemeler: 3 patates & tuz';
+  const embedded = {
+    text: `<div class="Caption"><a class="CaptionUsername" href="#">some.cook</a><br/><br />${escape(caption).replace(/&#10;/g, '<br />')}<div class="CaptionComments">9 comments</div></div>`,
+  };
   const page = (wrapper: (text: string) => string) => ({
     text: `<meta property="og:title" content="${escape(wrapper(caption))}" />`,
   });
+  const login = { status: 429, url: 'https://www.instagram.com/accounts/login/?next=%2Freel%2FCab_c-1%2F' };
 
   it('reduces the shapes of its links to the post', () => {
     expect(instagram.address('https://www.instagram.com/reels/Cab_c-1/?igsh=x')).toBe(post);
@@ -165,45 +171,41 @@ describe('Instagram', () => {
     expect(instagram.address('https://www.instagram.com/stories/some.cook/123/')).toBeNull();
   });
 
-  it('finds the caption in the title, in whatever language the wrapper is', async () => {
+  it('reads the page for embedding, and nothing else when that has the caption', async () => {
+    const net = internet((asked) => (asked === embed ? embedded : undefined));
+    expect(await instagram.read(post, net.load)).toEqual({ title: '', text: caption, address: post });
+    expect(net.asked).toEqual([embed]);
+  });
+
+  it('finds the caption in the title of the post, in whatever language the wrapper is', async () => {
     for (const wrapper of [
       (text: string) => `Some Cook on Instagram: "${text}"`,
       (text: string) => `Some Cook, Instagram: "${text}"`,
       (text: string) => `Some Cook auf Instagram: „${text}“`,
     ]) {
-      const net = internet(() => page(wrapper));
+      const net = internet((asked) => (asked === embed ? {} : page(wrapper)));
       expect(await instagram.read(post, net.load)).toEqual({ title: '', text: caption, address: post });
-      expect(net.asked).toHaveLength(1);
+      expect(net.asked).toEqual([embed, post]);
     }
   });
 
-  it('knows where a share link led', async () => {
-    const net = internet(() => ({ url: `${post}?x=1`, ...page((text) => `A on Instagram: "${text}"`) }));
-    expect(await instagram.read('https://www.instagram.com/share/BAxyz/', net.load)).toMatchObject({ address: post });
+  it('asks only where a share link leads, and stops when a login page stands there', async () => {
+    const net = internet((asked) => ({ [share]: { url: `${post}?x=1` }, [embed]: embedded })[asked]);
+    expect(await instagram.read(share, net.load)).toEqual({ title: '', text: caption, address: post });
+    expect(net.asked).toEqual([share, embed]);
+    for (const end of [login, { url: 'https://www.instagram.com/' }]) {
+      const wall = internet(() => end);
+      expect(await instagram.read(share, wall.load)).toBe('closed');
+      expect(wall.asked).toEqual([share]);
+    }
   });
 
-  it('tries the page for embedding once when the login page is in the way', async () => {
-    const embed = `<div class="Caption"><a class="CaptionUsername" href="#">some.cook</a><br/><br />${escape(caption).replace(/&#10;/g, '<br />')}<div class="CaptionComments">9 comments</div></div>`;
-    const net = internet((asked) =>
-      /embed/.test(asked)
-        ? { text: embed }
-        : { status: 429, url: 'https://www.instagram.com/accounts/login/?next=%2Freel%2FCab_c-1%2F' },
-    );
-    expect(await instagram.read('https://www.instagram.com/share/BAxyz/', net.load)).toEqual({
-      title: '',
-      text: caption,
-      address: post,
-    });
-    expect(net.asked).toEqual([
-      'https://www.instagram.com/share/BAxyz/',
-      'https://www.instagram.com/p/Cab_c-1/embed/captioned/',
-    ]);
-  });
-
-  it('gives up after that, and tells a wall from a private post', async () => {
-    const wall = internet(() => ({ status: 429, url: 'https://www.instagram.com/accounts/login/' }));
-    expect(await instagram.read(post, wall.load)).toBe('closed');
-    expect(wall.asked).toHaveLength(2);
+  it('stops at a wall, and tells it from a private post', async () => {
+    for (const wall of [login, { status: 403 }, { status: 502 }]) {
+      const net = internet(() => wall);
+      expect(await instagram.read(post, net.load)).toBe('closed');
+      expect(net.asked).toEqual([embed]);
+    }
     const secret = internet(() => ({ text: '<title>Instagram</title>' }));
     expect(await instagram.read(post, secret.load)).toBe('gone');
     const wordless = internet(() => ({ text: '<meta property="og:title" content="A on Instagram: &quot;&quot;" />' }));

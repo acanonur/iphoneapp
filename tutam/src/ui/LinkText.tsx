@@ -1,15 +1,26 @@
 /** Text in which web addresses can be tapped. */
 
 import { Linking, Text, type TextProps } from 'react-native';
+import { withoutTrailing } from '../import/links';
 import { colors } from './theme';
 
-const ADDRESS = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])/;
+const ADDRESS = /(https?:\/\/[^\s<>"]+)/;
+
+/** "See https://example.com/soup." -> the words, the address, the words behind it, and so on by turns. */
+function pieces(text: string): string[] {
+  const parts = text.split(ADDRESS);
+  for (let i = 1; i < parts.length; i += 2) {
+    const address = withoutTrailing(parts[i]!);
+    parts[i + 1] = parts[i]!.slice(address.length) + parts[i + 1]!;
+    parts[i] = address;
+  }
+  return parts;
+}
 
 export function LinkText({ children, ...props }: Omit<TextProps, 'children'> & { children: string }) {
   return (
     <Text {...props}>
-      {children.split(ADDRESS).map((part, index) =>
-        // split() puts what the pattern caught at the odd places.
+      {pieces(children).map((part, index) =>
         index % 2 === 1 ? (
           <Text
             key={index}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BLANK } from '../src/logic/recipeForm';
 import { parseShared } from '../src/share/shared';
 
 const NAME = '1766360000000-0B1C.json';
@@ -23,6 +24,16 @@ describe('parseShared', () => {
       id: NAME,
       text: '200 g un 🍲\n2 yumurta',
       createdAt: 1766360000000,
+    });
+  });
+
+  it('gives back the form that was put off with it, unless that is broken', () => {
+    const file = { url: 'https://example.com/soup', createdAt: 1, form: { ...BLANK, title: 'Çorba' } };
+    expect(parseShared(NAME, JSON.stringify(file))?.form).toEqual(file.form);
+    expect(parseShared(NAME, JSON.stringify({ ...file, form: { title: 'Çorba' } }))).toEqual({
+      id: NAME,
+      url: file.url,
+      createdAt: 1,
     });
   });
 

@@ -333,6 +333,7 @@ export function Field({
       >
         {left}
         <TextInput
+          accessibilityLabel={label}
           placeholderTextColor={colors.textFaint}
           {...props}
           style={[

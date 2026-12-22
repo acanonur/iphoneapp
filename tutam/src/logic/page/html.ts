@@ -224,7 +224,8 @@ export function decodeEntities(text: string): string {
   });
 }
 
-const TAG = /<(\/?)([a-z][a-z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|<!--[\s\S]*?-->|<![^>]*>|<\?[^>]*>/gi;
+/** A comment may lack its end. Without "<" among the attributes, a page full of unclosed tags is read in one go. */
+const TAG = /<(\/?)([a-z][a-z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'"<>])*)>|<!--[\s\S]*?(?:-->|$)|<![^>]*>|<\?[^>]*>/gi;
 
 /** The page as a tree under a made-up root element. Never throws: anything can come from the web. */
 export function parseHtml(html: string): El {
@@ -341,8 +342,11 @@ function isPlainRow(row: El): boolean {
   return plain && cells > 1 && amounts <= 1;
 }
 
-/** The text of an element as lines, the way it breaks on the page. */
-export function textLines(root: El, options?: { skip?: ReadonlySet<string> }): Line[] {
+/**
+ * The text of an element as lines, the way it breaks on the page. `joins` may
+ * keep more rows of a table in one line than those that hold one amount.
+ */
+export function textLines(root: El, options?: { skip?: (el: El) => boolean; joins?: (row: El) => boolean }): Line[] {
   const lines: Line[] = [];
   let text = '';
   let boldLength = 0;
@@ -370,13 +374,13 @@ export function textLines(root: El, options?: { skip?: ReadonlySet<string> }): L
       const { tag } = child;
       if (tag === 'br') {
         flush(line);
-      } else if (tag === 'head' || options?.skip?.has(tag)) {
+      } else if (tag === 'head' || options?.skip?.(child)) {
         continue;
       } else if (inRow) {
         text += ' ';
         visit(child, line, true);
         text += ' ';
-      } else if (tag === 'tr' && isPlainRow(child)) {
+      } else if (tag === 'tr' && (isPlainRow(child) || options?.joins?.(child))) {
         flush(line);
         visit(child, child, true);
         flush(child);

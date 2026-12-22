@@ -12,7 +12,7 @@ const HOSTS: readonly (readonly [Platform, RegExp])[] = [
   ['instagram', /(?:^|\.)(?:instagram\.com|instagr\.am)$/],
   ['tiktok', /(?:^|\.)tiktok\.com$/],
   ['x', /(?:^|\.)(?:x\.com|twitter\.com)$/],
-  // Nothing there can be read without an account, so the app does not even ask.
+  // Hardly anything there can be read without an account, so the app does not even ask.
   [
     'closed',
     /(?:^|\.)(?:facebook\.com|fb\.com|fb\.watch|fb\.me|threads\.net|threads\.com|snapchat\.com|whatsapp\.com|linkedin\.com)$/,
@@ -34,6 +34,10 @@ export function platformOf(address: string): Platform {
   return HOSTS.find(([, pattern]) => pattern.test(host))?.[0] ?? 'web';
 }
 
+/** A picture that stands for a page elsewhere, on a site that does not want apps to look things up. */
+export const isPin = (address: string): boolean =>
+  /(?:^|\.)(?:pinterest\.[a-z.]+|pin\.it)$/i.test(parseUrl(address)?.hostname ?? '');
+
 /** Parameters that only say who shared a link, and where. */
 const TRACKING = /^(?:utm_\w+|fbclid|gclid|igsh|igshid|si|mc_[ce]id|srsltid|ref_src|_branch_match_id)$/i;
 
@@ -48,8 +52,8 @@ export function tidyLink(address: string): string {
     .split('&')
     .filter((pair) => pair && !TRACKING.test(pair.split('=')[0]!));
   url.search = kept.length > 0 ? `?${kept.join('&')}` : '';
-  // "#comments" or a text fragment is a place on the page, not another page.
-  url.hash = '';
+  // "#comments" or a text fragment is a place on the page. "#/recipe/12" is a page of its own.
+  if (!/^#[!/]/.test(url.hash)) url.hash = '';
   return url.toString();
 }
 
@@ -78,13 +82,20 @@ const LINK =
   /(?:https?:\/\/|www\.)[^\s<>"]+|(?<![\w@./-])(?:(?:m|vm|vt|music|mobile)\.)?(?:youtube\.com|youtu\.be|instagram\.com|tiktok\.com|x\.com|twitter\.com)\/[^\s<>"]+/gi;
 const TRAILING = /[).,;:!?\]}'"»”’*…]+$/;
 
+/** Cuts off what belongs to the sentence. A bracket opened inside the address stays: "/wiki/Mule_(cocktail)". */
+export function withoutTrailing(address: string): string {
+  const cut = address.replace(TRAILING, '');
+  const isOpen = cut.split('(').length > cut.split(')').length;
+  return isOpen && address[cut.length] === ')' ? `${cut})` : cut;
+}
+
 export function linksIn(text: string): Link[] {
   const found: Link[] = [];
   const lines = text.split(/\r?\n/);
   lines.forEach((line, n) => {
     let from = 0;
     for (const match of line.matchAll(LINK)) {
-      const raw = match[0].replace(TRAILING, '');
+      const raw = withoutTrailing(match[0]);
       let label = line.slice(from, match.index);
       from = match.index + match[0].length;
       // Nothing in front of it: the line above usually says what the link is.
@@ -143,25 +154,36 @@ const plain = (text: string) =>
 /** German titles write "ä" where addresses write "ae". */
 const flat = (word: string) => word.replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');
 
-function likelihood(link: Link, title: string): number {
-  const url = parseUrl(link.url);
-  if (!url || ELSEWHERE.test(url.hostname.toLowerCase())) return -99;
-  let path = url.pathname;
+/** Whether the address itself says that it is a recipe: "/banana-bread-recipe", "/rezepte/kaesekuchen". */
+function saysRecipe(link: Link): boolean {
+  return SAYS_RECIPE.test(plain(pathOf(link)));
+}
+
+function pathOf({ url }: Link): string {
+  const path = parseUrl(url)?.pathname ?? '';
   try {
-    path = decodeURIComponent(path);
+    return decodeURIComponent(path);
   } catch {
     // A broken escape: the raw path will do.
+    return path;
   }
+}
+
+/** `isOnly`: no other link in the post says that it is a recipe. */
+function likelihood(link: Link, title: string, isOnly: boolean): number {
+  const url = parseUrl(link.url);
+  if (!url || ELSEWHERE.test(url.hostname.toLowerCase())) return -99;
   const label = plain(link.label);
-  const slug = plain(path);
+  const slug = plain(pathOf(link));
   // A bare home page is never the recipe.
   let score = LIST.test(slug) ? -5 : 0;
   if (SAYS_RECIPE.test(label)) score += 4;
-  if (SAYS_RECIPE.test(slug)) score += 3;
   const parts = slug.split(' ').filter((word) => word.length >= 4);
   const alike = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
   const dish = [...new Set(plain(title).split(' '))].filter((word) => word.length >= 4 && !COMMON.test(word));
   const shared = dish.filter((word) => parts.some((part) => alike(part, word) || alike(flat(part), word)));
+  // Several such addresses that nothing ties to this post are a list of the cook's other recipes.
+  if (saysRecipe(link) && (isOnly || shared.length > 0 || SAYS_RECIPE.test(label))) score += 3;
   // One long word names a dish as well as two short ones: "kaesespaetzle".
   score += Math.min(
     4,
@@ -181,8 +203,10 @@ function likelihood(link: Link, title: string): number {
  */
 export function recipeLinks(text: string, title: string): string[] {
   const seen = new Set<string>();
-  return linksIn(text)
-    .map((link, index) => ({ url: tidyLink(link.url), score: likelihood(link, title), index }))
+  const links = linksIn(text);
+  const isOnly = links.filter(saysRecipe).length === 1;
+  return links
+    .map((link, index) => ({ url: tidyLink(link.url), score: likelihood(link, title, isOnly), index }))
     .filter(({ url, score }) => score >= 3 && !seen.has(url) && seen.add(url))
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map(({ url }) => url);

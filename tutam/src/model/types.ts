@@ -66,7 +66,8 @@ export interface Step {
   timerMinutes?: number;
 }
 
-export type Glass = 'rocks' | 'highball' | 'coupe' | 'wine' | 'flute' | 'mug' | 'cup' | 'tea' | 'shot';
+export const GLASSES = ['rocks', 'highball', 'coupe', 'wine', 'flute', 'mug', 'cup', 'tea', 'shot'] as const;
+export type Glass = (typeof GLASSES)[number];
 
 export interface Recipe {
   id: string;

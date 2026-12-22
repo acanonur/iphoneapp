@@ -1,6 +1,6 @@
 import { decodeEntities } from '../logic/page/html';
 
-const META = /<meta\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const META = /<meta\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi;
 const ATTRIBUTE = /([a-z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 
 /** The content of a page's `<meta property="og:title" content="…">`, line breaks kept; null when there is none. */

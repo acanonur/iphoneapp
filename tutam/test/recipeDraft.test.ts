@@ -64,7 +64,7 @@ Yağ ve baharatla karıştırın.
       summary: '',
       kind: 'food',
       category: 'main',
-      alcoholic: false,
+      alcoholic: null,
       servings: null,
       prepMinutes: 0,
       cookMinutes: 0,

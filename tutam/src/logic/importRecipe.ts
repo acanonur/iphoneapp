@@ -4,7 +4,7 @@
  * Three sources, best first:
  *
  *  1. schema.org JSON-LD, which sites embed for search engines. Of 188 pages
- *     measured in December 2026, 59 % had it (Turkish ones 34 %).
+ *     measured in December 2026, 60 % had it (Turkish ones 37 %).
  *  2. The same data written into the page's own tags (page/markup.ts).
  *  3. The page's words, read by their headings (page/text.ts): for pages
  *     without recipe data, and where that data is incomplete.
@@ -18,7 +18,7 @@
 import { classifyRecipe, wordsOf } from './classifyRecipe';
 import { decodeEntities, parseHtml, type El } from './page/html';
 import { markupRecipes } from './page/markup';
-import { minutesFromWords, pageTitle, textRecipes, type PageRecipe } from './page/text';
+import { isNotesHeading, minutesFromWords, pageTitle, textRecipes, type PageRecipe } from './page/text';
 import { calmName, dishName, isTurkish, type RecipeDraft } from './recipeDraft';
 import { inSteps } from './steps';
 import { fold } from './search';
@@ -68,9 +68,28 @@ function firstPositiveInteger(value: unknown): number | null {
   return null;
 }
 
-/** How many servings a recipe yield means: "Serves 6" -> 6, "4-6 servings" -> 4; null when it says nothing usable. */
+/** "1 Kuchen (12 Stücke)", "4-6 servings": a number of helpings, not of cakes. */
+const HELPINGS =
+  /(\d{1,3})(?:\s*(?:-|–|bis|to|oder|or|ila|veya)\s*\d+)?\s*(?:portion|person|people|serving|slice|stuck|piece|kisi|porsiyon|dilim|muffin|cookie|kekse|platzchen|glas|glaser|glasses)/;
+/** "1 Blech", "2 loaves": how many people that feeds, nobody says. Twelve pancakes are twelve pieces. */
+const WHOLE_THING =
+  /^\D{0,20}\d{1,2}\s+(?:\S+\s+){0,3}?(?!pfannkuchen|eierkuchen|reibekuchen|kartoffelkuchen|pancakes?|cupcakes?|hotcakes?|cakepops?)\S*(?:kuchen|torten?|brote?|laibe?|blech(?:e|en)?|form(?:en)?|gugelhupf|zopf|zopfe|stollen|cakes?|loaf|loaves|pies?|tarts?|trays?|tins?|pans?|batch(?:es)?|tepsi|tepsilik|kalip|kaliplik|somun|kek|pasta|ekmek)\b/;
+
+/**
+ * How many servings a recipe yield means: "Serves 6" -> 6, "4-6 servings" -> 4;
+ * null when it says nothing usable. One whole cake is not one serving.
+ */
 export function parseYield(value: unknown): number | null {
-  return firstPositiveInteger(value);
+  const said = [value].flat().filter((one): one is string => typeof one === 'string');
+  for (const text of said) {
+    const dozens = /(?:^|[^\d/.,–-])(\d{1,2})(?:\s*(?:-|–|to|bis|or|oder)\s*\d+)?\s*(?:dozen|dutzend|duzine)/.exec(
+      fold(text),
+    );
+    if (dozens && Number(dozens[1]) > 0) return Number(dozens[1]) * 12;
+    const helpings = HELPINGS.exec(fold(text));
+    if (helpings && Number(helpings[1]) > 0) return Number(helpings[1]);
+  }
+  return said.some((text) => WHOLE_THING.test(fold(text))) ? null : firstPositiveInteger(value);
 }
 
 function flattenJsonLd(value: unknown, into: unknown[]): void {
@@ -109,7 +128,7 @@ function parseJsonBlock(source: string): unknown {
   }
 }
 
-const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const SCRIPT = /<script\b([^<>]*)>([\s\S]*?)(?:<\/script\s*>|$)/gi;
 const TYPE_ATTRIBUTE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
 
 /** Every JSON-LD object on a page, with arrays and "@graph" containers opened up; broken blocks are skipped. */
@@ -117,7 +136,8 @@ export function extractJsonLd(html: string): unknown[] {
   const nodes: unknown[] = [];
   for (const [, attributes = '', body = ''] of html.matchAll(SCRIPT)) {
     const type = TYPE_ATTRIBUTE.exec(attributes);
-    const value = type ? (type[1] ?? type[2] ?? type[3] ?? '') : '';
+    // Some shops write the plus sign as "&#x2B;".
+    const value = decodeEntities(type?.[1] ?? type?.[2] ?? type?.[3] ?? '');
     if (value.trim().toLowerCase() !== 'application/ld+json') continue;
     const parsed = parseJsonBlock(body);
     if (parsed !== undefined) flattenJsonLd(parsed, nodes);
@@ -197,20 +217,49 @@ interface Instructions {
   tips: string[];
 }
 
-function readInstructions(value: unknown, into: Instructions = { steps: [], tips: [] }): Instructions {
-  if (typeof value === 'string') into.steps.push(...stepsFromString(value));
-  else if (Array.isArray(value)) for (const item of value) readInstructions(item, into);
-  else if (isObject(value)) {
-    // A HowToSection: its name is a heading, not a step.
-    if (value.itemListElement !== undefined) readInstructions(value.itemListElement, into);
-    // A section with its steps written as one block of HTML.
-    else if (typeof value.text === 'string' && /<li\b/i.test(value.text))
-      into.steps.push(...stepsFromString(value.text));
-    else {
-      const text = cleanText(value.text) || cleanText(value.name);
-      const tip = [value['@type']].flat().includes('HowToTip');
-      if (text) (tip ? into.tips : into.steps).push(text);
+/** Lines under "NOTES" or "Püf Noktaları" are tips, unless numbered steps go on below them. */
+function apart(lines: readonly string[]): Instructions {
+  const at = lines.findIndex(isNotesHeading);
+  if (at < 0 || lines.slice(at).some((line) => /^\d+[.)]\s/.test(line))) return { steps: [...lines], tips: [] };
+  return { steps: lines.slice(0, at), tips: lines.slice(at + 1) };
+}
+
+/** One step. "Kartoffeln pellen\nSobald sie handwarm sind, …": a heading and its sentence must not run together. */
+function stepFromText(value: unknown): string {
+  if (typeof value !== 'string') return cleanText(value);
+  const [heading, next, ...rest] = value
+    .split(/\r?\n|\r|<br\s*\/?>|<\/(?:p|div|h[1-6])>/i)
+    .map(cleanText)
+    .filter(Boolean);
+  return heading &&
+    next &&
+    heading.length <= 60 &&
+    next.length > heading.length &&
+    !/[.!?:;,…]$/.test(heading) &&
+    /^\p{Lu}\p{L}/u.test(next)
+    ? [`${heading}:`, next, ...rest].join(' ')
+    : cleanText(value);
+}
+
+function readInstructions(value: unknown): Instructions {
+  if (typeof value === 'string') return apart(stepsFromString(value));
+  const into: Instructions = { steps: [], tips: [] };
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const { steps, tips } = readInstructions(item);
+      into.steps.push(...steps);
+      into.tips.push(...tips);
     }
+  } else if (isObject(value)) {
+    let read = into;
+    // A HowToSection: its name is a heading, not a step.
+    if (value.itemListElement !== undefined) read = readInstructions(value.itemListElement);
+    // A section with its steps written as one block of HTML.
+    else if (typeof value.text === 'string' && /<li\b/i.test(value.text)) read = apart(stepsFromString(value.text));
+    else read.steps.push(...[stepFromText(value.text) || cleanText(value.name)].filter(Boolean));
+    if ([value['@type']].flat().includes('HowToTip') || isNotesHeading(cleanText(value.name)))
+      return { steps: [], tips: [...read.steps, ...read.tips] };
+    return read;
   }
   return into;
 }
@@ -234,7 +283,8 @@ function shorten(text: string, max: number): string {
 
 /** One entry of an ingredient list, whatever a plugin made of it: text, or an object with the text inside. */
 function ingredientText(value: unknown): string {
-  if (!isObject(value)) return cleanText(value);
+  // Several plugins put brackets around a note that has them already: "1 onion ((diced))".
+  if (!isObject(value)) return cleanText(value).replace(/\(\(([^()]*)\)\)/g, '($1)');
   // A schema.org PropertyValue or QuantitativeValue says { "value": 200, "unitText": "g" }.
   const plain = (part: unknown): string =>
     isObject(part) ? [part.value, part.unitText].map(cleanText).filter(Boolean).join(' ') : cleanText(part);
@@ -294,10 +344,20 @@ interface Parts {
 
 const minutes = (value: unknown) => parseDuration(value) || (typeof value === 'string' ? minutesFromWords(value) : 0);
 
+/** "Gnocchi-Auflauf von kochfee77": who wrote it is not part of the name. */
+function withoutAuthor(title: string, author: unknown): string {
+  for (const one of [author].flat()) {
+    const name = cleanText(isObject(one) ? one.name : one);
+    const short = title.slice(0, title.length - name.length).replace(/\s+(?:von|by|from|[-–—|])\s*$/i, '');
+    if (name && title.endsWith(name) && short.length >= 3 && short.length < title.length - name.length) return short;
+  }
+  return title;
+}
+
 function fromNode(node: Json): Parts {
   const { steps, tips } = readInstructions(node.recipeInstructions ?? node.instructions);
   return {
-    title: cleanText(node.name),
+    title: withoutAuthor(cleanText(node.name), node.author),
     summary: cleanText(node.description),
     servings: parseYield(node.recipeYield ?? node.yield),
     prep: minutes(node.prepTime),
@@ -356,11 +416,11 @@ function gaps(parts: Parts): { ingredients: boolean; steps: boolean } {
   };
 }
 
-/** How many words of the known lines a candidate from the page's text shares. */
+/** How many of the words in the known lines a candidate from the page's text shares, from 0 to 1. */
 function likeness(parts: Parts, recipe: PageRecipe): number {
   const known = new Set(wordsOf(parts.title, parts.lines).filter((w) => w.length > 3));
   const words = new Set(wordsOf(recipe.title, recipe.ingredients).filter((w) => w.length > 3));
-  return [...known].filter((w) => words.has(w)).length;
+  return known.size === 0 ? 0 : [...known].filter((w) => words.has(w)).length / known.size;
 }
 
 function toDraft(parts: Parts): RecipeDraft {
@@ -412,7 +472,9 @@ export function importAllFromHtml(html: string, sources: Sources = {}): RecipeDr
   const [parts, ...others] = found;
   const missing = parts ? gaps(parts) : { ingredients: true, steps: true };
   if (parts && !parts.title) parts.title = pageTitle(tree());
-  if (sources.text === false || (parts && !missing.ingredients && !missing.steps)) return drafts(found);
+  const isTimed = parts && parts.prep + parts.cook + parts.total > 0;
+  if (sources.text === false || (parts && !missing.ingredients && !missing.steps && isTimed && parts.servings !== null))
+    return drafts(found);
 
   const read = textRecipes(tree());
   if (!parts) return drafts(read.map(fromText));
@@ -420,10 +482,13 @@ export function importAllFromHtml(html: string, sources: Sources = {}): RecipeDr
   // The recipe data is incomplete: the page's own words fill the gaps.
   const match = [...read].sort((a, b) => likeness(parts, b) - likeness(parts, a))[0];
   if (match) {
+    const same = likeness(parts, match) >= 0.5;
     if (missing.ingredients && match.ingredients.length > parts.lines.length) parts.lines = match.ingredients;
     if (missing.steps && match.steps.length > parts.steps.length) parts.steps = fromText(match).steps;
-    if (parts.notes.length === 0) parts.notes = match.notes;
-    parts.servings ??= match.servings;
+    if ((missing.ingredients || missing.steps) && parts.notes.length === 0) parts.notes = match.notes;
+    if (missing.ingredients || same) parts.servings ??= match.servings;
+    if (!isTimed && same)
+      Object.assign(parts, { prep: match.prepMinutes, cook: match.cookMinutes, total: match.totalMinutes });
   }
   return drafts([parts, ...others]);
 }

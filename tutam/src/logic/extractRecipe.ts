@@ -16,6 +16,7 @@ import {
   type Lang,
   leadingAmount,
   listenFor,
+  namedLikeOrder,
   OVEN,
   PART,
   plain,
@@ -45,7 +46,10 @@ import { findTitle } from './caption/title';
 export interface ExtractedRecipe {
   title: string | null;
   servings: number | null;
+  /** From beginning to end, as far as the text says. */
   minutes: number | null;
+  /** How much of it is preparation; 0 when the text does not tell. */
+  prepMinutes: number;
   /** One line per ingredient, as the text gives it, without bullets. */
   ingredients: string[];
   /** One entry per step, without its number. */
@@ -145,6 +149,27 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
       sure,
     });
     prefix = '';
+  };
+  const isPlainSentence = (i: number) => /[\p{L})][.…]$/u.test(lines[i]?.text ?? '');
+  /**
+   * Without a heading for the method, a sentence between the list and the first order, or among the orders,
+   * is a step as well, whatever its verb: "Sear the chicken until golden." No list of verbs is ever complete.
+   */
+  const isAmongSteps = (i: number) => {
+    const l = lines[i]!;
+    if (stepsHeaded || over || gap || !isPlainSentence(i) || wordCount(l.text) < 2) return false;
+    if (CHATTY.test(l.f) || PROMO.test(l.f) || /[@#]/.test(l.text)) return false;
+    const orders = (j: number) =>
+      kinds[j] === 'do' ||
+      ((kinds[j] === 'chat' || kinds[j] === 'name') && isPlainSentence(j) && kinds[j + 1] === 'do');
+    if (state === 'steps') return orders(i + 1) || (!l.blankBefore && kinds[i - 1] === 'do');
+    return (
+      state === 'food' &&
+      l.blankBefore &&
+      ingredients.length >= 2 &&
+      !ingredients.some((x) => /\.$/.test(x)) &&
+      orders(i + 1)
+    );
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -277,7 +302,7 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
         if (ingredients.length >= 2) gap = true;
         break;
       case 'food': {
-        const items = commaItems(l.text, headed && !ingredients.length);
+        const items = commaItems(l.text, headed && !ingredients.length && !l.bullet);
         // "3 EASY SUMMER DRINKS" above the first drink is no ingredient.
         if (
           !ingredients.length &&
@@ -327,11 +352,15 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
         }
         if (
           state === 'food' &&
-          headed &&
           l.number === null &&
-          wordCount(l.text) <= 10 &&
           !/[.!]$/.test(l.text) &&
-          closed(i)
+          ((headed && wordCount(l.text) <= 10 && closed(i)) ||
+            // "Roast chicken" between two ingredients is one, too.
+            (namedLikeOrder(l.f) &&
+              !l.blankBefore &&
+              (kinds[i - 1] === 'food' || kinds[i - 1] === 'name') &&
+              (kinds[i + 1] === 'food' || kinds[i + 1] === 'name') &&
+              !lines[i + 1]!.blankBefore))
         ) {
           addFood(i, l.text);
           break;
@@ -344,7 +373,7 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
         } else early.push(i);
         break;
       case 'name': {
-        const items = commaItems(l.text, headed && !ingredients.length);
+        const items = commaItems(l.text, headed && !ingredients.length && !l.bullet);
         if (
           state === 'food' &&
           !ingredients.length &&
@@ -352,6 +381,21 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
           kinds[i + 1] === 'food'
         ) {
           first = i + 1;
+          break;
+        }
+        // "WET", "DRY": a part of the list, not something to put in.
+        if (
+          state === 'food' &&
+          l.blankBefore &&
+          ingredients.length &&
+          /\p{Lu}{3}/u.test(l.text) &&
+          !/[\p{Ll}\d]/u.test(l.text) &&
+          foodAhead(i + 1, 1)
+        )
+          break;
+        if (!items && isAmongSteps(i)) {
+          state = 'steps';
+          addStep(i, true);
           break;
         }
         if (state === 'food') {
@@ -389,6 +433,11 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
         if (items) {
           state = 'food';
           for (const x of items) addFood(i, x);
+          break;
+        }
+        if (isAmongSteps(i)) {
+          state = 'steps';
+          addStep(i, true);
           break;
         }
         const numbered = steps.length >= 2 && lines[steps[steps.length - 1]!.at]!.number !== null;
@@ -486,8 +535,9 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
       return null;
     return {
       title: findTitle(lines, kinds, told[0]!),
-      servings: readServings(lines.filter((_, i) => !told.includes(i))),
+      servings: readServings(lines.filter((_, i) => !told.includes(i))) ?? readServings(told.map((i) => lines[i]!)),
       minutes: null,
+      prepMinutes: 0,
       ingredients: [],
       steps: told.map((i) => withoutTail(lines[i]!.text)),
     };
@@ -501,10 +551,13 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
     .filter((l, i) => !l.noise && !(stepLines.has(i) && stepsHeaded))
     .map((l) => l.f)
     .join('\n');
+  const time = readTime(labels, talk.map((l) => l.f).join('\n'));
   return {
     title: findTitle(lines, kinds, at),
-    servings: readServings(talk),
-    minutes: readTime(labels, talk.map((l) => l.f).join('\n')),
+    // "Ergibt 4 Tassen." often closes the last step.
+    servings: readServings(talk) ?? readServings(lines.filter((_, i) => stepLines.has(i))),
+    minutes: time?.minutes ?? null,
+    prepMinutes: time?.prep ?? 0,
     ingredients: food,
     steps: chosen,
   };

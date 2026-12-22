@@ -4,7 +4,7 @@
  * mostly waiting carry a timer.
  */
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, Vibration, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -73,11 +73,13 @@ export default function CookScreen() {
         <Text style={[type.label, { flex: 1, textAlign: 'center' }]}>
           {t('cook.stepOf', { n: Math.min(index + 1, Math.max(total, 1)), total })}
         </Text>
-        <Chip
-          label={t('cook.ingredients')}
-          selected={showIngredients}
-          onPress={() => setShowIngredients((shown) => !shown)}
-        />
+        {recipe.ingredients.length > 0 ? (
+          <Chip
+            label={t('cook.ingredients')}
+            selected={showIngredients}
+            onPress={() => setShowIngredients((shown) => !shown)}
+          />
+        ) : null}
       </View>
 
       <View style={{ flexDirection: 'row', gap: 4, marginHorizontal: spacing.lg }}>
@@ -164,12 +166,14 @@ function StepTimer({ minutes }: { minutes: number }) {
   const [remaining, setRemaining] = useState(full);
   const [running, setRunning] = useState(false);
   const [finished, setFinished] = useState(false);
+  /** When it is over, by the clock: that goes on in the background, where no tick arrives. */
+  const end = useRef(0);
 
-  // The interval only ticks; reaching zero is handled below, so no side effect
-  // runs inside a state updater.
+  // The interval only shows how much is left; reaching zero is handled below.
   useEffect(() => {
     if (!running) return;
-    const timer = setInterval(() => setRemaining((r) => Math.max(0, r - 1)), 1000);
+    const show = () => setRemaining(Math.max(0, Math.round((end.current - Date.now()) / 1000)));
+    const timer = setInterval(show, 1000);
     return () => clearInterval(timer);
   }, [running]);
 
@@ -180,6 +184,11 @@ function StepTimer({ minutes }: { minutes: number }) {
     Vibration.vibrate([0, 400, 200, 400]);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
   }, [running, remaining]);
+
+  function start() {
+    end.current = Date.now() + remaining * 1000;
+    setRunning(true);
+  }
 
   function reset() {
     setRunning(false);
@@ -201,13 +210,13 @@ function StepTimer({ minutes }: { minutes: number }) {
           <Button
             label={t('cook.timer.start', { minutes })}
             icon={<PlayIcon color={colors.onAccent} />}
-            onPress={() => setRunning(true)}
+            onPress={start}
           />
         ) : null}
         {running ? <Button label={t('cook.timer.pause')} variant="quiet" onPress={() => setRunning(false)} /> : null}
         {paused ? (
           <>
-            <Button label={t('cook.timer.resume')} onPress={() => setRunning(true)} />
+            <Button label={t('cook.timer.resume')} onPress={start} />
             <Button label={t('cook.timer.reset')} variant="ghost" onPress={reset} />
           </>
         ) : null}
