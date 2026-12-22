@@ -147,6 +147,31 @@ describe.each(['which it was told', 'which it was not told'])('a server put back
     for (const phone of [ada, deniz]) expect(phone.note('note')).toBe('Tent\nSun cream\nPassports');
   });
 
+  it('keeps what one has put together from a note that another goes on writing from before', async () => {
+    const { serverUrl, inviteCode } = ada.active.share!;
+    const ece = await Phone.bought();
+    await ece.projects.join({ serverUrl, inviteCode, userName: 'Ece' });
+    ada.edit('notes', { id: 'note', title: 'Packing', body: 'Tent' });
+    await allSync(ada, deniz, ece);
+    await backUp();
+
+    ada.edit('notes', { id: 'note', body: 'Tent\nPassports' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await goOn(ece);
+    ece.edit('notes', { id: 'note', body: 'Tent\nSun cream' });
+    await ece.sync();
+    await deniz.sync();
+    deniz.edit('notes', { id: 'note', body: 'Tent\nSun cream\nRope' });
+    await putBack();
+
+    await ada.sync();
+    await ece.sync();
+    await allSync(deniz, ada, ece);
+    for (const phone of [ada, deniz, ece]) {
+      expect(String(phone.note('note')).split('\n').sort()).toEqual(['Passports', 'Rope', 'Sun cream', 'Tent']);
+    }
+  });
+
   it('keeps what two have written in a note the backup did not have, whoever sends it first', async () => {
     await backUp();
     ada.edit('notes', { id: 'note', title: '', body: 'Tent' });

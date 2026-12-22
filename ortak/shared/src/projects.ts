@@ -394,8 +394,8 @@ class SentNotes {
    * no answer has. Lines are not that telling: they can have the same one.
    */
   baseOf(origin: ProjectRecord | undefined, theirs: ProjectRecord): ProjectRecord | undefined {
-    const sent = this.versions.get(theirs.id);
-    if (!origin || !sent) return origin;
+    if (!origin) return origin;
+    const sent = (this.versions.get(theirs.id) ?? []).filter((version) => version.basedOn === origin.updatedAt);
     const arrived = Object.keys(BLANK_NOTE).filter((field) => sent.some((version) => same(version[field], theirs[field])));
     return { ...origin, ...Object.fromEntries(arrived.map((field) => [field, theirs[field]])) };
   }
@@ -445,7 +445,8 @@ function withBothChanges(
   const before = origin ? String(origin.body ?? '') : commonText(here, there);
   both.body = mergeText(before, here, there, (line) => ownLines.includes(ours.id, line));
   if (same(both, theirs)) return null;
-  return { ...withinLimits('notes', both), updatedAt: Math.max(ours.updatedAt, theirs.updatedAt + 1) };
+  // Later than both, because others may know either of them by when it was written.
+  return { ...withinLimits('notes', both), updatedAt: Math.max(ours.updatedAt, theirs.updatedAt) + 1 };
 }
 
 /**

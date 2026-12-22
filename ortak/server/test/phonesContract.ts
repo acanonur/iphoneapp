@@ -529,6 +529,38 @@ export function phonesContract(server: { url: () => string }): void {
       }
     });
 
+    it('does not put back a pin that somebody else has taken off, after answers were lost', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Tent' });
+      await settle(ada, deniz);
+
+      let answers = 0;
+      deniz.reception.beforePushArrives = () => {
+        if (answers-- === 0) throw new ApiError('No reception', 0);
+      };
+      deniz.edit('notes', { id: 'n1', body: 'Tent\nSocks' });
+      await deniz.sync();
+      await ada.sync();
+      ada.edit('notes', { id: 'n1', pinned: true });
+      await ada.sync();
+
+      // He hears of the pin, and what he sends next has it as well.
+      answers = 1;
+      deniz.edit('notes', { id: 'n1', body: 'Tent\nSocks\nHats' });
+      await deniz.sync();
+      expect(deniz.active.entities.notes.n1!.pinned).toBe(true);
+      await ada.sync();
+      ada.edit('notes', { id: 'n1', pinned: false });
+      await ada.sync();
+
+      deniz.reception.beforePushArrives = () => undefined;
+      deniz.edit('notes', { id: 'n1', body: 'Tent\nSocks\nHats\nKeys' });
+      await settle(deniz, ada);
+      for (const phone of [ada, deniz]) {
+        expect(phone.active.entities.notes.n1).toMatchObject({ pinned: false, body: 'Tent\nSocks\nHats\nKeys' });
+      }
+    });
+
     it('remembers over a restart what a note was before it was changed', async () => {
       const { ada, deniz } = await together();
       ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Tent\nHats' });
