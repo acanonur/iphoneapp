@@ -48,12 +48,11 @@ export interface ParsedTag {
   leaf: string;
 }
 
+/** By itself `toLowerCase` makes something of "İ" that is not the "i" others type. */
+const lowerCase = (text: string) => text.replace(/İ/g, 'i').toLowerCase();
+
 export function normaliseTag(raw: string): string {
-  return raw
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/^\/+|\/+$/g, '')
-    .toLowerCase();
+  return lowerCase(raw.trim().replace(/\s+/g, ' ').replace(/^\/+|\/+$/g, ''));
 }
 
 /** Expand "a/b/c" into ["a", "a/b", "a/b/c"]. */
@@ -217,7 +216,7 @@ export interface BacklinkIndex {
 export function buildBacklinkIndex(notes: readonly LinkableNote[]): BacklinkIndex {
   const byTitle = new Map<string, string>();
   for (const note of notes) {
-    const key = note.title.trim().toLowerCase().replace(/\s+/g, ' ');
+    const key = lowerCase(note.title.trim()).replace(/\s+/g, ' ');
     if (key && !byTitle.has(key)) byTitle.set(key, note.id);
   }
 
@@ -228,7 +227,7 @@ export function buildBacklinkIndex(notes: readonly LinkableNote[]): BacklinkInde
   for (const note of notes) {
     const targets = parseWikiLinks(`${note.title}\n${note.body}`);
     for (const link of targets) {
-      const key = link.target.toLowerCase().replace(/\s+/g, ' ');
+      const key = lowerCase(link.target).replace(/\s+/g, ' ');
       const targetId = byTitle.get(key);
 
       if (!targetId) {
