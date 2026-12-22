@@ -186,9 +186,9 @@ export function recordsToShare(entities: MovableEntities, identity: MoveIdentity
   return carryOver(everythingIn(entities), identity);
 }
 
-/** The same for edits that never reached a project its owner is back in. */
-export function recordsToResend(pending: MovableEntities, identity: MoveIdentity): CarriedRows {
-  return carryOver(everythingIn(pending), identity, () => true);
+/** The same for what somebody still has of their own who is back in a project. */
+export function recordsToResend(theirs: MovableEntities, identity: MoveIdentity): CarriedRows {
+  return carryOver(everythingIn(theirs), identity, () => true);
 }
 
 function everythingIn(entities: MovableEntities): Rows {
