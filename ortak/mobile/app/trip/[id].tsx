@@ -119,7 +119,8 @@ export default function TripScreen() {
             for (const [kind, rows] of Object.entries(all)) {
               projects.edit(store.project.id, kind as keyof typeof all, [], rows.map((row) => row.id));
             }
-            navigation.goBack();
+            // Unless something has been shared since, and is on top of this.
+            if (navigation.isFocused()) navigation.goBack();
           },
         },
       ],

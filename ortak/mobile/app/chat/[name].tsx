@@ -39,7 +39,11 @@ export default function ChatScreen() {
         {
           text: 'Delete',
           style: 'destructive',
-          onPress: () => void archive.remove?.(chatName).then(() => router.back()),
+          onPress: async () => {
+            await archive.remove?.(chatName);
+            // Unless something has been shared since, and is on top of this.
+            if (navigation.isFocused()) router.back();
+          },
         },
       ]);
 
