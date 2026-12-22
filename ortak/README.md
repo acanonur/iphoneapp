@@ -473,7 +473,10 @@ The first run needs permission: System Settings → Privacy & Security →
 Automation → allow your terminal to control Notes.
 
 It's **one direction** — Hane → Notes. Editing the copy in Notes doesn't come
-back, and the next run overwrites it. Hane stays the original.
+back, and the next run overwrites it. Hane stays the original. What is deleted in
+Hane stays in Notes.
+
+Set it up on one Mac only. A second one would make copies of its own.
 
 ### A token for a script
 
