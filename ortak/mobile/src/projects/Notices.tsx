@@ -175,7 +175,7 @@ export function NextStep() {
     <Offer
       hint={`invite:${project.id}`}
       title={isShared(project) ? 'Nobody else has joined yet' : 'It is just you in here'}
-      body={`The people you invite see everything in ${project.name}, and nothing of your other projects.`}
+      body={`The people you invite see everything in ${project.name}, but not your other projects.`}
     >
       <Button
         label={isShared(project) ? 'Show the invite' : 'Invite someone'}

@@ -65,12 +65,16 @@ after `"STORE_URL":`, save, and run the setup again.
 
 Nothing at first. The free plan has an allowance for each day, for everybody
 together: 100,000 rows written, and 100,000 requests. A new to-do, plan or expense
-is five rows, a tick four, and opening the app none. By our estimate (December
-2026) that is enough for about a thousand households with twenty changes a day
+is six rows, a tick five, and opening the app none. By our estimate (December
+2026) that is enough for about eight hundred households with twenty changes a day
 each. Sharing when you are busy writes four rows for every appointment of the next
 two months, and after that only what changes. When the allowance is used up,
 sharing pauses until midnight UTC. Nothing is lost: the phones keep what has
 changed, and send it once it goes on.
+
+A single project cannot use it up for everybody. After 20,000 rows in one day,
+the phones in that project keep what else changes there until midnight UTC, and
+all the others go on.
 
 Move to the paid plan before it comes to that. It is $5 a month, and less than $20
 with ten thousand such households, both before tax. Along with it, set
@@ -104,8 +108,9 @@ nothing else: who asked for what is not written down, and the privacy policy
 says so.
 
 **Somebody has lost their phone.** Another person in the project takes them out
-in its settings and invites them again. If they were the only one in it, the
-invite code still lets them join, on the new phone.
+in its settings and invites them again. In a ledger they can then be matched with
+who they were before. If they were the only one in the project, the invite code
+still lets them join, on the new phone.
 
 **Somebody wants a project deleted** and has no phone to do it with. They send
 you its invite code. Join with it, look whether they are the only one in there,

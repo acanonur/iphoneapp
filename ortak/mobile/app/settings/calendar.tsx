@@ -178,7 +178,7 @@ export default function CalendarSettingsScreen() {
                   <Text style={typography.body}>Also show what it is</Text>
                   <Text style={typography.tiny}>
                     {settings.shareBusyTitles
-                      ? 'They can read the titles.'
+                      ? 'They can read the titles, except for plans in your other projects.'
                       : 'They only see that you are busy.'}
                   </Text>
                 </View>

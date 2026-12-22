@@ -244,7 +244,9 @@ Turkish.
   A supermarket basement, a plane or a Turkish holiday on roaming changes
   nothing; the queue flushes when there's signal again.
 - **Conflicts** resolve last-writer-wins on the timestamp of the device that
-  made the edit, with tombstones so deletions actually propagate.
+  made the edit, with tombstones so deletions actually propagate. The text of a
+  note is put together line by line instead, so that two people who write in it
+  at the same time both keep their lines.
 - **Realtime** is just a nudge over a WebSocket ("the project is at revision N") —
   the data still moves through the normal pull. Losing the socket is a non-event.
 - **Two hosts, one set of rules.** What a shared project does is written once, in
@@ -416,6 +418,20 @@ cp data/ortak.db ~/hane-backup.db
 npm start
 ```
 
+To put the copy back, stop the server and paste this, which starts it again:
+
+```bash
+cd ~/hane-app/ortak/server
+rm -f data/ortak.db-wal data/ortak.db-shm
+cp ~/hane-backup.db data/ortak.db
+npm start
+```
+
+Then open Hane on every phone, before anybody adds something new. The phones
+notice, fetch everything again, and send what the copy did not have. Two things are
+as they were when it was made: what was deleted since then is back, and whoever has
+joined since then has to join again.
+
 Two things work only with a server of your own: chats you import into a shared
 project are kept there for everybody in it, and notes can be fetched as plain
 text.
@@ -518,8 +534,10 @@ the chores in that project. New ledgers have it on them, so tap it off under
 
 **Sharing when you are busy is opt-in, and times only by default.** You choose
 which of your calendars count, for each project, and titles stay private unless
-you turn them on. A phone looks again every half hour while Hane is open, and when
-you come back to it after more than five minutes. It sends only what has changed.
+you turn them on. Plans that Hane has copied there from your other projects count
+as well, but what they are is never sent. A phone looks again every half hour while
+Hane is open, and when you come back to it after more than five minutes. It sends
+only what has changed.
 
 **Tasks sort themselves.** A to-do is in exactly one bucket, decided by its
 dates: due today or overdue → Today; dated later → Upcoming; no dates → Anytime;
@@ -537,7 +555,9 @@ workshop 19:00-21:00
 spor 18:00 2 saat
 ```
 
-Anything with no date in it becomes a to-do instead of an appointment.
+Anything with no date in it becomes a to-do instead of an appointment. On the
+to-do list the same words say when something is due, and a place in them goes
+into its notes.
 
 **Search folds the characters SQLite won't.** `remove_diacritics` handles ş, ğ,
 ö, ü and ç, but not the Turkish dotless **ı** — which is exactly the character
@@ -556,9 +576,11 @@ project. Only a server of your own can keep one archive for everybody.
 
 **Leaving takes your things with you, if you want.** Whoever leaves a shared
 project chooses whether what they added stays for the others. The times at which
-they were busy go either way. A ledger they started stays as long as other
-people's expenses are in it, and their name stays next to what they paid and what
-they owe. When the last one leaves, the project is deleted from where it was kept.
+they were busy go either way. What the others have worked on too stays either way: a
+note they wrote in, a chore they ticked off, a ledger they have used. The ledger
+stays complete, with the leaver's name, expenses and payments, or nobody could see
+any more who owes whom. When the last one leaves, the project is deleted from where
+it was kept.
 
 ---
 
