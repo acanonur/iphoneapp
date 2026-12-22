@@ -68,6 +68,15 @@ describe('what stays a to-do, with every word', () => {
       'Zahnarzt im Januar 10 Uhr', 'dentist 31 april 10am', 'dentist 24th 3pm', 'am 5. Zahnarzt 9 Uhr', "24'ünde 10:00 diş",
       "friday's meeting 10am", 'cumaya 15:00 dişçi', 'every weekday 7am run',
     ],
+    'days that go with some other week': [
+      'dentist friday week', 'dentist a week on friday 9am', 'dentist two weeks from friday', 'dentist two weeks from today 10am',
+      'dentist the friday after next', 'dentist the first friday in january', 'dentist friday 10am next week', 'the following friday 8pm',
+      'call Ben friday in a week or two', 'dentist friday in a month', 'Zahnarzt übernächsten Freitag', 'Zahnarzt Freitag übernächste Woche',
+      'Zahnarzt eine Woche nach Freitag', 'nächste Woche Zahnarzt Freitag 10 Uhr', 'jeden ersten Montag 18 Uhr', 'öbür cuma diş',
+      'haftaya bugün diş', 'cumadan iki hafta sonra diş', 'geçen hafta cuma 10:00',
+      // The one before those weeks, or the one after them.
+      'dentist in two weeks on monday', 'Kontrolle in 4 Wochen am Montag', 'So in zwei Wochen Brunch',
+    ],
     'short days with something else than a time behind them': [
       'Do Elternabend 19 Uhr', 'Mi Schwimmen 17 Uhr', 'mi schwimmen 17 uhr', 'Sat dinner 8pm', 'Fr so um 8 Kino', 'Oma so um 15',
     ],
@@ -238,6 +247,28 @@ describe('days', () => {
     );
     const monday = { now: Date.UTC(2026, 11, 21, 8) };
     check({ 'next monday dentist': 'dentist | Mon 28 Dec', 'next friday dinner': 'dinner | Fri 01 Jan 2027' }, monday);
+  });
+
+  it('goes on by the weeks that stand next to a day', () => {
+    check({
+      'Zahnarzt Freitag in zwei Wochen': 'Zahnarzt | Fri 08 Jan 2027',
+      'Zahnarzt Fr in 2 Wochen 9 Uhr': 'Zahnarzt | Fri 08 Jan 2027 09:00-10:00',
+      'Kontrolle heute in einer Woche': 'Kontrolle | Tue 29 Dec',
+      'Kontrolle heute in 14 Tagen': 'Kontrolle | Tue 05 Jan 2027',
+      'dentist friday in two weeks at 9': 'dentist | Fri 08 Jan 2027 09:00-10:00',
+      'dentist monday in 4 weeks': 'dentist | Mon 25 Jan 2027',
+      'dentist in two weeks on friday': 'dentist | Fri 08 Jan 2027',
+      'in 2 Wochen am Freitag um 9 Zahnarzt': 'Zahnarzt | Fri 08 Jan 2027 09:00-10:00',
+      'iki hafta sonra cuma saat 10 diş': 'diş | Fri 08 Jan 2027 10:00-11:00',
+      "check-up in three weeks' time": 'check-up | Tue 12 Jan 2027',
+      'friday of next week lunch': 'lunch | Fri 01 Jan 2027',
+      'Montag der nächsten Woche Zahnarzt': 'Zahnarzt | Mon 28 Dec',
+      // These weeks are part of the plan.
+      'every two weeks on friday 8pm': 'every two weeks | Fri 25 Dec 20:00-21:00',
+      'holiday from monday for two weeks': 'holiday from monday for two weeks | Mon 28 Dec',
+      'friday week 12 training plan': 'week 12 training plan | Fri 25 Dec',
+      'plan next week tomorrow 10am': 'plan next week | Wed 23 Dec 10:00-11:00',
+    });
   });
 
   it('reads short names next to a time, or after a word like "next"', () => {
