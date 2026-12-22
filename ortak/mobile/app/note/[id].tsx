@@ -122,6 +122,7 @@ export default function NoteScreen() {
    * does not wait for a pause, though, so leaving saves whatever is left.
    */
   const unsaved = useRef<(() => void) | null>(null);
+  const wrote = useRef(false);
 
   useEffect(() => {
     if (!note || (title === note.title && body === note.body)) {
@@ -133,6 +134,7 @@ export default function NoteScreen() {
       // Deleted from under us, it is not coming back because of a last word.
       if (projects.get(projectId)?.entities.notes[note.id]) {
         projects.edit(projectId, 'notes', [{ id: note.id, title, body }]);
+        wrote.current = true;
       }
     };
     unsaved.current = save;
@@ -143,9 +145,14 @@ export default function NoteScreen() {
   useEffect(
     () => () => {
       unsaved.current?.();
-      // One that is left empty is not worth finding again.
-      const left = id ? projects.get(projectId)?.entities.notes[id] : undefined;
-      if (left && !left.title && !left.body) projects.edit(projectId, 'notes', [], [left.id]);
+      // One that is left empty is not worth finding again. Unless it is somebody
+      // else's: they may have just opened it, and be about to write.
+      const project = projects.get(projectId);
+      const left = id ? project?.entities.notes[id] : undefined;
+      if (!project || !left || left.title || left.body) return;
+      if (wrote.current || left.createdBy === project.user.id) {
+        projects.edit(projectId, 'notes', [], [left.id]);
+      }
     },
     [id, projectId],
   );
@@ -282,11 +289,11 @@ export default function NoteScreen() {
           ) : (
             <>
               <Muted>
-                Tie this note to a calendar entry and it turns up with the day — prep before, and
-                what was decided after.
+                Attach this note to a plan and you will find it there in the calendar: what to
+                prepare before, and what was decided after.
               </Muted>
               <Button
-                label="Attach to a calendar entry"
+                label="Attach to a plan"
                 variant="secondary"
                 onPress={() => setLinking(true)}
                 style={{ marginTop: spacing.sm }}

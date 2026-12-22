@@ -176,6 +176,36 @@ describe('days', () => {
     });
   });
 
+  it('takes "next" for the week that begins on the coming Monday', () => {
+    check({
+      'next monday dentist': 'dentist | Mon 28 Dec',
+      'next tuesday dentist': 'dentist | Tue 29 Dec',
+      'next sunday brunch': 'brunch | Sun 03 Jan 2027',
+      'gelecek pazartesi diş': 'diş | Mon 28 Dec',
+      'nächsten Montag Zahnarzt': 'Zahnarzt | Mon 28 Dec',
+      // The number says which one.
+      'next friday 25th dinner': 'dinner | Fri 25 Dec',
+      'next friday the 25th dinner': 'dinner | Fri 25 Dec',
+      'next friday 1st dinner': 'dinner | Fri 01 Jan 2027',
+      'next friday 1 dinner': 'dinner | Fri 01 Jan 2027',
+    });
+    const weekend = { now: Date.UTC(2026, 11, 26, 8) };
+    check({ 'next wednesday dentist': 'dentist | Wed 30 Dec', 'next saturday dentist': 'dentist | Sat 02 Jan 2027' }, weekend);
+    const sunday = { now: Date.UTC(2026, 11, 27, 8) };
+    check(
+      {
+        // Tomorrow would be called tomorrow.
+        'next monday dentist': 'dentist | Mon 04 Jan 2027',
+        'monday next week dentist': 'dentist | Mon 28 Dec',
+        'next tuesday dentist': 'dentist | Tue 29 Dec',
+        'next sunday brunch': 'brunch | Sun 03 Jan 2027',
+      },
+      sunday,
+    );
+    const monday = { now: Date.UTC(2026, 11, 21, 8) };
+    check({ 'next monday dentist': 'dentist | Mon 28 Dec', 'next friday dinner': 'dinner | Fri 01 Jan 2027' }, monday);
+  });
+
   it('reads short names next to a time, or after a word like "next"', () => {
     check({
       'so 10:00 Brunch': 'Brunch | Sun 27 Dec 10:00-11:00',

@@ -81,8 +81,8 @@ describe('parseQuickAdd — dates', () => {
     expect(iso(parse('dentist wednesday 15:00').startsAt)).toBe('2025-08-20T15:00:00.000Z');
   });
 
-  it('treats "next <weekday>" as the following week', () => {
-    expect(iso(parse('dentist next wednesday 15:00').startsAt)).toBe('2025-08-27T15:00:00.000Z');
+  it('treats "next <weekday>" as the one in the week that begins on Monday', () => {
+    expect(iso(parse('dentist next wednesday 15:00').startsAt)).toBe('2025-08-20T15:00:00.000Z');
   });
 
   it('reads numeric dates day-first by default', () => {
@@ -135,7 +135,7 @@ describe('parseQuickAdd — Turkish and German', () => {
   });
 
   it('parses a Turkish weekday with "gelecek"', () => {
-    expect(iso(parse('gelecek çarşamba 15:00 toplantı').startsAt)).toBe('2025-08-27T15:00:00.000Z');
+    expect(iso(parse('gelecek çarşamba 15:00 toplantı').startsAt)).toBe('2025-08-20T15:00:00.000Z');
   });
 
   it('parses a Turkish time suffix', () => {
@@ -155,7 +155,7 @@ describe('parseQuickAdd — Turkish and German', () => {
 
   it('parses "übermorgen" and German weekdays', () => {
     expect(iso(parse('übermorgen 10:00 Termin').startsAt)).toBe('2025-08-18T10:00:00.000Z');
-    expect(iso(parse('nächsten mittwoch 15:00 Termin').startsAt)).toBe('2025-08-27T15:00:00.000Z');
+    expect(iso(parse('nächsten mittwoch 15:00 Termin').startsAt)).toBe('2025-08-20T15:00:00.000Z');
   });
 
   it('parses German durations', () => {

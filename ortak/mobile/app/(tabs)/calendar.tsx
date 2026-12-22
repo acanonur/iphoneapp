@@ -14,7 +14,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { findFreeSlots, type Interval } from '../../../shared/src/availability.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { deviceOffset } from '../../../shared/src/localTime.js';
-import type { BusyBlock, EventItem } from '../../../shared/src/types.js';
+import type { BusyBlock, EventItem, NoteItem } from '../../../shared/src/types.js';
 import { askForCalendar } from '../../src/calendar/deviceCalendar.js';
 import { useBusyTimes } from '../../src/calendar/useBusyTimes.js';
 import { useCopyTrouble } from '../../src/calendar/useDeviceCopies.js';
@@ -36,7 +36,7 @@ import {
   Seg,
   TextTabs,
 } from '../../src/ui/components.js';
-import { SearchIcon, TrashIcon, UsersIcon } from '../../src/ui/icons.js';
+import { FileTextIcon, SearchIcon, TrashIcon, UsersIcon } from '../../src/ui/icons.js';
 import {
   colors,
   clockTime,
@@ -271,21 +271,35 @@ function EventRow({
       </Pressable>
 
       {expanded ? (
-        <Button
-          label={store.alone ? 'Remove this plan' : 'Remove for everyone'}
-          variant="ghost"
-          onPress={() => store.remove('events', event.id)}
-          icon={<TrashIcon size={13} color={colors.accent700} />}
-          style={{
-            minHeight: 32,
-            marginTop: spacing.sm,
-            marginLeft: TIME_WIDTH + spacing.md,
-            alignSelf: 'flex-start',
-          }}
-        />
+        <View style={{ marginTop: spacing.sm, marginLeft: TIME_WIDTH + spacing.md, alignItems: 'flex-start' }}>
+          <AttachedNotes eventId={event.id} />
+          <Button
+            label={store.alone ? 'Remove this plan' : 'Remove for everyone'}
+            variant="ghost"
+            onPress={() => store.remove('events', event.id)}
+            icon={<TrashIcon size={13} color={colors.accent700} />}
+            style={{ minHeight: 32 }}
+          />
+        </View>
       ) : null}
     </View>
   );
+}
+
+function AttachedNotes({ eventId }: { eventId: string }) {
+  const router = useRouter();
+  const notes = useRecords<NoteItem>('notes').filter((note) => note.linkedEventId === eventId);
+
+  return notes.map((note) => (
+    <Button
+      key={note.id}
+      label={note.title || 'Untitled'}
+      variant="ghost"
+      onPress={() => router.push(`/note/${note.id}`)}
+      icon={<FileTextIcon size={13} color={colors.accent700} />}
+      style={{ minHeight: 32 }}
+    />
+  ));
 }
 
 /**

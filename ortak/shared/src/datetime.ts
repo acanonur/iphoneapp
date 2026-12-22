@@ -635,17 +635,22 @@ function findDayWord(reading: Reading, today: number): FoundDay | null {
     if (always === 's' && name!.length < 5) continue;
     if (name! in SHORT_WEEKDAYS && !isShortDay(reading, found)) continue;
     const weekday = ALL_WEEKDAYS[name as keyof typeof ALL_WEEKDAYS]!;
-    let ahead = (weekday - weekdayOf(today) + 7) % 7;
-    if (week ?? week2) {
-      // The one in the week that begins on the coming Monday.
+    const coming = (weekday - weekdayOf(today) + 7) % 7;
+    const isNext = IS_NEXT.test(before);
+    let ahead = coming;
+    if ((week ?? week2) || isNext) {
+      // The one in the week that begins on the coming Monday. Only that nobody
+      // says "next monday" on a Sunday when they mean tomorrow.
       ahead = ((8 - weekdayOf(today)) % 7 || 7) + ((weekday + 6) % 7);
-    } else if (IS_NEXT.test(before) || (ahead === 0 && IS_COMING.test(before))) {
-      ahead += 7;
+      if (isNext && ahead === 1) ahead += 7;
+    } else if (coming === 0 && IS_COMING.test(before)) {
+      ahead = 7;
     }
     const at = today + ahead * DAY;
     // "friday 25th" says it twice, and may mean one further away. "friday 25" has to be the coming one.
     const number = /^,?\s+(?:the\s+|den\s+)?(\d{1,2})(st|nd|rd|th|\.)?(?=[\s,]|$)/.exec(reading.after(found));
-    const same = number && nextWithNumber(at, Number(number[1]), 7, number[2] ? 62 : 0);
+    const same =
+      number && nextWithNumber(today + coming * DAY, Number(number[1]), 7, number[2] ? 62 : ahead - coming);
     if (same) {
       const span = { start: found.start, end: found.end + number[0].length };
       if (!reading.isAmount(span)) return { ...span, at: same, kind: 'weekday', more: MORE_DAYS.test(reading.after(span)) };

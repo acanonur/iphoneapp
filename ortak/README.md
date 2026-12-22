@@ -65,7 +65,7 @@ maps onto the code.
 | 📅 **Calendar** | Type "dinner with Deniz friday 8pm @ Trattoria" and it becomes a plan. Choose a calendar once, and it is also a real event in **your own** calendar app: Apple Calendar on the iPhone, Google Calendar on Android. Filter by context (Home / Work / Family). |
 | 🔎 **Find a time for us** | Proposes times when all of you are genuinely free, going by the real calendars of everyone who shares when they are busy. Tap one to plan it. |
 | 📊 **Your day** | A visual timeline where the **gaps** are as clear as the bookings. It includes when the others are busy, so you can see they are in the office until five, and what you have on in your other projects. |
-| 📝 **Notes** | Notes that everybody in the project can edit, with nested `#ev/tamirat` tags, `[[wiki links]]` and backlinks, and notes you can attach to a calendar entry. Two taps send a copy to Apple Notes, and a Mac script does it automatically. |
+| 📝 **Notes** | Notes that everybody in the project can edit, with nested `#ev/tamirat` tags, `[[wiki links]]` and backlinks, and notes you can attach to a plan, to find them there. Two taps send a copy to Apple Notes, and a Mac script does it automatically. |
 | ✅ **To-dos** | Today / Upcoming / Anytime / Someday, sorted by dates rather than filed by hand, with start dates that hide work you can't begin yet. Ticking something off shows up on the other phone with who did it. Optionally copied into Apple Reminders. |
 | 🔁 **Chores** | The jobs that come round again — bins, laundry, the bathroom. Ticking one schedules the next and hands the turn to the next person. A bar in each person's colour shows who actually did what over the last 30 days, weighted by how big the job is. |
 | 🛒 **Shopping** | Live: while you're both in the shop, each tick appears on the other phone within a second, and you can see the other person is there. Prices with a total, and suggestions from what you usually buy. |
@@ -98,7 +98,7 @@ Its "best-of features worth adopting" list is implemented here:
 | Structured | Visual timeline where gaps are visible | **Your day** on the home screen |
 | Craft | Backlinks between documents | `[[Wiki links]]`, with "linked from" on every note |
 | Bear | Markdown with nested tags | `#ev/tamirat` files under both `ev` and `ev/tamirat` |
-| Agenda | Notes tied to calendar entries | "Attach to a calendar entry" on any note |
+| Agenda | Notes tied to calendar entries | "Attach to a plan" on any note |
 | Craft / Agenda | Real-time collaboration | The whole app |
 
 Deliberately **not** adopted, following the survey's own feature-bloat warning
