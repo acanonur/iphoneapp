@@ -68,7 +68,7 @@ describe('what stays a to-do, with every word', () => {
       'Fotos 20.08.2019 sortieren', 'Oma 2.10.45', 'renew passport 2025', 'yesterday', 'dentist yesterday 3pm', 'Zahnarzt gestern 15 Uhr',
       'dün 15:00 dişçi', 'dün akşam yemek', 'dinner last night 8pm', 'call last monday 10am', 'letzten Freitag 20 Uhr Essen',
       'geçen cuma 20:00 yemek', 'two days ago 3pm', 'vor 2 Tagen um 15 Uhr', 'iki gün önce 15:00', 'concert 20.12.2026 20:00',
-      'photo 2019-12-24 18:30', 'concert december 20, 2026 8pm', 'dentist monday 21/12/2026 3pm', 'Ihr Termin: Montag, 14.12.2026, 9 Uhr',
+      'photo 2019-12-24 18:30', 'dentist 15-Dec-2026 3pm', 'concert december 20, 2026 8pm', 'dentist monday 21/12/2026 3pm', 'Ihr Termin: Montag, 14.12.2026, 9 Uhr',
       'Randevunuz: 14.12.2026 Pazartesi 09:00', 'Mon 21 Dec dentist 3pm', 'Monday December 21 dentist 3pm',
       'fridge broken since friday', 'krank seit Montag 8 Uhr', 'no internet since 3pm', 'geschlossen seit 1.12.',
       'Quittung von letztem Freitag', 'vorigen Montag Zahnarzt',

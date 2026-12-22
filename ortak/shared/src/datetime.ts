@@ -250,16 +250,18 @@ const NUMERIC_DATE = new RegExp(
 );
 const YEAR = '(?:\\s*,?\\s*(?<year>\\d{4})(?![\\d:.]\\d|\\d))?';
 const NTH = '(?:\\.|st|nd|rd|th)?';
+/** Between a day and its month: "16 august", "16th of august", "16-aug". */
+const OF = `(?:${NTH}\\s*(?:of\\s+)?|-)`;
 /** 16 august, 16. August, 16-Aug-2027, 3-5 january, from the 3rd to the 5th of january. */
 const DAY_AND_MONTH = new RegExp(
-  `${NUMBER}(?:(?<first>\\d{1,2})${NTH}\\s*(?:${DASH}|[/&]|to|bis|and|und|ve|ile|ila)\\s*(?:(?:the|zum|dem|den)\\s+)?)?(?<day>\\d{1,2})(?:${NTH}\\s*(?:of\\s+)?|-)(?<month>${anyOf(MONTHS)})(?:['’](?:de|da|te|ta))?${END}(?:\\.(?=[\\s,]|$))?(?:-(?=\\d{4}))?${YEAR}`,
+  `${NUMBER}(?:(?<first>\\d{1,2})${NTH}\\s*(?:${DASH}|[/&]|to|bis|and|und|ve|ile|ila)\\s*(?:(?:the|zum|dem|den)\\s+)?)?(?<day>\\d{1,2})${OF}(?<month>${anyOf(MONTHS)})(?:['’](?:de|da|te|ta))?${END}(?:\\.(?=[\\s,]|$))?(?:-(?=\\d{4}))?${YEAR}`,
   'gu',
 );
 /** august 16, which only English says: in Turkish and German the number would count what comes next. */
 const ENGLISH_MONTHS = 'january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept?|october|oct|november|nov|december|dec';
 const MONTH_AND_DAY = new RegExp(
   `${BEGIN}(?<month>${ENGLISH_MONTHS})\\.?\\s+` +
-    `(?<day>\\d{1,2})(?:st|nd|rd|th)?${END}(?!\\d|[:.]\\d)(?:\\s*(?:${DASH}|/|to|through|thru)\\s*(?<last>\\d{1,2})(?!\\d|[:.]\\d|${NTH}\\s*(?:of\\s+)?(?:${anyOf(MONTHS)})${END}))?${YEAR}`,
+    `(?<day>\\d{1,2})(?:st|nd|rd|th)?${END}(?!\\d|[:.]\\d)(?:\\s*(?:${DASH}|/|to|through|thru)\\s*(?<last>\\d{1,2})(?!\\d|[:.]\\d|${OF}(?:${anyOf(MONTHS)})${END}))?${YEAR}`,
   'gu',
 );
 /** "from 3 to 10 january" counts days. In "from 9 to 5 january 14" the month has a day of its own. */
@@ -304,7 +306,7 @@ const JOINT = `(?:[/&+,]|${UNTIL}|(?:and|und|ve|or|oder|veya|ile)(?=\\s))`;
 const AND_THEN = new RegExp(`^\\s*${JOINT}\\s*(?:(?:zum|the|de[rnm])\\s+)?`, 'u');
 /** "friday and saturday", "24.12.-27.12.", "8:00 and 20:00": a plan has one of them, the title says the rest. */
 const MORE_DAYS = new RegExp(
-  `${AND_THEN.source}(?:(?:${anyOf(ALL_WEEKDAYS)}|${anyOf(RELATIVE_DAYS)})${END}|\\d{1,2}(?:\\.(?:0?[1-9]|1[0-2])(?!\\d)|/\\d)|\\d{1,2}${NTH}\\s*(?:of\\s+)?(?:${anyOf(MONTHS)})${END}|(?:${ENGLISH_MONTHS})\\s+\\d)`,
+  `${AND_THEN.source}(?:(?:${anyOf(ALL_WEEKDAYS)}|${anyOf(RELATIVE_DAYS)})${END}|\\d{1,2}(?:\\.(?:0?[1-9]|1[0-2])(?!\\d)|/\\d)|\\d{1,2}${OF}(?:${anyOf(MONTHS)})${END}|(?:${ENGLISH_MONTHS})\\s+\\d)`,
   'u',
 );
 /** "Mo, Mi, " and "Di/", in front of the day that has the time behind it. */
@@ -352,7 +354,7 @@ const OTHER_WEEKS = [
 const OTHER_WEEK = new RegExp(`${BEGIN}(?:${OTHER_WEEKS})${END}`, 'u');
 /** What can only be a date, whether it is still to come, long gone, or does not exist. */
 const DATES = [
-  `\\d{1,2}(?:st|nd|rd|th|\\.)? (?:of )?(?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)})\\.? (?:\\d{1,2}(?:st|nd|rd|th)?,? )?(?:19|20)\\d\\d`,
+  `\\d{1,2}${OF}(?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)})\\.?[ -](?:\\d{1,2}(?:st|nd|rd|th)?,? )?(?:19|20)\\d\\d`,
   `(?:${ENGLISH_MONTHS})\\.? \\d{1,2}(?:st|nd|rd|th)?(?!(?: ?${DASH} ?\\d{1,2})?(?:[:.]\\d| ?(?:[ap]\\.?m|uhr|${UNITS})(?!\\p{L})))`,
   '\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}(?<mark>[-/.])\\d{1,2}\\k<mark>\\d{2,4}|\\d{1,2}\\.(?:0?[1-9]|1[0-2])\\.',
 ].join('|');
@@ -974,7 +976,7 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
     const { month, day, last, year } = found.groups;
     const at = dayOf(year, MONTHS[month!]!, Number(day), Math.max(Number(day), Number(last ?? 0)));
     if (at === null || AMOUNT.test(reading.after(found))) continue;
-    // "send Jan 3 photos": some of them are people too, and there are three of something.
+    // In "send Jan 3 photos" Jan is a person, and there are three of something.
     const isClear = !/^(?:jan|april|may|june|august)$/.test(month!) && !/^\s+\p{L}+s(?!\p{L})/u.test(reading.after(found));
     const isWithTime = isBeforeTime(reading, found) || hourBehind(reading, found) !== null || /^\s+in the\s/.test(reading.after(found));
     const isMeant = isClear || isWithTime || weekdayBeside(found) === weekdayOf(at) || reading.isFirst(found) || reading.isLast(found) || reading.isBeside(found) || isLed(found) || year !== undefined;
