@@ -449,7 +449,8 @@ fetches everything again and sends what the copy did not have. Some things are a
 they were when the copy was made:
 
 - What was deleted since then is back, now and then on one phone only.
-- Whoever has joined since then has to join again. What they had added comes along.
+- Whoever has joined since then has to join again. What they had added comes along,
+  except words in somebody else's note that nobody else had seen yet.
 - Whoever was taken out since then is in the project again, and the invite code is
   the old one. If that matters, open Hane on your own phone first, take them out
   again and make a new code.
