@@ -75,8 +75,9 @@ If you forget, the build stops with
 rather than building happily and dying at launch on a red screen reading
 `No script URL provided` / `unsanitizedScriptURLString = (null)`, which names
 nothing you could act on. The check is a build phase added by
-`plugins/withMetroCheck.js`; it runs the same probe the app itself runs, and
-Release builds skip it because they embed the bundle.
+`plugins/withMetroCheck.js`; it runs the same probe the app itself runs. Release
+builds skip it because they embed the bundle, and `npx expo run:ios` skips it
+because it starts Metro itself, after the build.
 
 Then in Xcode:
 
