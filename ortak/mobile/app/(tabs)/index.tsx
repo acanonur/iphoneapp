@@ -278,6 +278,7 @@ function glance(project: Project, now: number): string {
 function QuickAdd({ now }: { now: number }) {
   const upsert = useStore((state) => state.upsert);
   const project = useStore((state) => state.project);
+  const forEveryone = useStore((state) => !state.alone && !state.link.shutOut);
   const [draft, setDraft] = useState('');
   const [added, setAdded] = useState<{ projectId: string; text: string } | null>(null);
 
@@ -291,7 +292,7 @@ function QuickAdd({ now }: { now: number }) {
       setAdded({ projectId: project.id, text: `Added: ${describePlan(plan)}` });
     } else {
       upsert('tasks', newTodo(text));
-      setAdded({ projectId: project.id, text: 'Added to your to-dos' });
+      setAdded({ projectId: project.id, text: `Added to ${forEveryone ? 'the' : 'your'} to-dos` });
     }
     setDraft('');
   }
@@ -302,10 +303,13 @@ function QuickAdd({ now }: { now: number }) {
       ? '✅ Will be added as a to-do'
       : added?.projectId === project.id
         ? added.text
-        : 'With a date it goes in the calendar, without one on your to-do list.';
+        : forEveryone
+          ? undefined
+          : 'With a date it goes in the calendar, without one on your to-do list.';
 
   return (
     <Field
+      label={forEveryone ? `Shared with everyone in ${project.name}` : undefined}
       placeholder="“dentist friday 9am” or “buy stamps”"
       accessibilityLabel="Add a plan or a to-do"
       value={draft}
