@@ -9,6 +9,11 @@ import { newId } from '../util/id.js';
 
 export type PlanDraft = Pick<EventItem, 'title' | 'startsAt' | 'endsAt' | 'allDay' | 'location'>;
 
+/** Whether 12/9 is a day in December here, or one in September. */
+const DATE_ORDER = /^\D*11/.test(new Date(2026, 10, 22).toLocaleDateString(undefined, { day: 'numeric', month: 'numeric' }))
+  ? 'mdy'
+  : 'dmy';
+
 /**
  * The plan in "dinner friday 8pm @ Trattoria", or null if there is nothing to
  * say when it would be.
@@ -17,9 +22,10 @@ export function readPlan(text: string, now = Date.now()): PlanDraft | null {
   const { title, startsAt, endsAt, allDay, location } = parseQuickAdd(text, {
     now,
     utcOffsetMinutes: deviceOffset,
+    dateOrder: DATE_ORDER,
   });
   if (startsAt === null) return null;
-  return { title: title || text.trim(), startsAt, endsAt: endsAt ?? startsAt + 3600_000, allDay, location };
+  return { title, startsAt, endsAt: endsAt ?? startsAt + 3600_000, allDay, location };
 }
 
 export function newPlan(

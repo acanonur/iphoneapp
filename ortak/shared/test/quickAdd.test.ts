@@ -1,0 +1,338 @@
+/**
+ * What the box on Today makes of the things people type into it.
+ *
+ * A text it does not understand becomes a to-do and keeps every word, so the
+ * worst it can do is to see a date where there is none.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { parseQuickAdd, type QuickAddOptions } from '../src/datetime.js';
+
+/** Tuesday 22 December 2026 in Berlin, at this time of day. */
+const at = (hour: number, minute = 0) => Date.UTC(2026, 11, 22, hour - 1, minute);
+
+/** "title | Fri 25 Dec 20:00-21:00 | place", or "to-do" for a text that is left alone. */
+function read(text: string, options: QuickAddOptions = {}): string {
+  const plan = parseQuickAdd(text, { now: at(9), utcOffsetMinutes: 60, ...options });
+  if (plan.startsAt === null) {
+    expect(plan).toMatchObject({ title: text, location: null, matched: [] });
+    return 'to-do';
+  }
+  const [starts, ends] = [plan.startsAt, plan.endsAt!].map((moment) => new Date(moment + 3600_000).toUTCString());
+  const year = starts!.slice(12, 16);
+  const day = starts!.slice(0, 11).replace(',', '') + (year === '2026' ? '' : ` ${year}`);
+  const when = plan.allDay ? day : `${day} ${starts!.slice(17, 22)}-${ends!.slice(17, 22)}`;
+  return [plan.title, when, plan.location].filter((part) => part !== null).join(' | ');
+}
+
+function check(table: Record<string, string>, options?: QuickAddOptions): void {
+  const got = Object.fromEntries(Object.keys(table).map((text) => [text, read(text, options)]));
+  expect(got).toEqual(table);
+}
+
+describe('what stays a to-do, with every word', () => {
+  const lists: Record<string, string[]> = {
+    amounts: [
+      'buy 2 milk', '10 eggs', 'buy 1.5 l milk', '1/2 kg mince', '2.5 kg potatoes', 'buy 10-12 eggs', '1-2 lemons', '4 to 6 eggs',
+      'pick up 3.5 m cable', 'add 1/2 onion', 'bake 1/3 of the dough', 'send 1/2 of the money', '15.000 Schritte', 'do 20 pushups',
+      'do 10-12 pushups', 'do 12.5 km run', '30 min run', 'clean the oven 45 min', '2 saat ders çalış', 'bring 7 plates', '7 Tage Regen',
+      'call Jan 3 times', 'send Jan 3 photos', 'look at 3 flats', 'um 8 Euro billiger', 'so 10 Leute eingeladen',
+    ],
+    money: ['pay Cem 12.50', 'pay 12.50 €', 'pay 12.10 to Ben', 'kira 12.10', 'kira 15.000 TL', 'lamp 19.99'],
+    names: [
+      'room 12.05', 'read chapter 3-5', 'order size 38/40 shoes', 'size 42.10', 'update to iOS 27.3', 'version 2.10 release', '1.2.3',
+      'iPhone 18 case', 'vitamin b12', 'A 5 Hefte', '7up', 'E 5 tanken', 'call 0176 1234567', 'mail a@b.de', 'bus 7 am hauptbahnhof',
+      '24/7 support call', '9/11 docu', 'win 2-1', '5te Klasse Heft', 'work on the 3rd chapter', 'meeting with April', 'gift for May',
+    ],
+    'words that are also days': [
+      'buy sun cream', 'buy sat nav', 'arabayı sat', 'araba sat', 'projeyi sun', 'call mum so she knows', 'so schnell', 'I am so happy',
+      'So much to do', 'Do not forget milk', 'coffee per person', 'pay per month', 'per Mail', 'Mi Schwimmen', 'annemi ara',
+      "friday's party gift", "prepare tomorrow's lunch", "cuma'yı iptal et", 'get a Monday newspaper', 'photos from last friday',
+      'Fotos von gestern hochladen',
+    ],
+    'parts of the day': [
+      'morning run', 'buy morning coffee', 'evening dress to the cleaners', 'night light for the hall', 'buy night cream', 'gece kremi al',
+      'öğle yemeği', 'akşam yemeği yap', 'sabah koşusu', 'Mittag kochen', 'zu Abend essen', 'früh aufstehen', 'guten Morgen',
+      'jeden Morgen Tabletten', 'water plants every morning',
+    ],
+    'days gone by': ['Fotos 20.08.2019 sortieren', 'Oma 2.10.45', 'renew passport 2025', 'yesterday'],
+    'too vague': [
+      'weekend trip', 'next week dentist', 'christmas', 'in march', 'renew passport before march', 'water plants every day', 'lunch 12-13',
+      'kahve 3te', 'be home by 6', "saat 5'e kadar bitir", '2 saat sonra çay', 'ring the bell at Trattoria',
+    ],
+  };
+  for (const [name, texts] of Object.entries(lists)) {
+    it(name, () => {
+      check(Object.fromEntries(texts.map((text) => [text, 'to-do'])));
+    });
+  }
+});
+
+describe('times', () => {
+  it('reads them however they are written', () => {
+    check({
+      'annemi ara 15:00': 'annemi ara | Tue 22 Dec 15:00-16:00',
+      'Zahnarzt um 15 Uhr': 'Zahnarzt | Tue 22 Dec 15:00-16:00',
+      'Arzt 9.30 Uhr': 'Arzt | Tue 22 Dec 09:30-10:30',
+      'um 9 Uhr 30 Arzt': 'Arzt | Tue 22 Dec 09:30-10:30',
+      'Zahnarzt 9.30': 'Zahnarzt | Tue 22 Dec 09:30-10:30',
+      'maç 21.45': 'maç | Tue 22 Dec 21:45-22:45',
+      'Sport 19:00 h': 'Sport | Tue 22 Dec 19:00-20:00',
+      'pick up 3 pizzas 7pm': 'pick up 3 pizzas | Tue 22 Dec 19:00-20:00',
+      'flight TK1234 6:45': 'flight TK1234 | Wed 23 Dec 06:45-07:45',
+      'halb 9 Uhr Kita': 'Kita | Wed 23 Dec 08:30-09:30',
+      'halb 3 Zahnarzt': 'Zahnarzt | Tue 22 Dec 14:30-15:30',
+      'viertel vor 1 Essen': 'Essen | Tue 22 Dec 12:45-13:45',
+      'quarter to 9am standup': 'standup | Wed 23 Dec 08:45-09:45',
+      'half past 5 tea': 'tea | Tue 22 Dec 17:30-18:30',
+      'saat 3 buçukta diş': 'diş | Tue 22 Dec 15:30-16:30',
+      'saat 10 gibi ara': 'ara | Tue 22 Dec 10:00-11:00',
+      'meet Ben around 5pm': 'meet Ben | Tue 22 Dec 17:00-18:00',
+      '2 pm': '2 pm | Tue 22 Dec 14:00-15:00',
+    });
+  });
+
+  it('takes an hour with a small word for a time', () => {
+    check({
+      'meeting at 5 with Cem': 'meeting with Cem | Tue 22 Dec 17:00-18:00',
+      'saat 5te diş': 'diş | Tue 22 Dec 17:00-18:00',
+      "5'te toplantı": 'toplantı | Tue 22 Dec 17:00-18:00',
+      "5 o'clock tea": 'tea | Tue 22 Dec 17:00-18:00',
+      'friday at 5 dentist': 'dentist | Fri 25 Dec 17:00-18:00',
+      'yarın 3te kahve': 'kahve | Wed 23 Dec 15:00-16:00',
+      'call 5 people at 6': 'call 5 people | Tue 22 Dec 18:00-19:00',
+    });
+  });
+
+  it('guesses the half of the day from what is planned', () => {
+    check({
+      'dinner at 8': 'dinner | Tue 22 Dec 20:00-21:00',
+      'dinner 8:30': 'dinner | Tue 22 Dec 20:30-21:30',
+      'movie at 10': 'movie | Tue 22 Dec 22:00-23:00',
+      'birthday party at 11': 'birthday party | Tue 22 Dec 11:00-12:00',
+      'breakfast at 8': 'breakfast | Wed 23 Dec 08:00-09:00',
+      'friday at 9 dentist': 'dentist | Fri 25 Dec 09:00-10:00',
+      'dentist 3:30': 'dentist | Tue 22 Dec 15:30-16:30',
+      'dentist 03:30': 'dentist | Wed 23 Dec 03:30-04:30',
+      'flight 5:40': 'flight | Wed 23 Dec 05:40-06:40',
+      'operation 8:30': 'operation | Wed 23 Dec 08:30-09:30',
+      'ice cream 5:00': 'ice cream | Tue 22 Dec 17:00-18:00',
+    });
+    check(
+      {
+        'call at 9': 'call | Tue 22 Dec 21:00-22:00',
+        'at 8 Mia': 'Mia | Wed 23 Dec 08:00-09:00',
+        'gym 8:00': 'gym | Wed 23 Dec 08:00-09:00',
+      },
+      { now: at(20, 30) },
+    );
+  });
+
+  it('reads from when until when', () => {
+    check({
+      'lunch 12:00-13:00': 'lunch | Tue 22 Dec 12:00-13:00',
+      '8-10pm party': 'party | Tue 22 Dec 20:00-22:00',
+      '11-1pm lunch': 'lunch | Tue 22 Dec 11:00-13:00',
+      '10pm-2am party': 'party | Tue 22 Dec 22:00-02:00',
+      'Dienst 19:00-7:00': 'Dienst | Tue 22 Dec 19:00-07:00',
+      '8-10 Uhr Handwerker': 'Handwerker | Wed 23 Dec 08:00-10:00',
+      'von 9 bis 17 Uhr Kurs': 'Kurs | Tue 22 Dec 09:00-17:00',
+      'work from 9 to 5': 'work | Tue 22 Dec 09:00-17:00',
+      'between 2 and 4 plumber': 'plumber | Tue 22 Dec 14:00-16:00',
+      '14:00 ile 16:00 arası usta': 'usta | Tue 22 Dec 14:00-16:00',
+      '14.30-15.30 call': 'call | Tue 22 Dec 14:30-15:30',
+      'yoga 18:00 1 h 30 min': 'yoga | Tue 22 Dec 18:00-19:30',
+      'yoga 18:00 30 min early': 'yoga 30 min early | Tue 22 Dec 18:00-19:00',
+    });
+  });
+
+  it('does not take the German "am" for a morning', () => {
+    check({
+      'Treffen um 19:30 am Bahnhof': 'Treffen am Bahnhof | Tue 22 Dec 19:30-20:30',
+      'Treffen um 3 am Samstag': 'Treffen | Sat 26 Dec 15:00-16:00',
+      'Termin 7 am 24.12.': 'Termin 7 | Thu 24 Dec',
+      'gym 7 am': 'gym | Wed 23 Dec 07:00-08:00',
+    });
+  });
+});
+
+describe('days', () => {
+  it('reads them by name', () => {
+    check({
+      'call mum sunday': 'call mum | Sun 27 Dec',
+      'Freitag Oma': 'Oma | Fri 25 Dec',
+      'cuma günü saat 20:00 yemek': 'yemek | Fri 25 Dec 20:00-21:00',
+      'next friday dinner': 'dinner | Fri 01 Jan 2027',
+      'coming friday dinner': 'dinner | Fri 25 Dec',
+      'kommenden Freitag Oma': 'Oma | Fri 25 Dec',
+      'önümüzdeki cuma yemek': 'yemek | Fri 25 Dec',
+      'friday next week lunch': 'lunch | Fri 01 Jan 2027',
+      'haftaya salı diş': 'diş | Tue 29 Dec',
+      'morgen Müll rausbringen': 'Müll rausbringen | Wed 23 Dec',
+      'in 3 days call': 'call | Fri 25 Dec',
+      'in einer Woche Müll': 'Müll | Tue 29 Dec',
+      '2 hafta sonra kontrol': 'kontrol | Tue 05 Jan 2027',
+      friday: 'friday | Fri 25 Dec',
+    });
+  });
+
+  it('reads short names next to a time, or after a word like "next"', () => {
+    check({
+      'so 10:00 Brunch': 'Brunch | Sun 27 Dec 10:00-11:00',
+      'Do 18:00 Sport': 'Sport | Thu 24 Dec 18:00-19:00',
+      'Kindergeburtstag Sa 14-17 Uhr': 'Kindergeburtstag | Sat 26 Dec 14:00-17:00',
+      'yoga sun 9am': 'yoga | Sun 27 Dec 09:00-10:00',
+      'per 15:00 diş': 'diş | Thu 24 Dec 15:00-16:00',
+      'Fr 9.10 Arzt': 'Arzt | Fri 25 Dec 09:10-10:10',
+      'am Mi Schwimmen': 'Schwimmen | Wed 23 Dec',
+      'nächsten Di Zahnarzt': 'Zahnarzt | Tue 29 Dec',
+    });
+  });
+
+  it('reads them as numbers', () => {
+    check({
+      'party 22.12.': 'party | Tue 22 Dec',
+      '31.12 party': 'party | Thu 31 Dec',
+      'Zahnarzt am 3.5': 'Zahnarzt | Mon 03 May 2027',
+      'Fr, 25.12. Weihnachten': 'Weihnachten | Fri 25 Dec',
+      'Fr 8.01 Arzt': 'Arzt | Fri 08 Jan 2027',
+      'İş yemeği 25 aralık 19:00': 'İş yemeği | Fri 25 Dec 19:00-20:00',
+      'dentist on jan 3 with mia': 'dentist with mia | Sun 03 Jan 2027',
+      'Abendessen mit Jan 20:00': 'Abendessen mit Jan | Tue 22 Dec 20:00-21:00',
+      'dentist on the 24th at 3pm': 'dentist | Thu 24 Dec 15:00-16:00',
+      'Zahnarzt am 24. um 15 Uhr': 'Zahnarzt | Thu 24 Dec 15:00-16:00',
+      'Friday 25th dinner': 'dinner | Fri 25 Dec',
+      'wed 2 tickets': '2 tickets | Wed 23 Dec',
+      'birthday 29.2.': 'birthday | Tue 29 Feb 2028',
+    });
+  });
+
+  it('takes a number next to a day for the time', () => {
+    check({
+      'tomorrow 9.10 dentist': 'dentist | Wed 23 Dec 09:10-10:10',
+      'friday 10-12 workshop': 'workshop | Fri 25 Dec 10:00-12:00',
+      'friday 3-5 tea': 'tea | Fri 25 Dec 15:00-17:00',
+      'friday buy 10-12 eggs': 'buy 10-12 eggs | Fri 25 Dec',
+      'friday 2-3 beers': '2-3 beers | Fri 25 Dec',
+      'friday pay Cem 12.50': 'pay Cem 12.50 | Fri 25 Dec',
+    });
+  });
+
+  it('puts the month first where that is usual, if there is a slash', () => {
+    check({ 'party 12/9': 'party | Sun 12 Sep 2027' });
+    check(
+      { 'party 12/9': 'party | Thu 09 Dec 2027', 'party 25/12': 'party | Fri 25 Dec', 'party 24.12.': 'party | Thu 24 Dec' },
+      { dateOrder: 'mdy' },
+    );
+  });
+
+  it('keeps in the title what a plan has no place for', () => {
+    check({
+      'return books by friday': 'return books by friday | Fri 25 Dec',
+      'bis 15 Uhr Paket abholen': 'bis 15 Uhr Paket abholen | Tue 22 Dec 15:00-16:00',
+      'yarın akşama kadar rapor': 'akşama kadar rapor | Wed 23 Dec 19:00-20:00',
+      'book table for friday 8pm': 'book table for friday | Fri 25 Dec 20:00-21:00',
+      'yoga every friday 18:00': 'yoga every friday | Fri 25 Dec 18:00-19:00',
+      'freitags 18:00 Yoga': 'freitags Yoga | Fri 25 Dec 18:00-19:00',
+      'monday and wednesday yoga': 'monday and wednesday yoga | Mon 28 Dec',
+      'fri/sat trip': 'fri/sat trip | Fri 25 Dec',
+      'Urlaub 24.12.-27.12.': 'Urlaub 24.12.-27.12. | Thu 24 Dec',
+      'Urlaub 24.-27.12.': 'Urlaub 24.-27.12. | Thu 24 Dec',
+      'trip dec 28 - jan 3': 'trip dec 28 - jan 3 | Mon 28 Dec',
+      'pills 8:00 and 20:00': 'pills 8:00 and 20:00 | Wed 23 Dec 08:00-09:00',
+      'run 30 min tomorrow': 'run 30 min | Wed 23 Dec',
+      'pazar kahvaltısı': 'pazar kahvaltısı | Sun 27 Dec',
+    });
+  });
+});
+
+describe('parts of the day', () => {
+  it('reads them behind a day, and after a word like "this"', () => {
+    check({
+      'heute abend Kino': 'Kino | Tue 22 Dec 19:00-20:00',
+      'bu akşam sinema': 'sinema | Tue 22 Dec 19:00-20:00',
+      'akşam sinema': 'sinema | Tue 22 Dec 19:00-20:00',
+      'Freitag morgen Arzt': 'Arzt | Fri 25 Dec 09:00-10:00',
+      'Freitagabend Kino': 'Kino | Fri 25 Dec 19:00-20:00',
+      'çarşamba akşamı halı saha': 'halı saha | Wed 23 Dec 19:00-20:00',
+      'call at noon': 'call | Tue 22 Dec 12:00-13:00',
+      'Date night friday': 'Date night | Fri 25 Dec',
+      '20:00 akşam yemeği': 'akşam yemeği | Tue 22 Dec 20:00-21:00',
+    });
+  });
+
+  it('knows by them which eight is meant', () => {
+    check({
+      'movie tonight at 8': 'movie | Tue 22 Dec 20:00-21:00',
+      'tonight 8-10 cards': 'cards | Tue 22 Dec 20:00-22:00',
+      '8 in the evening call': 'call | Tue 22 Dec 20:00-21:00',
+      'abends um 8 Anruf': 'Anruf | Tue 22 Dec 20:00-21:00',
+      'yarın akşam 8de yemek': 'yemek | Wed 23 Dec 20:00-21:00',
+      "yarın sabah 8'de kahvaltı": 'kahvaltı | Wed 23 Dec 08:00-09:00',
+      'gece 3 uçuş': 'uçuş | Wed 23 Dec 03:00-04:00',
+    });
+    check({ 'gece 3 uçuş': 'uçuş | Tue 22 Dec 03:00-04:00' }, { now: at(0, 30) });
+  });
+
+  it('means the rest of this evening when it is evening', () => {
+    check(
+      {
+        'tonight cards': 'cards | Tue 22 Dec 21:00-22:00',
+        'dinner at 8': 'dinner | Wed 23 Dec 20:00-21:00',
+        'tuesday 18:00 gym': 'gym | Tue 29 Dec 18:00-19:00',
+        'dienstag 21:00 gym': 'gym | Tue 22 Dec 21:00-22:00',
+        'party 22.12.': 'party | Tue 22 Dec',
+      },
+      { now: at(20, 30) },
+    );
+  });
+});
+
+describe('places', () => {
+  it('reads them behind an @, and at the end', () => {
+    check({
+      'dinner @ Mama Trattoria friday 8pm': 'dinner | Fri 25 Dec 20:00-21:00 | Mama Trattoria',
+      "dinner at Mia's friday 8pm": "dinner | Fri 25 Dec 20:00-21:00 | Mia's",
+      "dinner at Mia's friday with Ben": "dinner at Mia's with Ben | Fri 25 Dec",
+      'Essen bei Oma 18:00': 'Essen | Tue 22 Dec 18:00-19:00 | Oma',
+      'mail a@b.de tomorrow': 'mail a@b.de | Wed 23 Dec',
+    });
+  });
+
+  it('leaves no brackets and commas behind', () => {
+    check({
+      'party (friday 8pm)': 'party | Fri 25 Dec 20:00-21:00',
+      'dinner, friday 8pm, with Ben': 'dinner with Ben | Fri 25 Dec 20:00-21:00',
+      'Montag, 28.12., 9 Uhr Kita': 'Kita | Mon 28 Dec 09:00-10:00',
+    });
+  });
+});
+
+it('never loses a word, whatever is put together', () => {
+  const phrases =
+    'dinner with Mia and Ben|call mum|buy 2 milk|3 l milk|12.50 €|1/2|room 5|so|do|am|per|sat|sun cream|yemek|annemi ara|akşam yemeği|the|a|on|at|um|saat|every|by|bis|her|next|coming|this|bu|for|İş|-|,|(|)|and|friday|Freitag|cuma günü|Do|tomorrow|morgen|yarın|in 3 days|2 hafta sonra|next week|24.12.|24.12.2026|1.5|9.30|12/24|3 jan|jan 3|3-5 january|2026-12-24|on the 24th|8pm|19:00|15 Uhr|8-10pm|10:00-12:00|from 9 to 5|10-12|at 5|saat 5te|halb 9|morning|evening|akşam|gece|abends|tonight|2 hours|for 90 min|1 h 30 min|@ Mama Trattoria|at Bonanza|a@b.de|!|24/7|7'.split(
+      '|',
+    );
+  // What may go with a date, because it means nothing without one.
+  const small = new Set('on the am this bu next coming in at around'.split(' '));
+  const wordsOf = (text: string) =>
+    text
+      .replace(/İ/g, 'i')
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}.:/€'@]+/u)
+      .map((word) => word.replace(/^[.:/'@]+|[.:/']+$/g, ''))
+      .filter(Boolean);
+
+  let seed = 1;
+  const random = (below: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return Math.floor((seed / 2147483648) * below);
+  };
+  for (let round = 0; round < 5000; round++) {
+    const text = Array.from({ length: 1 + random(7) }, () => phrases[random(phrases.length)]).join(' ');
+    const { title, startsAt, endsAt, location, matched } = parseQuickAdd(text, { now: at(random(24)), utcOffsetMinutes: 60 });
+    const kept = wordsOf([title, location, ...matched.map((match) => match.text)].join(' '));
+    expect(wordsOf(text).filter((word) => !small.has(word) && !kept.includes(word)), text).toEqual([]);
+    if (startsAt !== null) expect(endsAt! - startsAt, text).toBeGreaterThan(0);
+  }
+});
