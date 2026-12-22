@@ -25,6 +25,7 @@ import {
   Text,
   TextInput,
   View,
+  type GestureResponderEvent,
   type TextInputProps,
   type TextStyle,
   type ViewStyle,
@@ -341,7 +342,7 @@ export function Tag({
 }: {
   label: string;
   selected?: boolean;
-  onPress?: () => void;
+  onPress?: (event: GestureResponderEvent) => void;
   variant?: 'neutral' | 'accent' | 'outline';
 }) {
   const palette = selected
@@ -507,6 +508,24 @@ export function TextTabs<T extends string>({
   );
 }
 
+/** When and where the last of these taps counted. */
+let lastTap = { at: 0, x: 0, y: 0 };
+
+/**
+ * For whatever goes away when it is tapped: the next thing slides under the
+ * finger, where the second half of a double tap would do the same to that one,
+ * and nothing would point it out.
+ */
+export function onceHere(act: () => void): (event: GestureResponderEvent) => void {
+  return ({ nativeEvent: { pageX, pageY } }) => {
+    const at = Date.now();
+    const again = Math.abs(at - lastTap.at) < 400 && Math.hypot(pageX - lastTap.x, pageY - lastTap.y) < 30;
+    if (again) return;
+    lastTap = { at, x: pageX, y: pageY };
+    act();
+  };
+}
+
 /** A round tick that fills with green when done. */
 export function TickBox({
   checked,
@@ -525,7 +544,7 @@ export function TickBox({
 }) {
   return (
     <Pressable
-      onPress={onPress}
+      onPress={onceHere(onPress)}
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityState={{ checked }}

@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { Alert, Pressable, Text, View, type AlertButton } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { memberName, memberColor, projects, useRecords, useStore } from '../store/useStore.js';
+import { askToDelete } from '../util/askToDelete.js';
 import { newId } from '../util/id.js';
 import { useNow } from '../util/useNow.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
@@ -117,7 +118,7 @@ export function ChoresList() {
     buttons.push({
       text: 'Delete',
       style: 'destructive',
-      onPress: () => store.remove('chores', chore.id),
+      onPress: () => askToDelete('Delete this chore?', chore.title, () => store.remove('chores', chore.id)),
     });
     buttons.push({ text: 'Cancel', style: 'cancel' });
 

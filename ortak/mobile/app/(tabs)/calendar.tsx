@@ -47,6 +47,7 @@ import {
   spacing,
   typography,
 } from '../../src/ui/theme.js';
+import { askToDelete } from '../../src/util/askToDelete.js';
 import { useNow } from '../../src/util/useNow.js';
 
 /** The contexts a Fantastical-style calendar set can filter to. */
@@ -276,7 +277,9 @@ function EventRow({
           <Button
             label={store.alone ? 'Remove this plan' : 'Remove for everyone'}
             variant="ghost"
-            onPress={() => store.remove('events', event.id)}
+            onPress={() =>
+              askToDelete('Remove this plan?', event.title, () => store.remove('events', event.id), 'Remove')
+            }
             icon={<TrashIcon size={13} color={colors.accent700} />}
             style={{ minHeight: 32 }}
           />

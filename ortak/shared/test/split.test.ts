@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocate, parseAmountToCents, formatCents, convert } from '../src/money.js';
+import { allocate, amountText, parseAmountToCents, formatCents, convert } from '../src/money.js';
 import {
   computeSplitShares,
   computeBalances,
@@ -105,6 +105,16 @@ describe('parseAmountToCents', () => {
   it('rejects junk', () => {
     expect(parseAmountToCents('')).toBeNull();
     expect(parseAmountToCents('abc')).toBeNull();
+  });
+});
+
+describe('amountText', () => {
+  it('writes an amount the way it is typed, and reads back as the same', () => {
+    expect(amountText(120)).toBe('1,20');
+    expect(amountText(1500, 'JPY')).toBe('1500');
+    for (const cents of [0, 5, 99, 250, 1099, 123400, 123456]) {
+      expect(parseAmountToCents(amountText(cents))).toBe(cents);
+    }
   });
 });
 

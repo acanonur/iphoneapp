@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { TabHeader } from '../../src/projects/ProjectPill.js';
 import { saveLink } from '../../src/store/links.js';
 import { memberName, useRecords, useStore } from '../../src/store/useStore.js';
+import { askToDelete } from '../../src/util/askToDelete.js';
 import { newId } from '../../src/util/id.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { addressIn } from '../../../shared/src/linkMetadata.js';
@@ -304,7 +305,9 @@ function LinkList() {
                 <Button
                   label="Remove"
                   variant="ghost"
-                  onPress={() => remove('links', link.id)}
+                  onPress={() =>
+                    askToDelete('Remove this link?', link.title || link.url, () => remove('links', link.id), 'Remove')
+                  }
                   style={{ minHeight: 28 }}
                 />
               </Row>
