@@ -24,6 +24,8 @@
  */
 
 import { Appearance } from 'react-native';
+import { deviceOffset } from '../../../shared/src/localTime.js';
+import { hasHour } from '../../../shared/src/todos.js';
 
 /**
  * The appearance the app launched in.
@@ -310,6 +312,16 @@ const HOUR = digitsAt(1) === digitsAt(13) ? 'numeric' : '2-digit';
 
 export function clockTime(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: HOUR, minute: '2-digit' });
+}
+
+/** The hour somebody wants to have it done by, if they said one. */
+export function dueHour(dueAt: number): string | null {
+  return hasHour(dueAt, deviceOffset) ? clockTime(dueAt) : null;
+}
+
+/** "tomorrow", or "tomorrow, 15:00". */
+export function dueInText(dueAt: number): string {
+  return [relativeDayInText(dueAt), dueHour(dueAt)].filter(Boolean).join(', ');
 }
 
 export function shortDateTime(ms: number): string {

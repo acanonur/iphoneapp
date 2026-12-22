@@ -22,11 +22,12 @@ import {
   type Bucket,
 } from '../../../shared/src/planning.js';
 import { closeShoppingRun, liveShoppingItems, shoppingSuggestions } from '../../../shared/src/shopping.js';
+import { dueOn } from '../../../shared/src/todos.js';
 import type { ShoppingItem, TaskItem } from '../../../shared/src/types.js';
 import { ChoresList } from '../../src/chores/ChoresList.js';
 import { TabHeader } from '../../src/projects/ProjectPill.js';
 import { count, nameList } from '../../src/projects/words.js';
-import { newTodo, readPlan, ticked } from '../../src/store/create.js';
+import { newTodo, readTodo, ticked } from '../../src/store/create.js';
 import { announcePresence } from '../../src/store/live.js';
 import { memberName, memberColor, projects, useRecords, useStore } from '../../src/store/useStore.js';
 import { askToDelete } from '../../src/util/askToDelete.js';
@@ -51,6 +52,7 @@ import {
 import { ArrowRightIcon, TrashIcon } from '../../src/ui/icons.js';
 import {
   colors,
+  dueInText,
   fonts,
   relativeDay,
   relativeDayInText,
@@ -139,13 +141,11 @@ function TodoList() {
   const view = chosen ?? (counts.today === 0 && counts.anytime > 0 ? 'anytime' : 'today');
 
   const text = draft.trim();
-  const dated = useMemo(() => (text ? readPlan(text, now) : null), [text, now]);
+  const dated = useMemo(() => (text ? readTodo(text, now) : null), [text, now]);
 
   function add() {
     if (!text) return;
-    // Without a time it is due in the morning, like a day chosen below.
-    const dueAt = dated?.allDay ? dated.startsAt + 9 * 3600_000 : dated?.startsAt;
-    upsert('tasks', newTodo(dated?.title ?? text, dueAt));
+    upsert('tasks', newTodo(text, dated ?? {}));
     setDraft('');
   }
 
@@ -159,7 +159,8 @@ function TodoList() {
   }
 
   function schedule(task: TaskItem, days: number | null) {
-    upsert('tasks', { ...task, dueAt: days === null ? null : startOfDayIn(days, now) + 9 * 3600_000 });
+    const dueAt = days === null ? null : dueOn(startOfDayIn(days, now), deviceOffset, task.dueAt);
+    upsert('tasks', { ...task, dueAt });
   }
 
   const bucketTabs = [
@@ -182,7 +183,11 @@ function TodoList() {
         onSubmitEditing={add}
         returnKeyType="done"
         maxLength={TEXT_LIMITS.tasks.title}
-        hint={dated ? `Due ${relativeDayInText(dated.startsAt)}` : undefined}
+        hint={
+          dated
+            ? [`Due ${dueInText(dated.dueAt)}`, ...(dated.notes?.split('\n') ?? [])].join(' · ')
+            : undefined
+        }
         containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
       />
 
@@ -278,7 +283,7 @@ function TaskRow({
                     overdue && { color: colors.danger, fontFamily: fonts.headingSemi },
                   ]}
                 >
-                  due {relativeDayInText(task.dueAt)}
+                  due {dueInText(task.dueAt)}
                 </Text>
               ) : null}
               {task.deferAt && task.deferAt > now ? (

@@ -24,7 +24,7 @@ import { memberColor, plansOf, projects, usePlans, useRecords, useStore } from '
 import { Avatars, Button, Card, Divider, Field, Muted, Row, TickBox } from '../../src/ui/components.js';
 import { SearchIcon, SettingsIcon } from '../../src/ui/icons.js';
 import { Timeline } from '../../src/ui/Timeline.js';
-import { clockTime, colors, fonts, relativeDay, spacing, typography } from '../../src/ui/theme.js';
+import { clockTime, colors, dueHour, fonts, relativeDay, spacing, typography } from '../../src/ui/theme.js';
 import { useNow } from '../../src/util/useNow.js';
 
 const TODOS_SHOWN = 5;
@@ -200,8 +200,14 @@ export default function TodayScreen() {
                       {task.title}
                     </Text>
                     {task.dueAt ? (
-                      <Text style={[typography.tiny, task.dueAt < dayStart && { color: colors.danger }]}>
-                        {relativeDay(task.dueAt)}
+                      <Text
+                        style={[
+                          typography.tiny,
+                          { textAlign: 'right' },
+                          task.dueAt < dayStart && { color: colors.danger },
+                        ]}
+                      >
+                        {[relativeDay(task.dueAt), dueHour(task.dueAt)].filter(Boolean).join('\n')}
                       </Text>
                     ) : null}
                   </Row>

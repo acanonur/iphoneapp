@@ -5,6 +5,7 @@ export * from './datetime.js';
 export * from './whatsapp.js';
 export * from './availability.js';
 export * from './planning.js';
+export * from './todos.js';
 export * from './timeline.js';
 export * from './tags.js';
 export * from './invite.js';
