@@ -36,16 +36,20 @@ import { colors, elevation, fonts, initials, radius, rules, spacing, typography 
 export function Screen({
   children,
   scroll = false,
+  noHeader = false,
   style,
 }: {
   children: ReactNode;
   scroll?: boolean;
+  /** There is no title bar above it that has made room for the status bar. */
+  noHeader?: boolean;
   style?: ViewStyle;
 }) {
   const content = scroll ? (
     <ScrollView
       contentContainerStyle={[{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }, style]}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       {children}
     </ScrollView>
@@ -54,20 +58,23 @@ export function Screen({
   );
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.screen} edges={noHeader ? ['top', 'left', 'right'] : ['left', 'right']}>
       {content}
     </SafeAreaView>
   );
 }
 
-/** The screen title bar: the serif title, and whatever belongs at the right. */
+/**
+ * The screen title bar: the serif title, and whatever belongs at the right,
+ * which is the first to be cut short when there is not room for both.
+ */
 export function ScreenHeader({ title, right }: { title: string; right?: ReactNode }) {
   return (
     <View style={styles.header}>
-      <Text style={[typography.title, { flex: 1 }]} numberOfLines={1}>
+      <Text style={[typography.title, { flexShrink: 1 }]} numberOfLines={1}>
         {title}
       </Text>
-      {right}
+      {right ? <View style={styles.headerRight}>{right}</View> : null}
     </View>
   );
 }
@@ -146,10 +153,12 @@ export function Muted({
 export function Card({
   children,
   onPress,
+  selected,
   style,
 }: {
   children: ReactNode;
   onPress?: () => void;
+  selected?: boolean;
   style?: ViewStyle;
 }) {
   // A caller's `borderColor` marks a card out — the offline warning, an error,
@@ -165,6 +174,7 @@ export function Card({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
+        accessibilityState={{ selected }}
         style={({ pressed }) => [styles.card, pressed && styles.cardPressed, style, marked]}
       >
         {children}
@@ -363,6 +373,8 @@ export function Tag({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
       style={({ pressed }) => [
         styles.tag,
         styles.tagTappable,
@@ -399,6 +411,8 @@ export function Seg<T extends string>({
           <Pressable
             key={option.value}
             onPress={() => onChange(option.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             style={({ pressed }) => [
               styles.segOpt,
               active && [{ backgroundColor: colors.surface }, elevation.card],
@@ -457,6 +471,8 @@ export function TextTabs<T extends string>({
           <Pressable
             key={tab.value}
             onPress={() => onChange(tab.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             style={[
               styles.textTab,
               { backgroundColor: active ? colors.text : colors.surfaceAlt },
@@ -494,11 +510,14 @@ export function TextTabs<T extends string>({
 export function TickBox({
   checked,
   onPress,
+  label,
   size = 22,
   hitSize = 36,
 }: {
   checked: boolean;
   onPress: () => void;
+  /** What it ticks, for VoiceOver. Only left out where the row around it says so. */
+  label?: string;
   size?: number;
   /** The tap target around it — 44 on the thumb side of a shopping list. */
   hitSize?: number;
@@ -507,6 +526,7 @@ export function TickBox({
     <Pressable
       onPress={onPress}
       accessibilityRole="checkbox"
+      accessibilityLabel={label}
       accessibilityState={{ checked }}
       style={{
         width: hitSize,
@@ -625,12 +645,16 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-end',
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
     paddingTop: 10,
     paddingBottom: 6,
   },
+  // Gets what the title leaves. Where that is too little to be of use, with
+  // large text, it goes below the title.
+  headerRight: { flexGrow: 1, flexBasis: 140, flexDirection: 'row', justifyContent: 'flex-end' },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,

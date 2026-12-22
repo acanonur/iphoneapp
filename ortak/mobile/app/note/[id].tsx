@@ -9,10 +9,19 @@ import { isShared } from '../../../shared/src/projects.js';
 import { memberName, projects, usePlans, useRecords, useStore } from '../../src/store/useStore.js';
 import { copyNote, noteTextUrl, openNotesApp, shareNote } from '../../src/notes/appleNotes.js';
 import { newId } from '../../src/util/id.js';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { parseTags, buildBacklinkIndex } from '../../../shared/src/tags.js';
 import type { NoteItem } from '../../../shared/src/types.js';
 import { Button, Card, Tag, Field, Muted, Row } from '../../src/ui/components.js';
-import { clockTime, colors, fonts, relativeDay, shortDateTime, spacing, typography } from '../../src/ui/theme.js';
+import {
+  clockTime,
+  colors,
+  fonts,
+  relativeDay,
+  relativeDayInText,
+  spacing,
+  typography,
+} from '../../src/ui/theme.js';
 
 export default function NoteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -147,7 +156,10 @@ export default function NoteScreen() {
     setExporting(false);
 
     if (outcome === 'shared') {
-      store.upsert('notes', { ...note!, id: note!.id, exportedAt: Date.now() });
+      // Nothing but this: the note may have changed, or gone, in the meantime.
+      if (projects.get(projectId)?.entities.notes[note!.id]) {
+        projects.edit(projectId, 'notes', [{ id: note!.id, exportedAt: Date.now() }]);
+      }
     } else if (outcome === 'failed') {
       Alert.alert('Could not open the share sheet', 'Try copying the note instead.');
     }
@@ -174,11 +186,18 @@ export default function NoteScreen() {
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }}
         keyboardShouldPersistTaps="handled"
       >
-        <Field placeholder="Title" value={title} onChangeText={setTitle} style={{ fontSize: 18, fontFamily: fonts.headingSemi }} />
+        <Field
+          placeholder="Title"
+          value={title}
+          onChangeText={setTitle}
+          maxLength={TEXT_LIMITS.notes.title}
+          style={{ fontSize: 18, fontFamily: fonts.headingSemi }}
+        />
         <Field
           placeholder="Write anything. #home/repairs files it, [[another note]] links it."
           value={body}
           onChangeText={setBody}
+          maxLength={TEXT_LIMITS.notes.body}
           multiline
           style={{ minHeight: 220 }}
         />
@@ -200,7 +219,7 @@ export default function NoteScreen() {
         ) : null}
 
         <Muted>
-          Last edited {shortDateTime(note.updatedAt)}
+          Last edited {relativeDayInText(note.updatedAt)}, {clockTime(note.updatedAt)}
           {store.alone ? '' : ` · started by ${memberName(store, note.createdBy) || 'someone who left'}`}
         </Muted>
 
@@ -220,6 +239,7 @@ export default function NoteScreen() {
               <Pressable
                 onPress={() => store.upsert('notes', { ...note, id: note.id, linkedEventId: null })}
                 hitSlop={8}
+                accessibilityRole="button"
               >
                 <Text style={{ color: colors.textFaint, fontSize: 12 }}>Detach</Text>
               </Pressable>
@@ -236,6 +256,7 @@ export default function NoteScreen() {
                       store.upsert('notes', { ...note, id: note.id, linkedEventId: event.id });
                       setLinking(false);
                     }}
+                    accessibilityRole="button"
                     style={{
                       padding: spacing.md,
                       borderRadius: 12,
@@ -275,7 +296,12 @@ export default function NoteScreen() {
               <View style={{ marginBottom: spacing.sm }}>
                 <Text style={typography.tiny}>Points at</Text>
                 {links.outgoing.map((target) => (
-                  <Pressable key={target.id} onPress={() => router.push(`/note/${target.id}`)} hitSlop={4}>
+                  <Pressable
+                    key={target.id}
+                    onPress={() => router.push(`/note/${target.id}`)}
+                    hitSlop={4}
+                    accessibilityRole="link"
+                  >
                     <Text style={{ color: colors.accent, fontSize: 14, paddingVertical: 2 }}>
                       → {target.title || 'Untitled'}
                     </Text>
@@ -288,7 +314,12 @@ export default function NoteScreen() {
               <View style={{ marginBottom: spacing.sm }}>
                 <Text style={typography.tiny}>Linked from</Text>
                 {links.incoming.map((source) => (
-                  <Pressable key={source.id} onPress={() => router.push(`/note/${source.id}`)} hitSlop={4}>
+                  <Pressable
+                    key={source.id}
+                    onPress={() => router.push(`/note/${source.id}`)}
+                    hitSlop={4}
+                    accessibilityRole="link"
+                  >
                     <Text style={{ color: colors.accent, fontSize: 14, paddingVertical: 2 }}>
                       ← {source.title || 'Untitled'}
                     </Text>
@@ -304,6 +335,7 @@ export default function NoteScreen() {
                   <Pressable
                     key={target}
                     hitSlop={4}
+                    accessibilityRole="button"
                     onPress={() => {
                       // Create the missing note with that exact title, so the
                       // link resolves the moment you come back.

@@ -288,6 +288,11 @@ export function relativeDay(ms: number, now = Date.now()): string {
   });
 }
 
+/** The same in the middle of a sentence: "today", but still "Friday". */
+export function relativeDayInText(ms: number, now = Date.now()): string {
+  return relativeDay(ms, now).replace(/^(?:Today|Tomorrow|Yesterday)$/, (day) => day.toLowerCase());
+}
+
 /** "Tue 8 Sep" — the secondary date shown beside a day heading. */
 export function shortDate(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, {

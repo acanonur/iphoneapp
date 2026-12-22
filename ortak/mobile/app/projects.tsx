@@ -21,6 +21,7 @@ export default function ProjectsScreen() {
             projects.activate(project.id);
             router.back();
           }}
+          selected={project.id === active.id}
           style={project.id === active.id ? { borderColor: colors.accent } : undefined}
         >
           <Row gap={spacing.md}>

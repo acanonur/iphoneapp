@@ -19,6 +19,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { NotAChatError, type ImportPreview } from '../../shared/src/chatArchive.js';
 import { ApiError } from '../../shared/src/client.js';
+import { TEXT_LIMITS } from '../../shared/src/limits.js';
 import { count, explain } from '../src/projects/words.js';
 import { projects, useStore } from '../src/store/useStore.js';
 import { Button, Card, Field, Tag, Muted, Row } from '../src/ui/components.js';
@@ -140,6 +141,7 @@ export default function ImportScreen() {
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.bg }}
       contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }}
+      automaticallyAdjustKeyboardInsets
     >
       <Card>
         <Text style={[typography.subheading, { marginBottom: spacing.sm }]}>How to get the file</Text>
@@ -170,6 +172,7 @@ export default function ImportScreen() {
             hint="Importing it again later under the same name adds only what is new."
             value={chatName}
             onChangeText={setChatName}
+            maxLength={TEXT_LIMITS.archiveMessages.chatName}
           />
 
           <Card>

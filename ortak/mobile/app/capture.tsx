@@ -9,8 +9,10 @@
 
 import { useEffect, useState } from 'react';
 import { Alert, Platform, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useNavigation, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
+import { TEXT_LIMITS, cutTo } from '../../shared/src/limits.js';
+import { pendingCount } from '../../shared/src/projects.js';
 import { explain } from '../src/projects/words.js';
 import { newTodo } from '../src/store/create.js';
 import { saveLink } from '../src/store/links.js';
@@ -30,9 +32,15 @@ const DESTINATIONS: { value: Destination; label: string }[] = [
   { value: 'archive', label: '💬 Keep message' },
 ];
 
+/** As much of a text as makes a readable to-do. */
+const TODO_TITLE_MAX = 120;
+/** How long to wait for word that the others have it. */
+const SEND_WAIT_MS = 2_500;
+
 export default function CaptureScreen() {
   const all = useStore((s) => s.projects);
   const router = useRouter();
+  const navigation = useNavigation();
   const { payload, clear } = useSharedPayload();
 
   const [projectId, setProjectId] = useState(() => projects.active.id);
@@ -76,8 +84,9 @@ export default function CaptureScreen() {
     switch (destination) {
       case 'link': {
         const url = extractUrl(body) ?? body;
+        const note = body === url ? null : cutTo(body, TEXT_LIMITS.links.note);
         // Kept already; only the title is still being looked up.
-        void saveLink(projectId, url, { title: name || null, note: body === url ? null : body });
+        void saveLink(projectId, url, { title: name || null, note });
         return;
       }
 
@@ -94,10 +103,13 @@ export default function CaptureScreen() {
           },
         ]);
 
-      case 'task':
-        return projects.edit(projectId, 'tasks', [
-          name ? { ...newTodo(name), notes: body } : newTodo(body.slice(0, 120)),
-        ]);
+      case 'task': {
+        const line = body.split('\n')[0]!.trimEnd();
+        const short = cutTo(line, TODO_TITLE_MAX);
+        const todo = newTodo(name || (short === line ? line : `${short.trimEnd()}…`));
+        // The title may already say it all.
+        return projects.edit(projectId, 'tasks', [{ ...todo, notes: todo.title === body ? null : body }]);
+      }
 
       case 'shopping': {
         const lines = body
@@ -141,13 +153,42 @@ export default function CaptureScreen() {
       Alert.alert('Could not save it', explain(error));
       return;
     }
-    Alert.alert('Saved', whoSeesIt(), [{ text: 'Done', onPress: () => router.back() }]);
+    Alert.alert('Saved', await whoSeesIt(), [
+      {
+        text: 'Done',
+        onPress: () => {
+          // Unless this was swiped away while it waited.
+          if (navigation.isFocused()) router.back();
+        },
+      },
+    ]);
   }
 
-  function whoSeesIt(): string {
+  /** It is with the others once it has been sent, and not before. */
+  async function whoSeesIt(): Promise<string> {
     const project = projects.get(projectId);
-    const onlyHere = destination === 'archive' && projects.archive(projectId).place === 'phone';
-    if (!project || onlyHere || project.members.length < 2) return 'It is on this phone.';
+    const place = destination === 'archive' ? projects.archive(projectId).place : null;
+    if (!project || place === 'phone' || project.members.length < 2) return 'It is on this phone.';
+
+    if (place !== 'server') {
+      const { refused } = project.share ?? {};
+      await Promise.race([
+        projects.sync(projectId),
+        new Promise((resolve) => setTimeout(resolve, SEND_WAIT_MS)),
+      ]);
+      const { online, problem, shutOut } = projects.link(projectId);
+      if (shutOut) return `It is only on this phone. You are not in ${project.name} any more.`;
+      if (!online) {
+        return `No connection right now. The others in ${project.name} will see it as soon as there is one.`;
+      }
+      const now = projects.get(projectId)!;
+      if (now.share?.refused !== refused) {
+        return `It is only on this phone. Today in ${project.name} says why the others will not see it.`;
+      }
+      if (problem || pendingCount(now) > 0) {
+        return `It is on this phone. The others in ${project.name} will see it once it has been sent.`;
+      }
+    }
     return `Everyone in ${project.name} can see it now.`;
   }
 
@@ -174,6 +215,7 @@ export default function CaptureScreen() {
         placeholder={destination === 'archive' ? 'Neighbours' : 'Give it a name'}
         value={title}
         onChangeText={setTitle}
+        maxLength={destination === 'archive' ? TEXT_LIMITS.archiveMessages.chatName : TEXT_LIMITS.notes.title}
       />
 
       <Field
@@ -181,6 +223,7 @@ export default function CaptureScreen() {
         placeholder="Paste or type anything"
         value={text}
         onChangeText={setText}
+        maxLength={TEXT_LIMITS.notes.body}
         multiline
         style={{ minHeight: 160 }}
       />

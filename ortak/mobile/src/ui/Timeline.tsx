@@ -123,6 +123,7 @@ function Block({
     return (
       <Pressable
         onPress={onPressGap ? () => onPressGap(block) : undefined}
+        accessibilityRole="button"
         style={({ pressed }) => ({
           height,
           borderRadius: radius.sm,
@@ -171,6 +172,7 @@ function Block({
   return (
     <Pressable
       onPress={onPressEvent && block.eventId ? () => onPressEvent(block.eventId!) : undefined}
+      accessibilityRole="button"
       style={({ pressed }) => ({
         height,
         borderRadius: radius.sm,

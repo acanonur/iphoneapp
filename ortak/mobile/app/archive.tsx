@@ -77,6 +77,7 @@ export default function ArchiveScreen() {
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <Muted style={{ marginBottom: spacing.md }}>
           {archive.place === 'phone'

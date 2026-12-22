@@ -12,6 +12,7 @@ import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { deviceOffset } from '../../../shared/src/localTime.js';
 import { parseAmountToCents, formatCents } from '../../../shared/src/money.js';
 import {
@@ -46,7 +47,15 @@ import {
   TickBox,
 } from '../../src/ui/components.js';
 import { ArrowRightIcon } from '../../src/ui/icons.js';
-import { colors, fonts, relativeDay, rules, spacing, typography } from '../../src/ui/theme.js';
+import {
+  colors,
+  fonts,
+  relativeDay,
+  relativeDayInText,
+  rules,
+  spacing,
+  typography,
+} from '../../src/ui/theme.js';
 
 const HALVES = [
   { value: 'todo' as const, label: 'To do' },
@@ -81,6 +90,7 @@ export default function ListsScreen() {
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
         {half === 'todo' ? <TodoList /> : half === 'chores' ? <ChoresList /> : <ShoppingList />}
@@ -131,7 +141,9 @@ function TodoList() {
 
   function add() {
     if (!text) return;
-    upsert('tasks', dated ? newTodo(dated.title, dated.startsAt) : newTodo(text));
+    // Without a time it is due in the morning, like a day chosen below.
+    const dueAt = dated?.allDay ? dated.startsAt + 9 * 3600_000 : dated?.startsAt;
+    upsert('tasks', newTodo(dated?.title ?? text, dueAt));
     setDraft('');
   }
 
@@ -167,7 +179,8 @@ function TodoList() {
         onChangeText={setDraft}
         onSubmitEditing={add}
         returnKeyType="done"
-        hint={dated ? `Due ${relativeDay(dated.startsAt)}` : undefined}
+        maxLength={TEXT_LIMITS.tasks.title}
+        hint={dated ? `Due ${relativeDayInText(dated.startsAt)}` : undefined}
         containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
       />
 
@@ -175,7 +188,7 @@ function TodoList() {
 
       {view === 'today' && counts.overdue > 0 ? (
         <NoticeCard kicker="Overdue" style={{ marginTop: spacing.lg }}>
-          {`${count(counts.overdue, 'thing')} past its date — still here rather than hidden.`}
+          {`${count(counts.overdue, 'thing')} past ${counts.overdue === 1 ? 'its' : 'their'} date — still here rather than hidden.`}
         </NoticeCard>
       ) : null}
 
@@ -236,46 +249,55 @@ function TaskRow({
 
   return (
     <View style={styles.itemRow}>
-      <TickBox checked={task.done} onPress={() => onToggle(task)} />
+      <TickBox label={task.title} checked={task.done} onPress={() => onToggle(task)} />
 
-      <Pressable
-        style={{ flex: 1, minWidth: 0, gap: 3 }}
-        onPress={() => setOpen((v) => !v)}
-        onLongPress={() =>
-          Alert.alert('Delete this to-do?', task.title, [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Delete', style: 'destructive', onPress: () => store.remove('tasks', task.id) },
-          ])
-        }
-      >
-        {/* The strike is a 2px accent rule — the system's rule weight, not a
-            text decoration, so it reads as the same mark used everywhere else. */}
-        <View style={{ alignSelf: 'flex-start' }}>
-          <Text style={[typography.body, task.done && { color: colors.textMuted }]}>{task.title}</Text>
-          {task.done ? <View style={styles.strike} /> : null}
-        </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Pressable
+          style={{ gap: 3 }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={() => setOpen((v) => !v)}
+          onLongPress={() =>
+            Alert.alert('Delete this to-do?', task.title, [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Delete', style: 'destructive', onPress: () => store.remove('tasks', task.id) },
+            ])
+          }
+        >
+          {/* The strike is a 2px accent rule — the system's rule weight, not a
+              text decoration, so it reads as the same mark used everywhere else. */}
+          <View style={{ alignSelf: 'flex-start' }}>
+            <Text style={[typography.body, task.done && { color: colors.textMuted }]}>{task.title}</Text>
+            {task.done ? <View style={styles.strike} /> : null}
+          </View>
 
-        {task.dueAt || (task.deferAt && task.deferAt > now) || by ? (
-          <Row gap={10} style={{ flexWrap: 'wrap' }}>
-            {task.dueAt ? (
-              <Text
-                style={[
-                  typography.tiny,
-                  overdue && { color: colors.danger, fontFamily: fonts.headingSemi },
-                ]}
-              >
-                due {relativeDay(task.dueAt)}
-              </Text>
-            ) : null}
-            {task.deferAt && task.deferAt > now ? (
-              <Text style={typography.tiny}>starts {relativeDay(task.deferAt)}</Text>
-            ) : null}
-            {by ? (
-              <Text style={typography.tiny}>
-                {task.done ? 'done by' : 'added by'} {by}
-              </Text>
-            ) : null}
-          </Row>
+          {task.dueAt || (task.deferAt && task.deferAt > now) || by || task.notes ? (
+            <Row gap={10} style={{ flexWrap: 'wrap' }}>
+              {task.dueAt ? (
+                <Text
+                  style={[
+                    typography.tiny,
+                    overdue && { color: colors.danger, fontFamily: fonts.headingSemi },
+                  ]}
+                >
+                  due {relativeDayInText(task.dueAt)}
+                </Text>
+              ) : null}
+              {task.deferAt && task.deferAt > now ? (
+                <Text style={typography.tiny}>starts {relativeDayInText(task.deferAt)}</Text>
+              ) : null}
+              {by ? (
+                <Text style={typography.tiny}>
+                  {task.done ? 'done by' : 'added by'} {by}
+                </Text>
+              ) : null}
+              {task.notes && !open ? <Text style={typography.tiny}>tap for more</Text> : null}
+            </Row>
+          ) : null}
+        </Pressable>
+
+        {open && task.notes ? (
+          <Text style={[typography.small, { marginTop: spacing.xs }]}>{task.notes}</Text>
         ) : null}
 
         {open && !task.done ? (
@@ -298,7 +320,7 @@ function TaskRow({
             </Row>
           </View>
         ) : null}
-      </Pressable>
+      </View>
     </View>
   );
 }
@@ -391,6 +413,7 @@ function ShoppingList() {
         onChangeText={setDraft}
         onSubmitEditing={() => add(draft)}
         returnKeyType="done"
+        maxLength={TEXT_LIMITS.shoppingItems.name}
         containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
       />
 
@@ -417,7 +440,7 @@ function ShoppingList() {
         <View style={{ marginTop: spacing.lg, borderTopWidth: rules.section, borderTopColor: colors.divider }}>
           {todo.map((item) => (
             <View key={item.id} style={[styles.itemRow, { alignItems: 'center' }]}>
-              <TickBox checked={false} onPress={() => toggle(item)} hitSize={44} />
+              <TickBox label={item.name} checked={false} onPress={() => toggle(item)} hitSize={44} />
               <Pressable
                 style={{ flex: 1, minWidth: 0, gap: 2 }}
                 onLongPress={() => store.remove('shoppingItems', item.id)}
@@ -449,7 +472,7 @@ function ShoppingList() {
 
           {got.map((item) => (
             <View key={item.id} style={[styles.itemRow, { alignItems: 'center' }]}>
-              <TickBox checked onPress={() => toggle(item)} hitSize={44} />
+              <TickBox label={item.name} checked onPress={() => toggle(item)} hitSize={44} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={[typography.body, { color: colors.textMuted }]}>{item.name}</Text>
                 {store.alone || !item.checkedBy ? null : (
@@ -463,7 +486,7 @@ function ShoppingList() {
                 defaultValue={item.priceCents != null ? String(item.priceCents / 100) : ''}
                 onEndEditing={(e) =>
                   store.upsert('shoppingItems', {
-                    ...item,
+                    id: item.id,
                     priceCents: parseAmountToCents(e.nativeEvent.text, currency),
                   })
                 }

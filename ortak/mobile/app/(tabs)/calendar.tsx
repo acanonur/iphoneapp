@@ -12,6 +12,7 @@ import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { findFreeSlots, type Interval } from '../../../shared/src/availability.js';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { deviceOffset } from '../../../shared/src/localTime.js';
 import type { BusyBlock, EventItem } from '../../../shared/src/types.js';
 import { askForCalendar } from '../../src/calendar/deviceCalendar.js';
@@ -58,11 +59,12 @@ export default function CalendarScreen() {
   const router = useRouter();
   const upsert = useStore((s) => s.upsert);
   const alone = useStore((s) => s.alone);
+  const projectId = useStore((s) => s.project.id);
   const events = usePlans();
   const now = useNow();
 
   const [draft, setDraft] = useState('');
-  const [activeSet, setActiveSet] = useState<string>('all');
+  const [chosenSet, setActiveSet] = useState<string>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
 
   /** Every context in use, so the filter row reflects reality rather than a guess. */
@@ -71,6 +73,8 @@ export default function CalendarScreen() {
     const names = [...new Set([...used, ...DEFAULT_SETS])];
     return [{ value: 'all', label: 'Everything' }, ...names.map((n) => ({ value: n, label: n }))];
   }, [events]);
+  // The next project may not have the one that was chosen in the last.
+  const activeSet = setTabs.some(({ value }) => value === chosenSet) ? chosenSet : 'all';
 
   const days = useMemo(() => {
     const upcoming = events
@@ -111,6 +115,7 @@ export default function CalendarScreen() {
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <Field
           label={alone ? 'Add a plan' : 'Add a plan for all of you'}
@@ -119,6 +124,7 @@ export default function CalendarScreen() {
           onChangeText={setDraft}
           onSubmitEditing={addPlan}
           returnKeyType="done"
+          maxLength={TEXT_LIMITS.events.title}
           hint={
             plan
               ? describePlan(plan)
@@ -131,7 +137,8 @@ export default function CalendarScreen() {
 
         <TextTabs tabs={setTabs} value={activeSet} onChange={setActiveSet} />
 
-        {alone ? null : <FindATime />}
+        {/* Keyed, so that times found for one project are not booked in another. */}
+        {alone ? null : <FindATime key={projectId} />}
 
         {days.length === 0 ? (
           <Text style={[typography.small, { marginTop: spacing.xl }]}>
@@ -391,7 +398,12 @@ function FindATime() {
         <Text style={typography.small}>There is no time in the next three weeks when all of you are free.</Text>
       ) : (
         <View>
-          <Field placeholder="What is it? (optional)" value={title} onChangeText={setTitle} />
+          <Field
+            placeholder="What is it? (optional)"
+            value={title}
+            onChangeText={setTitle}
+            maxLength={TEXT_LIMITS.events.title}
+          />
           {slots.map((slot) => (
             <Pressable
               key={slot.startsAt}

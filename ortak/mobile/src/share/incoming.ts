@@ -21,6 +21,7 @@
  */
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useShareIntent as useNativeShareIntent } from 'expo-share-intent';
 
@@ -39,30 +40,28 @@ export interface SharedPayload {
   source: string | null;
 }
 
-/** Pull a payload out of an `ortak://save?...` deep link. */
+/**
+ * Pull a payload out of an `ortak://save?...` deep link. One with nothing in it
+ * still counts: the capture screen opens empty, ready for pasting.
+ */
 export function parseShareUrl(incoming: string): SharedPayload | null {
   try {
-    const parsed = Linking.parse(incoming);
+    // Not `Linking.parse`: it decodes the text twice, and so gives up on any
+    // message with a % sign in it.
+    const { hostname, pathname, searchParams } = new URL(incoming);
     // `ortak://save?text=…` has no path at all: a custom scheme with no
     // authority puts "save" in the *hostname*, and only the triple-slashed
     // `ortak:///save` fills in the path. Reading the path alone rejected every
     // link the documented iOS Shortcut produces.
-    const segment = (parsed.path ?? parsed.hostname ?? '').replace(/^\/+/, '').toLowerCase();
+    const segment = (pathname.split('/').pop() || hostname).toLowerCase();
     if (segment !== 'save' && segment !== 'share') return null;
 
-    const params = parsed.queryParams ?? {};
-    const read = (key: string): string | null => {
-      const value = params[key];
-      if (typeof value === 'string') return value;
-      if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
-      return null;
+    return {
+      text: searchParams.get('text'),
+      url: searchParams.get('url'),
+      files: [],
+      source: searchParams.get('source'),
     };
-
-    const text = read('text');
-    const url = read('url');
-    if (!text && !url) return null;
-
-    return { text, url, files: [], source: read('source') };
   } catch {
     return null;
   }
@@ -157,7 +156,11 @@ export function useShareIntake(): void {
   useEffect(() => {
     let cancelled = false;
 
-    void Linking.getInitialURL().then((url) => {
+    void Linking.getInitialURL().then((initial) => {
+      // On an iPhone a link that launches the app is passed on a moment later
+      // (see plugins/withSceneLifecycle.js). If that was before anything here
+      // was listening, only expo-linking still knows it.
+      const url = initial ?? (Platform.OS === 'ios' ? Linking.getLinkingURL() : null);
       if (cancelled || !url) return;
       const parsed = parseShareUrl(url);
       if (parsed) publishPayload(parsed);

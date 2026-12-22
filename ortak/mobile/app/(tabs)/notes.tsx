@@ -15,6 +15,7 @@ import { TabHeader } from '../../src/projects/ProjectPill.js';
 import { saveLink } from '../../src/store/links.js';
 import { memberName, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { buildTagTree, expandedTags, plainText } from '../../../shared/src/tags.js';
 import type { LinkItem, NoteItem } from '../../../shared/src/types.js';
 import {
@@ -56,6 +57,7 @@ export default function NotesScreen() {
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
         {half === 'notes' ? <NoteList /> : <LinkList />}
@@ -68,7 +70,7 @@ function NoteList() {
   const store = useStore();
   const router = useRouter();
   const [query, setQuery] = useState('');
-  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [chosenTag, setTagFilter] = useState<string | null>(null);
 
   const notes = useRecords<NoteItem>('notes');
 
@@ -82,6 +84,18 @@ function NoteList() {
   }, [notes]);
 
   const tagTree = useMemo(() => buildTagTree([...tagsByNote.values()]), [tagsByNote]);
+
+  /** One chip per top-level tag plus its immediate children — deeper is noise in a row. */
+  const chips = tagTree.flatMap((node) => [
+    { path: node.path, label: `#${node.name}`, count: node.totalCount },
+    ...node.children.map((child) => ({
+      path: child.path,
+      label: `#${node.name}/${child.name}`,
+      count: child.totalCount,
+    })),
+  ]);
+  // The next project may not have the one that was chosen in the last.
+  const tagFilter = chips.some(({ path }) => path === chosenTag) ? chosenTag : null;
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -110,16 +124,6 @@ function NoteList() {
     });
     router.push(`/note/${id}`);
   }
-
-  /** One chip per top-level tag plus its immediate children — deeper is noise in a row. */
-  const chips = tagTree.flatMap((node) => [
-    { path: node.path, label: `#${node.name}`, count: node.totalCount },
-    ...node.children.map((child) => ({
-      path: child.path,
-      label: `#${node.name}/${child.name}`,
-      count: child.totalCount,
-    })),
-  ]);
 
   return (
     <View>
@@ -194,6 +198,7 @@ function NoteList() {
               <Pressable
                 key={note.id}
                 onPress={() => router.push(`/note/${note.id}`)}
+                accessibilityRole="button"
                 style={styles.noteRow}
               >
                 <Row gap={spacing.sm}>
@@ -260,6 +265,7 @@ function LinkList() {
         autoCorrect={false}
         keyboardType="url"
         returnKeyType="done"
+        maxLength={TEXT_LIMITS.links.url}
         hint={looking ? 'Fetching the title…' : undefined}
         containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
       />

@@ -14,9 +14,10 @@
 import { useState } from 'react';
 import { Alert, Pressable, Text, View, type AlertButton } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { memberName, memberColor, useRecords, useStore } from '../store/useStore.js';
+import { memberName, memberColor, projects, useRecords, useStore } from '../store/useStore.js';
 import { newId } from '../util/id.js';
 import { useNow } from '../util/useNow.js';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { dayStart, deviceOffset } from '../../../shared/src/localTime.js';
 import {
   choreBalance,
@@ -31,7 +32,7 @@ import {
 } from '../../../shared/src/chores.js';
 import type { Chore } from '../../../shared/src/types.js';
 import { Button, Card, Field, Kicker, MemberSquare, Muted, Row, Seg, Tag, TickBox } from '../ui/components.js';
-import { colors, fonts, radius, relativeDay, spacing, typography } from '../ui/theme.js';
+import { colors, fonts, radius, relativeDayInText, spacing, typography } from '../ui/theme.js';
 
 const INTERVALS: readonly (readonly [number, string])[] = [
   [1, 'Daily'],
@@ -92,23 +93,26 @@ export function ChoresList() {
   function openMenu(chore: Chore) {
     const buttons: AlertButton[] = [];
 
-    const undone = undoLastCompletion(chore, opts);
-    if (undone) {
+    // Somebody else may have ticked or deleted it while the menu was open.
+    const change = (by: (latest: Chore) => Partial<Chore> | null) => () => {
+      const latest = projects.active.entities.chores[chore.id] as unknown as Chore | undefined;
+      const changed = latest && by(latest);
+      if (changed) store.upsert('chores', { ...changed, id: chore.id });
+    };
+
+    if (chore.history.length > 0) {
       buttons.push({
         text: 'Undo last tick',
-        onPress: () => store.upsert('chores', { ...chore, ...undone }),
+        onPress: change((latest) => undoLastCompletion(latest, opts)),
       });
     }
 
     buttons.push({
       text: chore.paused ? 'Resume' : 'Pause',
-      onPress: () =>
-        store.upsert('chores', {
-          ...chore,
-          paused: !chore.paused,
-          // A chore resumed after a month away is due now, not a month overdue.
-          nextDueAt: chore.paused ? dayStart(now, deviceOffset) : chore.nextDueAt,
-        }),
+      onPress: change(() =>
+        // A chore resumed after a month away is due now, not a month overdue.
+        chore.paused ? { paused: false, nextDueAt: dayStart(now, deviceOffset) } : { paused: true },
+      ),
     });
     buttons.push({
       text: 'Delete',
@@ -122,7 +126,7 @@ export function ChoresList() {
       describeInterval(chore.everyDays),
       last &&
         (store.alone
-          ? `last done ${relativeDay(last.at).toLowerCase()}`
+          ? `last done ${relativeDayInText(last.at)}`
           : `last done by ${memberName(store, last.by) || 'someone'}`),
     ]
       .filter(Boolean)
@@ -190,6 +194,7 @@ export function ChoresList() {
         onChangeText={setDraft}
         onSubmitEditing={addChore}
         returnKeyType="done"
+        maxLength={TEXT_LIMITS.chores.title}
       />
 
       {draft.trim() ? (
@@ -288,8 +293,8 @@ function ChoreRow({
         borderTopColor: colors.dividerSoft,
       }}
     >
-      {chore.paused ? null : <TickBox checked={false} onPress={onTick} hitSize={44} />}
-      <Pressable style={{ flex: 1 }} onPress={onOpen} onLongPress={onOpen}>
+      {chore.paused ? null : <TickBox label={chore.title} checked={false} onPress={onTick} hitSize={44} />}
+      <Pressable style={{ flex: 1 }} onPress={onOpen} onLongPress={onOpen} accessibilityRole="button">
         <Text style={[typography.body, { fontFamily: fonts.headingSemi }]} numberOfLines={2}>
           {chore.title}
         </Text>

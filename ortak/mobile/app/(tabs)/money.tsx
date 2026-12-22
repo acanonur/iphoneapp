@@ -17,6 +17,7 @@ import { TabHeader } from '../../src/projects/ProjectPill.js';
 import { count } from '../../src/projects/words.js';
 import { projects, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { summarizeTrip, personalView } from '../../../shared/src/split.js';
 import { formatCents } from '../../../shared/src/money.js';
 import type { Expense, Settlement, Trip, TripMember } from '../../../shared/src/types.js';
@@ -110,6 +111,7 @@ export default function MoneyScreen() {
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         {alone || hasEveryday ? null : (
           <NoticeCard kicker="Everyday costs">
@@ -131,6 +133,7 @@ export default function MoneyScreen() {
           onChangeText={setName}
           onSubmitEditing={() => createTrip()}
           returnKeyType="done"
+          maxLength={TEXT_LIMITS.trips.name}
         />
 
         {rows.length > 0 ? <Kicker style={{ marginBottom: spacing.sm }}>Ledgers</Kicker> : null}

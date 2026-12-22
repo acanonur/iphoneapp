@@ -55,7 +55,7 @@ export default function RootLayout() {
   if (status === 'failed') {
     return (
       <SafeAreaProvider>
-        <Screen>
+        <Screen noHeader>
           <EmptyState
             title="Hane could not open"
             body="What is saved on this phone could not be read just now. Nothing has been deleted."

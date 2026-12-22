@@ -11,6 +11,7 @@ import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { count } from '../../src/projects/words.js';
 import { memberColor, memberName, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { summarizeTrip } from '../../../shared/src/split.js';
 import { formatCents, parseAmountToCents } from '../../../shared/src/money.js';
 import type { Expense, Settlement, SplitMode, Trip, TripMember } from '../../../shared/src/types.js';
@@ -105,6 +106,7 @@ export default function TripScreen() {
       style={{ flex: 1, backgroundColor: colors.bg }}
       contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
@@ -140,6 +142,7 @@ export default function TripScreen() {
             </Row>
             <Pressable
               hitSlop={8}
+              accessibilityRole="button"
               style={{ marginTop: spacing.sm }}
               onPress={() =>
                 Alert.alert(
@@ -182,7 +185,7 @@ export default function TripScreen() {
           <Row style={{ justifyContent: 'space-between' }}>
             <Row style={{ flex: 1 }}>
               <MemberSquare name={nameOf(balance.memberId)} color={colorOf(balance.memberId)} size={26} />
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text style={typography.body}>{nameOf(balance.memberId)}</Text>
                 <Text style={typography.tiny}>
                   paid {formatCents(balance.paidCents, trip.currency)} · used{' '}
@@ -218,6 +221,7 @@ export default function TripScreen() {
             onChangeText={setNewMember}
             onSubmitEditing={addGuest}
             returnKeyType="done"
+            maxLength={TEXT_LIMITS.tripMembers.name}
             containerStyle={{ marginBottom: 0 }}
           />
         </View>
@@ -237,7 +241,7 @@ export default function TripScreen() {
       {/* ---- Expenses ---- */}
       <Row style={{ justifyContent: 'space-between', marginTop: spacing.lg, marginBottom: spacing.sm }}>
         <Text style={typography.heading}>Expenses</Text>
-        <Pressable onPress={() => setShowAdd((v) => !v)} hitSlop={8}>
+        <Pressable onPress={() => setShowAdd((v) => !v)} hitSlop={8} accessibilityRole="button">
           <Text style={{ color: colors.accent, fontSize: 13, fontFamily: fonts.headingSemi }}>
             {showAdd ? 'Cancel' : '+ Add'}
           </Text>
@@ -283,6 +287,7 @@ export default function TripScreen() {
             </Row>
             <Pressable
               hitSlop={8}
+              accessibilityRole="button"
               style={{ marginTop: spacing.xs }}
               onPress={() =>
                 Alert.alert('Delete this expense?', expense.description, [
@@ -360,7 +365,12 @@ function AddExpense({
 
   return (
     <Card>
-      <Field placeholder="What was it?" value={description} onChangeText={setDescription} />
+      <Field
+        placeholder="What was it?"
+        value={description}
+        onChangeText={setDescription}
+        maxLength={TEXT_LIMITS.expenses.description}
+      />
       <Field
         placeholder={`Amount in ${trip.currency}`}
         value={amount}

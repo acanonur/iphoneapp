@@ -8,6 +8,7 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { deviceOffset } from '../../../shared/src/localTime.js';
 import { bucketTasks } from '../../../shared/src/planning.js';
 import { isShared, type Project } from '../../../shared/src/projects.js';
@@ -96,6 +97,7 @@ export default function TodayScreen() {
         ref={page}
         contentContainerStyle={{ padding: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xxl * 2 }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         refreshControl={
           store.projects.some(isShared) ? (
             <RefreshControl
@@ -187,6 +189,7 @@ export default function TodayScreen() {
                   {index > 0 ? <Divider style={{ marginVertical: 0 }} /> : null}
                   <Row style={{ paddingVertical: spacing.sm }} gap={spacing.md}>
                     <TickBox
+                      label={task.title}
                       checked={false}
                       onPress={() => {
                         void Haptics.selectionAsync();
@@ -303,6 +306,7 @@ function QuickAdd({ now }: { now: number }) {
       onChangeText={setDraft}
       onSubmitEditing={add}
       returnKeyType="done"
+      maxLength={TEXT_LIMITS.events.title}
       hint={hint}
     />
   );

@@ -3,7 +3,7 @@
  * and the way out.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { isShared, pendingCount } from '../../../shared/src/projects.js';
@@ -14,7 +14,7 @@ import { privacyUrl } from '../../src/store/service.js';
 import { projects, useStore } from '../../src/store/useStore.js';
 import { Button, Card, Divider, Field, MemberSquare, Muted, Row, Screen } from '../../src/ui/components.js';
 import { ChevronRightIcon } from '../../src/ui/icons.js';
-import { colors, shortDateTime, spacing, typography } from '../../src/ui/theme.js';
+import { clockTime, colors, relativeDayInText, spacing, typography } from '../../src/ui/theme.js';
 
 export default function SettingsScreen() {
   const { project, members, link, projects: all } = useStore();
@@ -29,13 +29,16 @@ export default function SettingsScreen() {
       <Text style={typography.heading}>{project.name}</Text>
       <Muted style={{ marginBottom: spacing.md }}>
         {describeProject(project, link)}
-        {shared && !link.shutOut && link.lastSyncAt ? ` · up to date ${shortDateTime(link.lastSyncAt)}` : ''}
+        {shared && !link.shutOut && link.lastSyncAt
+          ? ` · last updated ${relativeDayInText(link.lastSyncAt)}, ${clockTime(link.lastSyncAt)}`
+          : ''}
         {waiting > 0 ? ` · ${count(waiting, 'change')} waiting to be sent` : ''}
       </Muted>
 
       {project.personal || link.shutOut ? null : (
         <>
           <NameField
+            key={project.id}
             label="Name of the project"
             value={project.name}
             save={(name) => projects.rename(project.id, name)}
@@ -56,6 +59,7 @@ export default function SettingsScreen() {
 
       {link.shutOut ? null : (
         <NameField
+          key={project.id}
           label="Your name"
           placeholder="For the people you share a project with"
           value={project.user.name}
@@ -65,11 +69,21 @@ export default function SettingsScreen() {
       )}
 
       <Card style={{ marginTop: spacing.md, paddingVertical: spacing.xs, gap: 0 }}>
+        {project.personal ? (
+          <>
+            <GoTo
+              title="Invite someone"
+              detail="Personal is only for you, so start a project first"
+              onPress={() => router.push('/start')}
+            />
+            <Divider style={{ marginVertical: 0 }} />
+          </>
+        ) : null}
         <GoTo
           title="Your calendar"
           detail={
             calendarId || reminderListId
-              ? `${[calendarId && 'Plans', reminderListId && 'to-dos'].filter(Boolean).join(' and ')} are copied into your phone’s own apps`
+              ? `${!reminderListId ? 'Plans' : !calendarId ? 'To-dos' : 'Plans and to-dos'} are copied into your phone’s own apps`
               : 'See what is in Hane in your phone’s own apps too'
           }
           onPress={() => router.push('/settings/calendar')}
@@ -93,7 +107,7 @@ export default function SettingsScreen() {
   );
 }
 
-/** A name, saved when the keyboard goes away. */
+/** A name, saved when the keyboard goes away, or the screen does. */
 function NameField({
   value,
   save,
@@ -106,9 +120,15 @@ function NameField({
   save: (name: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(value);
+  const unsaved = useRef<(() => void) | null>(null);
 
-  async function finish() {
-    const name = draft.trim();
+  // Android does not end the editing when the back key closes the keyboard, nor
+  // when the screen is left.
+  useEffect(() => () => unsaved.current?.(), []);
+
+  async function finish(text: string) {
+    unsaved.current = null;
+    const name = text.trim();
     if (!name || name === value) return setDraft(value);
     try {
       await save(name);
@@ -122,8 +142,11 @@ function NameField({
     <Field
       {...props}
       value={draft}
-      onChangeText={setDraft}
-      onEndEditing={() => void finish()}
+      onChangeText={(text) => {
+        setDraft(text);
+        unsaved.current = () => void finish(text);
+      }}
+      onEndEditing={() => unsaved.current?.()}
       returnKeyType="done"
       maxLength={100}
     />

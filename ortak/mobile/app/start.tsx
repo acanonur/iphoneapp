@@ -57,7 +57,8 @@ export default function StartScreen() {
         placeholder="Home, a trip, a wedding…"
         value={name}
         onChangeText={setName}
-        onSubmitEditing={start}
+        // With something to bring along, there is still a question to answer below.
+        onSubmitEditing={offered.length > 0 ? undefined : start}
         returnKeyType="done"
         maxLength={100}
         autoFocus
@@ -73,9 +74,16 @@ export default function StartScreen() {
             {offered.map((group, index) => (
               <View key={group}>
                 {index > 0 ? <Divider style={{ marginVertical: 0 }} /> : null}
-                <Pressable onPress={() => toggle(group)} style={{ paddingVertical: spacing.sm }}>
+                <Pressable
+                  onPress={() => toggle(group)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: bring.includes(group) }}
+                  style={{ paddingVertical: spacing.sm }}
+                >
                   <Row gap={spacing.md}>
-                    <TickBox checked={bring.includes(group)} onPress={() => toggle(group)} />
+                    <View aria-hidden>
+                      <TickBox checked={bring.includes(group)} onPress={() => toggle(group)} />
+                    </View>
                     <Text style={[typography.body, { flex: 1 }]}>{count(counts![group], ...WHAT[group])}</Text>
                   </Row>
                 </Pressable>
