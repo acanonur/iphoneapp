@@ -410,6 +410,7 @@ describe('days', () => {
       'Urlaub 24.12.-27.12.': 'Urlaub 24.12.-27.12. | Thu 24 Dec',
       'Urlaub 24.-27.12.': 'Urlaub 24.-27.12. | Thu 24 Dec',
       'trip dec 28 - jan 3': 'trip dec 28 - jan 3 | Mon 28 Dec',
+      'trip december 24/25 7pm': 'trip december 24/25 | Thu 24 Dec 19:00-20:00',
       'pills 8:00 and 20:00': 'pills 8:00 and 20:00 | Wed 23 Dec 08:00-09:00',
       'run 30 min tomorrow': 'run 30 min | Wed 23 Dec',
       'pazar kahvaltısı': 'pazar kahvaltısı | Sun 27 Dec',
@@ -474,6 +475,10 @@ describe('parts of the day', () => {
       "her gece 3'te mama": 'her gece mama | Wed 23 Dec 03:00-04:00',
       'morning run at 7': 'morning run | Wed 23 Dec 07:00-08:00',
       'evening class friday at 7': 'evening class | Fri 25 Dec 19:00-20:00',
+      'evening dress friday at 10': 'evening dress | Fri 25 Dec 10:00-11:00',
+      'Abendessen morgen um 7': 'Abendessen | Wed 23 Dec 19:00-20:00',
+      'Nachtschicht Freitag um 10': 'Nachtschicht | Fri 25 Dec 22:00-23:00',
+      'Sonnabend um 9 Markt': 'Markt | Sat 26 Dec 09:00-10:00',
       "sabah koşusu 7'de": 'sabah koşusu | Wed 23 Dec 07:00-08:00',
       'evening train 6:20': 'evening train | Tue 22 Dec 18:20-19:20',
       // No such hour in that part of the day.
@@ -518,7 +523,7 @@ describe('places', () => {
 
 it('never loses a word, whatever is put together', () => {
   const phrases =
-    'dinner with Mia and Ben|call mum|buy 2 milk|3 l milk|12.50 €|1/2|room 5|so|do|am|per|sat|sun cream|yemek|annemi ara|akşam yemeği|the|a|on|at|um|saat|every|by|bis|her|next|coming|this|bu|for|İş|-|,|(|)|and|friday|Freitag|cuma günü|Do|tomorrow|morgen|yarın|in 3 days|2 hafta sonra|next week|24.12.|24.12.2026|1.5|9.30|12/24|3 jan|jan 3|3-5 january|2026-12-24|on the 24th|8pm|19:00|15 Uhr|8-10pm|10:00-12:00|from 9 to 5|10-12|at 5|saat 5te|halb 9|morning|evening|akşam|gece|abends|tonight|2 hours|for 90 min|1 h 30 min|@ Mama Trattoria|at Bonanza|a@b.de|!|24/7|7'.split(
+    'dinner with Mia and Ben|call mum|buy 2 milk|3 l milk|12.50 €|1/2|room 5|so|do|am|per|sat|sun cream|yemek|annemi ara|akşam yemeği|the|a|on|at|um|saat|every|by|bis|her|next|coming|this|bu|for|İş|-|,|(|)|and|friday|Freitag|cuma günü|Do|tomorrow|morgen|yarın|in 3 days|2 hafta sonra|next week|24.12.|24.12.2026|1.5|9.30|12/24|3 jan|jan 3|3-5 january|2026-12-24|on the 24th|8pm|19:00|15 Uhr|8-10pm|10:00-12:00|from 9 to 5|10-12|at 5|saat 5te|halb 9|morning|evening|akşam|gece|abends|tonight|2 hours|for 90 min|1 h 30 min|@ Mama Trattoria|at Bonanza|a@b.de|!|24/7|7|Fr|weds|week|from|in two weeks|in zwei Wochen|every morning|jeden Morgen|yesterday|2|first|Rechnung|from 3 to 10 january|december 24|black friday|Straße des 17. Juni|19 mayıs caddesi|monday.com'.split(
       '|',
     );
   // What may go with a date, because it means nothing without one.

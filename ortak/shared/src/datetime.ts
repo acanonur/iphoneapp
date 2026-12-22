@@ -160,7 +160,7 @@ const ABOUT = `(?:\\s+(?:gibi|civarı(?:nda)?|sularında)${END})?`;
 
 /** 9, 9:30, 9.30, 9pm, 9 Uhr, 9 Uhr 30. */
 const clock = (n: 1 | 2): string =>
-  `(?<hour${n}>\\d{1,2})(?:(?<point${n}>[:.])(?<minute${n}>[0-5]\\d))?(?!\\d|[:.,]\\d)` +
+  `(?<hour${n}>\\d{1,2})(?:(?<point${n}>[:.])(?<minute${n}>[0-5]\\d)|(?!/\\d))(?!\\d|[:.,]\\d)` +
   `(?:\\s*(?<mark${n}>am|pm|a\\.m\\.?|p\\.m\\.?|öö|ös|uhr(?:\\s+(?:15|30|45)(?!\\d|[:.]\\d))?|(?<=:\\d\\d\\s*)h(?:rs?)?)${END})?`;
 
 const CLOCK_RANGE = new RegExp(
@@ -259,7 +259,7 @@ const DAY_AND_MONTH = new RegExp(
 const ENGLISH_MONTHS = 'january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept?|october|oct|november|nov|december|dec';
 const MONTH_AND_DAY = new RegExp(
   `${BEGIN}(?<month>${ENGLISH_MONTHS})\\.?\\s+` +
-    `(?<day>\\d{1,2})(?:st|nd|rd|th)?${END}(?!\\d|[:.]\\d)(?<more>\\s*(?:${DASH}|to)\\s*\\d{1,2}(?!\\d|[:.]\\d))?${YEAR}`,
+    `(?<day>\\d{1,2})(?:st|nd|rd|th)?${END}(?!\\d|[:.]\\d)(?<more>\\s*(?:${DASH}|/|to)\\s*\\d{1,2}(?!\\d|[:.]\\d))?${YEAR}`,
   'gu',
 );
 /** "from 3 to 10 january" counts days. In "from 9 to 5 january 14" the month has a day of its own. */
@@ -383,11 +383,11 @@ const ADDRESS = new RegExp(
 
 /** What people do at eight in the evening, in the morning, and at whatever time the ticket says. */
 const EVENING_THINGS = new RegExp(
-  `${BEGIN}(?:(?:dinner|supper|drinks|party|cinema|movies?|film|concert|theat(?:re|er)|opera|gig|parti|\\p{L}*(?:abend|feier))(?!\\p{L})|(?:kino|konzert|yeme[kğ]|sinema|konser|tiyatro|maç))`,
+  `${BEGIN}(?:(?:dinner|supper|drinks|party|cinema|movies?|film|concert|theat(?:re|er)|opera|gig|parti|\\p{L}*(?:(?<!sonn)abend|feier))(?!\\p{L})|(?:(?:abend|nacht)(?:essen|brot|kurs|schule|schicht|spaziergang|vorstellung)|kino|konzert|yeme[kğ]|iftar|sinema|konser|tiyatro|maç))`,
   'u',
 );
-/** These may also be a child's birthday, at eleven in the morning. */
-const PARTY = /party|feier|parti/;
+/** These may also be a child's birthday, or the shopping for them, at eleven in the morning. */
+const PARTY = /party|feier|parti|(?:abend|nacht)essen/;
 const MORNING_THINGS = new RegExp(`${BEGIN}(?:wake|get up|alarm|breakfast|brunch|sunrise|aufstehen|wecker|frühstück|kahvaltı|uyan|kalk)`, 'u');
 const TICKETS = new RegExp(`${BEGIN}(?:(?:flights?|trains?|zug|tren)(?!\\p{L})|(?:airport|flug|uçak|uçuş|havaalanı))`, 'u');
 
@@ -726,6 +726,8 @@ function partInTitle(reading: Reading, { hour, half, bare, exact }: Clock): Part
   if (half || exact) return null;
   for (const found of reading.all(PART_WORD)) {
     const part = PARTS[found.groups.part!]!;
+    // The cleaners have the evening dress ready at ten in the morning.
+    if (/^\s+(?:dress|gown|suit|coat|elbise)/.test(reading.after(found))) continue;
     if (EVERY.test(reading.before(found)) || ((bare || hour < 10) && isSaidWith(part, hour))) return part;
   }
   return null;
