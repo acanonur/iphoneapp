@@ -7,12 +7,13 @@
  * form a column you can read straight down.
  */
 
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { findFreeSlots, type Interval } from '../../../shared/src/availability.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
+import { onCalendar } from '../../../shared/src/listed.js';
 import { deviceOffset } from '../../../shared/src/localTime.js';
 import type { BusyBlock, EventItem, NoteItem } from '../../../shared/src/types.js';
 import { CopyNotice } from '../../src/calendar/CopyNotice.js';
@@ -33,6 +34,7 @@ import {
   Seg,
   TextTabs,
 } from '../../src/ui/components.js';
+import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { FileTextIcon, SearchIcon, TrashIcon, UsersIcon } from '../../src/ui/icons.js';
 import {
   colors,
@@ -44,6 +46,7 @@ import {
   spacing,
   typography,
 } from '../../src/ui/theme.js';
+import { askToDelete } from '../../src/util/askToDelete.js';
 import { useNow } from '../../src/util/useNow.js';
 
 /** The contexts a Fantastical-style calendar set can filter to. */
@@ -52,7 +55,7 @@ const DEFAULT_SETS = ['Home', 'Work', 'Family'];
 const HOUR = 3600_000;
 
 export default function CalendarScreen() {
-  const { suggestStart } = useLocalSearchParams<{ suggestStart?: string }>();
+  const { suggestStart, found } = useLocalSearchParams<{ suggestStart?: string; found?: string }>();
   const router = useRouter();
   const upsert = useStore((s) => s.upsert);
   const alone = useStore((s) => s.alone);
@@ -72,10 +75,22 @@ export default function CalendarScreen() {
   }, [events]);
   // The next project may not have the one that was chosen in the last.
   const activeSet = setTabs.some(({ value }) => value === chosenSet) ? chosenSet : 'all';
+  const planned = events.length > 0;
+  // Without the buttons nobody could tell that one of them is still chosen.
+  useEffect(() => {
+    if (!planned) setActiveSet('all');
+  }, [planned]);
+  // Opened at one plan, by the search or from Today, it shows that one whatever
+  // was chosen last.
+  useEffect(() => {
+    if (!found) return;
+    setActiveSet('all');
+    setExpanded(found);
+  }, [found]);
 
   const days = useMemo(() => {
     const upcoming = events
-      .filter((e) => e.endsAt >= now - 12 * HOUR)
+      .filter((e) => onCalendar(e, now))
       .filter((e) => activeSet === 'all' || e.calendarSet === activeSet)
       .sort((a, b) => a.startsAt - b.startsAt);
 
@@ -109,7 +124,7 @@ export default function CalendarScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
       <TabHeader title="Calendar" />
 
-      <ScrollView
+      <FindablePage
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
@@ -132,14 +147,16 @@ export default function CalendarScreen() {
           containerStyle={{ marginBottom: 0 }}
         />
 
-        <TextTabs tabs={setTabs} value={activeSet} onChange={setActiveSet} />
+        {planned ? <TextTabs tabs={setTabs} value={activeSet} onChange={setActiveSet} /> : null}
 
         {/* Keyed, so that times found for one project are not booked in another. */}
         {alone ? null : <FindATime key={projectId} />}
 
         {days.length === 0 ? (
           <Text style={[typography.small, { marginTop: spacing.xl }]}>
-            {activeSet === 'all' ? 'Nothing planned yet.' : `Nothing planned under ${activeSet}.`}
+            {activeSet === 'all'
+              ? 'Nothing planned yet.'
+              : `Nothing planned under “${activeSet}”. A plan you add above while it is chosen goes here.`}
           </Text>
         ) : (
           days.map(([day, plans]) => (
@@ -162,7 +179,7 @@ export default function CalendarScreen() {
         )}
 
         <CopyNotice kind="calendar" />
-      </ScrollView>
+      </FindablePage>
     </SafeAreaView>
   );
 }
@@ -182,20 +199,21 @@ function EventRow({
 
   return (
     <View style={styles.eventRow}>
+      <Findable id={event.id} />
       <Pressable
         onPress={onToggle}
         style={styles.event}
         accessibilityRole="button"
         accessibilityState={{ expanded }}
       >
-        <View style={{ width: TIME_WIDTH }}>
-          {event.allDay ? (
-            <Text style={styles.timeStart}>All day</Text>
-          ) : (
-            <>
-              <Text style={styles.timeStart}>{clockTime(event.startsAt)}</Text>
-              <Text style={typography.tiny}>{clockTime(event.endsAt)}</Text>
-            </>
+        <View style={{ minWidth: TIME_WIDTH }}>
+          <Text style={styles.timeStart} numberOfLines={1} maxFontSizeMultiplier={2}>
+            {event.allDay ? 'All day' : clockTime(event.startsAt)}
+          </Text>
+          {event.allDay ? null : (
+            <Text style={typography.tiny} numberOfLines={1} maxFontSizeMultiplier={2}>
+              {clockTime(event.endsAt)}
+            </Text>
           )}
         </View>
 
@@ -224,7 +242,9 @@ function EventRow({
           <Button
             label={store.alone ? 'Remove this plan' : 'Remove for everyone'}
             variant="ghost"
-            onPress={() => store.remove('events', event.id)}
+            onPress={() =>
+              askToDelete('Remove this plan?', event.title, () => store.remove('events', event.id), 'Remove')
+            }
             icon={<TrashIcon size={13} color={colors.accent700} />}
             style={{ minHeight: 32 }}
           />

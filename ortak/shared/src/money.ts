@@ -80,6 +80,12 @@ export function formatCents(cents: number, currency = 'EUR', locale = 'de-DE'): 
   }
 }
 
+/** The bare number, as somebody would type it into a field: 250 → "2,50". */
+export function amountText(cents: number, currency = 'EUR'): string {
+  const exponent = currencyExponent(currency);
+  return (cents / 10 ** exponent).toFixed(exponent).replace('.', ',');
+}
+
 /**
  * Split `total` into `weights.length` parts proportional to the weights, using
  * the largest-remainder method so the parts always sum back to exactly `total`.

@@ -40,6 +40,7 @@ describe('parseTags', () => {
 
   it('lower-cases and de-duplicates', () => {
     expect(parseTags('#Ev #ev #EV').map((t) => t.path)).toEqual(['ev']);
+    expect(parseTags('#İstanbul #istanbul').map((t) => t.path)).toEqual(['istanbul']);
   });
 
   it('finds a tag at the very start of the text', () => {
@@ -147,6 +148,11 @@ describe('buildBacklinkIndex', () => {
   it('matches titles case-insensitively', () => {
     // n3 writes [[plumber]] in lower case and still resolves.
     expect(buildBacklinkIndex(notes).outgoing.n3).toContain('n1');
+    const trip = [
+      { id: 'n1', title: 'İstanbul', body: '' },
+      { id: 'n2', title: 'Summer', body: 'see [[istanbul]]' },
+    ];
+    expect(buildBacklinkIndex(trip).incoming).toEqual({ n1: ['n2'] });
   });
 
   it('reports links that point nowhere yet', () => {

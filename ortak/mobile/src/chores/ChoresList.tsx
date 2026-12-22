@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { Alert, Pressable, Text, View, type AlertButton } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { memberName, memberColor, projects, useRecords, useStore } from '../store/useStore.js';
+import { askToDelete } from '../util/askToDelete.js';
 import { newId } from '../util/id.js';
 import { useNow } from '../util/useNow.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
@@ -32,6 +33,7 @@ import {
 } from '../../../shared/src/chores.js';
 import type { Chore } from '../../../shared/src/types.js';
 import { Button, Card, Field, Kicker, MemberSquare, Muted, Row, Seg, Tag, TickBox } from '../ui/components.js';
+import { Findable } from '../ui/Findable.js';
 import { colors, fonts, radius, relativeDayInText, spacing, typography } from '../ui/theme.js';
 
 const INTERVALS: readonly (readonly [number, string])[] = [
@@ -117,7 +119,7 @@ export function ChoresList() {
     buttons.push({
       text: 'Delete',
       style: 'destructive',
-      onPress: () => store.remove('chores', chore.id),
+      onPress: () => askToDelete('Delete this chore?', chore.title, () => store.remove('chores', chore.id)),
     });
     buttons.push({ text: 'Cancel', style: 'cancel' });
 
@@ -293,6 +295,7 @@ function ChoreRow({
         borderTopColor: colors.dividerSoft,
       }}
     >
+      <Findable id={chore.id} />
       {chore.paused ? null : <TickBox label={chore.title} checked={false} onPress={onTick} hitSize={44} />}
       <Pressable style={{ flex: 1 }} onPress={onOpen} onLongPress={onOpen} accessibilityRole="button">
         <Text style={[typography.body, { fontFamily: fonts.headingSemi }]} numberOfLines={2}>

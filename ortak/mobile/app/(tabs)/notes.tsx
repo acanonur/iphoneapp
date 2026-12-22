@@ -14,9 +14,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { TabHeader } from '../../src/projects/ProjectPill.js';
 import { saveLink } from '../../src/store/links.js';
 import { memberName, useRecords, useStore } from '../../src/store/useStore.js';
+import { askToDelete } from '../../src/util/askToDelete.js';
 import { newId } from '../../src/util/id.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { addressIn } from '../../../shared/src/linkMetadata.js';
+import { plainSearchText } from '../../../shared/src/search.js';
 import { buildTagTree, expandedTags, plainText } from '../../../shared/src/tags.js';
 import type { LinkItem, NoteItem } from '../../../shared/src/types.js';
 import {
@@ -26,6 +28,7 @@ import {
   Seg,
   Tag,
 } from '../../src/ui/components.js';
+import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { ArchiveIcon, PinIcon, PlusIcon } from '../../src/ui/icons.js';
 import { colors, fonts, relativeDay, rules, spacing, typography } from '../../src/ui/theme.js';
 
@@ -55,14 +58,14 @@ export default function NotesScreen() {
           </Pressable>
         }
       />
-      <ScrollView
+      <FindablePage
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
         {half === 'notes' ? <NoteList /> : <LinkList />}
-      </ScrollView>
+      </FindablePage>
     </SafeAreaView>
   );
 }
@@ -99,15 +102,11 @@ function NoteList() {
   const tagFilter = chips.some(({ path }) => path === chosenTag) ? chosenTag : null;
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = plainSearchText(query.trim());
     return notes
       .filter((n) => {
         if (tagFilter && !(tagsByNote.get(n.id) ?? []).includes(tagFilter)) return false;
-        return (
-          !needle ||
-          n.title.toLowerCase().includes(needle) ||
-          n.body.toLowerCase().includes(needle)
-        );
+        return !needle || plainSearchText(`${n.title}\n${n.body}`).includes(needle);
       })
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
   }, [notes, query, tagFilter, tagsByNote]);
@@ -287,6 +286,7 @@ function LinkList() {
         >
           {links.map((link) => (
             <View key={link.id} style={styles.noteRow}>
+              <Findable id={link.id} />
               <Pressable
                 onPress={() => void Linking.openURL(link.url).catch(() => undefined)}
                 accessibilityRole="link"
@@ -307,7 +307,9 @@ function LinkList() {
                 <Button
                   label="Remove"
                   variant="ghost"
-                  onPress={() => remove('links', link.id)}
+                  onPress={() =>
+                    askToDelete('Remove this link?', link.title || link.url, () => remove('links', link.id), 'Remove')
+                  }
                   style={{ minHeight: 28 }}
                 />
               </Row>

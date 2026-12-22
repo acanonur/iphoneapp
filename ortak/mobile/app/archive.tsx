@@ -69,8 +69,8 @@ export default function ArchiveScreen() {
     };
   }, [query, archive, chats]);
 
-  const open = (name: string) =>
-    router.push({ pathname: '/chat/[name]', params: { name, project: project.id } });
+  const open = (name: string, at: { found?: string; at?: number } = {}) =>
+    router.push({ pathname: '/chat/[name]', params: { name, project: project.id, ...at } });
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['left', 'right']}>
@@ -104,7 +104,10 @@ export default function ArchiveScreen() {
                 {hits.length === 0 ? 'No matches' : count(hits.length, 'match', 'matches')}
               </Text>
               {hits.map((hit) => (
-                <Card key={hit.entityId} onPress={() => open(hit.title)}>
+                <Card
+                  key={hit.entityId}
+                  onPress={() => open(hit.title, { found: hit.entityId, at: hit.sortAt })}
+                >
                   <Row style={{ justifyContent: 'space-between' }}>
                     <Text style={[typography.small, { flex: 1 }]} numberOfLines={1}>
                       {saidIn(hit)}

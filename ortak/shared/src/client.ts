@@ -267,10 +267,12 @@ export class ProjectClient {
   archiveMessages(params: {
     chat: string;
     before?: number;
+    after?: number;
     limit?: number;
   }): Promise<{ messages: ArchiveMessageRow[]; hasMore: boolean }> {
     const query = new URLSearchParams({ chat: params.chat });
     if (params.before) query.set('before', String(params.before));
+    if (params.after) query.set('after', String(params.after));
     if (params.limit) query.set('limit', String(params.limit));
     return this.request(`/api/archive/messages?${query.toString()}`);
   }

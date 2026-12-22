@@ -16,7 +16,7 @@
  *  - **Done is green.** A tick fills with the success colour, not the accent.
  */
 
-import type { ReactNode, Ref } from 'react';
+import { useEffect, useRef, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -25,6 +25,9 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
+  type GestureResponderEvent,
+  type LayoutRectangle,
   type TextInputProps,
   type TextStyle,
   type ViewStyle,
@@ -341,7 +344,7 @@ export function Tag({
 }: {
   label: string;
   selected?: boolean;
-  onPress?: () => void;
+  onPress?: (event: GestureResponderEvent) => void;
   variant?: 'neutral' | 'accent' | 'outline';
 }) {
   const palette = selected
@@ -446,7 +449,7 @@ export interface TextTab<T extends string> {
 
 /**
  * Many options as a row of chips; the active one is solid ink. Scrolls
- * horizontally when the labels outgrow the width.
+ * horizontally when the labels outgrow the width, and to the active one.
  */
 export function TextTabs<T extends string>({
   tabs,
@@ -459,8 +462,22 @@ export function TextTabs<T extends string>({
   onChange: (value: T) => void;
   style?: ViewStyle;
 }) {
+  const { width } = useWindowDimensions();
+  const track = useRef<ScrollView>(null);
+  const places = useRef(new Map<T, LayoutRectangle>()).current;
+
+  useEffect(() => {
+    // Chosen from another screen, it takes a moment until this one is there.
+    const timer = setTimeout(() => {
+      const place = value === null ? undefined : places.get(value);
+      if (place) track.current?.scrollTo({ x: place.x + (place.width - width) / 2 });
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [value]);
+
   return (
     <ScrollView
+      ref={track}
       horizontal
       showsHorizontalScrollIndicator={false}
       style={[styles.tabsTrack, style]}
@@ -472,6 +489,7 @@ export function TextTabs<T extends string>({
           <Pressable
             key={tab.value}
             onPress={() => onChange(tab.value)}
+            onLayout={({ nativeEvent }) => places.set(tab.value, nativeEvent.layout)}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
             style={[
@@ -507,6 +525,24 @@ export function TextTabs<T extends string>({
   );
 }
 
+/** When and where the last of these taps counted. */
+let lastTap = { at: 0, x: 0, y: 0 };
+
+/**
+ * For whatever goes away when it is tapped: the next thing slides under the
+ * finger, where the second half of a double tap would do the same to that one,
+ * and nothing would point it out.
+ */
+export function onceHere(act: () => void): (event: GestureResponderEvent) => void {
+  return ({ nativeEvent: { pageX, pageY } }) => {
+    const at = Date.now();
+    const again = Math.abs(at - lastTap.at) < 400 && Math.hypot(pageX - lastTap.x, pageY - lastTap.y) < 30;
+    if (again) return;
+    lastTap = { at, x: pageX, y: pageY };
+    act();
+  };
+}
+
 /** A round tick that fills with green when done. */
 export function TickBox({
   checked,
@@ -525,7 +561,7 @@ export function TickBox({
 }) {
   return (
     <Pressable
-      onPress={onPress}
+      onPress={onceHere(onPress)}
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityState={{ checked }}

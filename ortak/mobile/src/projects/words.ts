@@ -18,12 +18,18 @@ export function nameList(names: readonly string[]): string {
   return `${names[0]}, ${names[1]} and ${rest}`;
 }
 
+/** "09:00–10:00" */
+export function hoursOf(plan: Pick<EventItem, 'startsAt' | 'endsAt' | 'allDay'>): string {
+  return plan.allDay ? 'all day' : `${clockTime(plan.startsAt)}–${clockTime(plan.endsAt)}`;
+}
+
 /** "Dentist · Friday, 09:00–10:00 · Clinic" */
 export function describePlan(
   plan: Pick<EventItem, 'title' | 'startsAt' | 'endsAt' | 'allDay' | 'location'>,
 ): string {
-  const time = plan.allDay ? 'all day' : `${clockTime(plan.startsAt)}–${clockTime(plan.endsAt)}`;
-  return [plan.title, `${relativeDay(plan.startsAt)}, ${time}`, plan.location].filter(Boolean).join(' · ');
+  return [plan.title, `${relativeDay(plan.startsAt)}, ${hoursOf(plan)}`, plan.location]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** Who a project is with, in one line. */

@@ -88,10 +88,11 @@ export interface ChatArchive {
   keep(message: KeptMessage): Promise<void>;
   /** Most recently active first. */
   chats(): Promise<ArchiveChat[]>;
-  /** A window of one chat, oldest first, ending just before `before`. */
+  /** A window of one chat, oldest first: what came just before a moment, or just after one, or last. */
   messages(params: {
     chat: string;
     before?: number;
+    after?: number;
     limit: number;
   }): Promise<{ messages: ArchiveMessageRow[]; hasMore: boolean }>;
   search(query: string, limit: number): Promise<SearchHit[]>;
@@ -304,25 +305,24 @@ export class PhoneArchive implements ChatArchive {
   async messages(params: {
     chat: string;
     before?: number;
+    after?: number;
     limit: number;
   }): Promise<{ messages: ArchiveMessageRow[]; hasMore: boolean }> {
     await this.load();
     const all = this.chatsByName.get(params.chat) ?? [];
-    const { before } = params;
-    const earlier = before === undefined ? all : all.filter((message) => message.sentAt < before);
-
-    let start = Math.max(0, earlier.length - params.limit);
-    // Exports are often only accurate to the minute. The next page starts at
-    // "before this time", so a minute has to be on one page or the other.
-    while (start > 0 && earlier[start - 1]!.sentAt === earlier[start]!.sentAt) start--;
+    const { before, after, limit } = params;
+    const { messages, hasMore } =
+      after === undefined
+        ? lastOf(before === undefined ? all : all.filter((message) => message.sentAt < before), limit)
+        : firstOf(all.filter((message) => message.sentAt > after), limit);
 
     return {
-      messages: earlier.slice(start).map(({ plain: _plain, ...message }) => ({
+      messages: messages.map(({ plain: _plain, ...message }) => ({
         ...message,
         chatName: params.chat,
         starred: Boolean(message.starred),
       })),
-      hasMore: start > 0,
+      hasMore,
     };
   }
 
@@ -392,6 +392,21 @@ function sortByTime(messages: Held[]): void {
   messages.sort((a, b) => a.sentAt - b.sentAt);
 }
 
+// Exports are often only accurate to the minute. The next page starts before or
+// after "this time", so a minute has to be on one page or the other.
+
+function lastOf<T extends { sentAt: number }>(messages: T[], limit: number): { messages: T[]; hasMore: boolean } {
+  let start = Math.max(0, messages.length - limit);
+  while (start > 0 && messages[start - 1]!.sentAt === messages[start]!.sentAt) start--;
+  return { messages: messages.slice(start), hasMore: start > 0 };
+}
+
+function firstOf<T extends { sentAt: number }>(messages: T[], limit: number): { messages: T[]; hasMore: boolean } {
+  let end = Math.min(limit, messages.length);
+  while (end < messages.length && messages[end]!.sentAt === messages[end - 1]!.sentAt) end++;
+  return { messages: messages.slice(0, end), hasMore: end < messages.length };
+}
+
 // ---------------------------------------------------------------------------
 // On the project's own server
 // ---------------------------------------------------------------------------
@@ -404,6 +419,9 @@ function withFixedOffset(input: ImportInput): ImportInput & { utcOffsetMinutes: 
     utcOffsetMinutes: typeof utcOffsetMinutes === 'number' ? utcOffsetMinutes : utcOffsetMinutes(Date.now()),
   };
 }
+
+/** A server gives no more messages than this in one go. */
+const MOST_AT_ONCE = 500;
 
 export class ServerArchive implements ChatArchive {
   readonly place = 'server';
@@ -431,12 +449,25 @@ export class ServerArchive implements ChatArchive {
     return (await this.client.archiveChats()).chats;
   }
 
-  messages(params: {
+  async messages(params: {
     chat: string;
     before?: number;
+    after?: number;
     limit: number;
   }): Promise<{ messages: ArchiveMessageRow[]; hasMore: boolean }> {
-    return this.client.archiveMessages(params);
+    if (params.after === undefined) return this.client.archiveMessages(params);
+
+    // A server starts from the newest, so go back from there until it has no
+    // more in between.
+    const wanted = { chat: params.chat, after: params.after, limit: MOST_AT_ONCE };
+    let page = await this.client.archiveMessages(wanted);
+    let skipped = false;
+    while (page.hasMore) {
+      page = await this.client.archiveMessages({ ...wanted, before: page.messages[0]!.sentAt });
+      skipped = true;
+    }
+    const { messages, hasMore } = firstOf(page.messages, params.limit);
+    return { messages, hasMore: hasMore || skipped };
   }
 
   async search(query: string, limit: number): Promise<SearchHit[]> {

@@ -24,7 +24,7 @@ import { memberColor, plansOf, projects, usePlans, useRecords, useStore } from '
 import { Avatars, Button, Card, Divider, Field, Muted, Row, TickBox } from '../../src/ui/components.js';
 import { SearchIcon, SettingsIcon } from '../../src/ui/icons.js';
 import { Timeline } from '../../src/ui/Timeline.js';
-import { clockTime, colors, fonts, relativeDay, spacing, typography } from '../../src/ui/theme.js';
+import { clockTime, colors, dueHour, fonts, relativeDay, spacing, typography } from '../../src/ui/theme.js';
 import { useNow } from '../../src/util/useNow.js';
 
 const TODOS_SHOWN = 5;
@@ -164,7 +164,7 @@ export default function TodayScreen() {
             timeline={timeline}
             memberColors={inks}
             memberNames={names}
-            onPressEvent={() => router.push('/(tabs)/calendar')}
+            onPressEvent={(id) => router.push({ pathname: '/(tabs)/calendar', params: { found: id } })}
             onPressGap={(block) =>
               router.push({
                 pathname: '/(tabs)/calendar',
@@ -200,8 +200,14 @@ export default function TodayScreen() {
                       {task.title}
                     </Text>
                     {task.dueAt ? (
-                      <Text style={[typography.tiny, task.dueAt < dayStart && { color: colors.danger }]}>
-                        {relativeDay(task.dueAt)}
+                      <Text
+                        style={[
+                          typography.tiny,
+                          { textAlign: 'right' },
+                          task.dueAt < dayStart && { color: colors.danger },
+                        ]}
+                      >
+                        {[relativeDay(task.dueAt), dueHour(task.dueAt)].filter(Boolean).join('\n')}
                       </Text>
                     ) : null}
                   </Row>
@@ -272,6 +278,7 @@ function glance(project: Project, now: number): string {
 function QuickAdd({ now }: { now: number }) {
   const upsert = useStore((state) => state.upsert);
   const project = useStore((state) => state.project);
+  const forEveryone = useStore((state) => !state.alone && !state.link.shutOut);
   const [draft, setDraft] = useState('');
   const [added, setAdded] = useState<{ projectId: string; text: string } | null>(null);
 
@@ -285,7 +292,7 @@ function QuickAdd({ now }: { now: number }) {
       setAdded({ projectId: project.id, text: `Added: ${describePlan(plan)}` });
     } else {
       upsert('tasks', newTodo(text));
-      setAdded({ projectId: project.id, text: 'Added to your to-dos' });
+      setAdded({ projectId: project.id, text: `Added to ${forEveryone ? 'the' : 'your'} to-dos` });
     }
     setDraft('');
   }
@@ -296,10 +303,13 @@ function QuickAdd({ now }: { now: number }) {
       ? '✅ Will be added as a to-do'
       : added?.projectId === project.id
         ? added.text
-        : 'With a date it goes in the calendar, without one on your to-do list.';
+        : forEveryone
+          ? undefined
+          : 'With a date it goes in the calendar, without one on your to-do list.';
 
   return (
     <Field
+      label={forEveryone ? `Shared with everyone in ${project.name}` : undefined}
       placeholder="“dentist friday 9am” or “buy stamps”"
       accessibilityLabel="Add a plan or a to-do"
       value={draft}

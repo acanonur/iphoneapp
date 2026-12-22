@@ -65,7 +65,10 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
                   target: route.key,
                   canPreventDefault: true,
                 });
-                if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+                if (focused || event.defaultPrevented) return;
+                // Without its parameters a tab opens on its first part again. The
+                // Calendar's are a free hour somebody tapped, which is over with.
+                navigation.navigate(route.name, route.name === 'calendar' ? undefined : route.params);
               }}
               style={{
                 flex: 1,

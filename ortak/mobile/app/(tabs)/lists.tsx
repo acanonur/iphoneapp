@@ -8,13 +8,13 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { deviceOffset } from '../../../shared/src/localTime.js';
-import { parseAmountToCents, formatCents } from '../../../shared/src/money.js';
+import { amountText, parseAmountToCents, formatCents } from '../../../shared/src/money.js';
 import {
   bucketTasks,
   bucketCounts,
@@ -22,14 +22,16 @@ import {
   type Bucket,
 } from '../../../shared/src/planning.js';
 import { closeShoppingRun, liveShoppingItems, shoppingSuggestions } from '../../../shared/src/shopping.js';
+import { dueOn } from '../../../shared/src/todos.js';
 import type { ShoppingItem, TaskItem } from '../../../shared/src/types.js';
 import { CopyNotice } from '../../src/calendar/CopyNotice.js';
 import { ChoresList } from '../../src/chores/ChoresList.js';
 import { TabHeader } from '../../src/projects/ProjectPill.js';
 import { count, nameList } from '../../src/projects/words.js';
-import { newTodo, readPlan, ticked } from '../../src/store/create.js';
+import { newTodo, readTodo, ticked } from '../../src/store/create.js';
 import { announcePresence } from '../../src/store/live.js';
 import { memberName, memberColor, projects, useRecords, useStore } from '../../src/store/useStore.js';
+import { askToDelete } from '../../src/util/askToDelete.js';
 import { newId } from '../../src/util/id.js';
 import { useNow } from '../../src/util/useNow.js';
 import {
@@ -46,10 +48,13 @@ import {
   Tag,
   TextTabs,
   TickBox,
+  onceHere,
 } from '../../src/ui/components.js';
-import { ArrowRightIcon } from '../../src/ui/icons.js';
+import { Findable, FindablePage } from '../../src/ui/Findable.js';
+import { ArrowRightIcon, TrashIcon } from '../../src/ui/icons.js';
 import {
   colors,
+  dueInText,
   fonts,
   relativeDay,
   relativeDayInText,
@@ -88,14 +93,14 @@ export default function ListsScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
       <TabHeader title="Lists" />
-      <ScrollView
+      <FindablePage
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
         {half === 'todo' ? <TodoList /> : half === 'chores' ? <ChoresList /> : <ShoppingList />}
-      </ScrollView>
+      </FindablePage>
     </SafeAreaView>
   );
 }
@@ -126,7 +131,9 @@ function TodoList() {
   const tasks = useRecords<TaskItem>('tasks');
   const now = useNow();
   const [draft, setDraft] = useState('');
-  const [chosen, setChosen] = useState<Bucket | null>(null);
+  // In the address as well, so that a search result can open on its list.
+  const params = useLocalSearchParams<{ view?: string }>();
+  const router = useRouter();
 
   const buckets = useMemo(() => bucketTasks(tasks, { now, utcOffsetMinutes: deviceOffset }), [tasks, now]);
   const counts = bucketCounts(buckets);
@@ -134,17 +141,13 @@ function TodoList() {
     () => groupUpcomingByDay(buckets.upcoming, { now, utcOffsetMinutes: deviceOffset }),
     [buckets.upcoming, now],
   );
-  // Until somebody chooses: today, unless there is only something elsewhere.
-  const view = chosen ?? (counts.today === 0 && counts.anytime > 0 ? 'anytime' : 'today');
 
   const text = draft.trim();
-  const dated = useMemo(() => (text ? readPlan(text, now) : null), [text, now]);
+  const dated = useMemo(() => (text ? readTodo(text, now) : null), [text, now]);
 
   function add() {
     if (!text) return;
-    // Without a time it is due in the morning, like a day chosen below.
-    const dueAt = dated?.allDay ? dated.startsAt + 9 * 3600_000 : dated?.startsAt;
-    upsert('tasks', newTodo(dated?.title ?? text, dueAt));
+    upsert('tasks', newTodo(text, dated ?? {}));
     setDraft('');
   }
 
@@ -158,7 +161,8 @@ function TodoList() {
   }
 
   function schedule(task: TaskItem, days: number | null) {
-    upsert('tasks', { ...task, dueAt: days === null ? null : startOfDayIn(days, now) + 9 * 3600_000 });
+    const dueAt = days === null ? null : dueOn(startOfDayIn(days, now), deviceOffset, task.dueAt);
+    upsert('tasks', { ...task, dueAt });
   }
 
   const bucketTabs = [
@@ -168,6 +172,11 @@ function TodoList() {
     { value: 'someday' as const, label: 'Someday', count: counts.someday },
     { value: 'logbook' as const, label: 'Logbook', count: 0 },
   ];
+
+  // Until somebody chooses: today, unless there is only something elsewhere.
+  const view =
+    bucketTabs.find(({ value }) => value === params.view)?.value ??
+    (counts.today === 0 && counts.anytime > 0 ? 'anytime' : 'today');
 
   const visible = buckets[view];
 
@@ -181,11 +190,15 @@ function TodoList() {
         onSubmitEditing={add}
         returnKeyType="done"
         maxLength={TEXT_LIMITS.tasks.title}
-        hint={dated ? `Due ${relativeDayInText(dated.startsAt)}` : undefined}
+        hint={
+          dated
+            ? [`Due ${dueInText(dated.dueAt)}`, ...(dated.notes?.split('\n') ?? [])].join(' · ')
+            : undefined
+        }
         containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
       />
 
-      <TextTabs tabs={bucketTabs} value={view} onChange={setChosen} />
+      <TextTabs tabs={bucketTabs} value={view} onChange={(value) => router.setParams({ view: value })} />
 
       {view === 'today' && counts.overdue > 0 ? (
         <NoticeCard kicker="Overdue" style={{ marginTop: spacing.lg }}>
@@ -249,9 +262,11 @@ function TaskRow({
   const [open, setOpen] = useState(false);
   const overdue = !task.done && task.dueAt !== null && task.dueAt < startOfDayIn(0, now);
   const by = store.alone ? '' : memberName(store, task.done ? task.doneBy : task.createdBy);
+  const remove = () => askToDelete('Delete this to-do?', task.title, () => store.remove('tasks', task.id));
 
   return (
     <View style={styles.itemRow}>
+      <Findable id={task.id} onFound={() => setOpen(true)} />
       <TickBox label={task.title} checked={task.done} onPress={() => onToggle(task)} />
 
       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
@@ -260,12 +275,7 @@ function TaskRow({
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
           onPress={() => setOpen((v) => !v)}
-          onLongPress={() =>
-            Alert.alert('Delete this to-do?', task.title, [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Delete', style: 'destructive', onPress: () => store.remove('tasks', task.id) },
-            ])
-          }
+          onLongPress={remove}
         >
           {/* The strike is a 2px accent rule — the system's rule weight, not a
               text decoration, so it reads as the same mark used everywhere else. */}
@@ -283,7 +293,7 @@ function TaskRow({
                     overdue && { color: colors.danger, fontFamily: fonts.headingSemi },
                   ]}
                 >
-                  due {relativeDayInText(task.dueAt)}
+                  due {dueInText(task.dueAt)}
                 </Text>
               ) : null}
               {task.deferAt && task.deferAt > now ? (
@@ -323,6 +333,16 @@ function TaskRow({
             </Row>
           </View>
         ) : null}
+
+        {open ? (
+          <Button
+            label="Delete this to-do"
+            variant="ghost"
+            onPress={remove}
+            icon={<TrashIcon size={13} color={colors.accent700} />}
+            style={styles.remove}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -336,6 +356,7 @@ function ShoppingList() {
   const store = useStore();
   const everything = useRecords<ShoppingItem>('shoppingItems');
   const [draft, setDraft] = useState('');
+  const [opened, setOpened] = useState<string | null>(null);
 
   const items = liveShoppingItems(everything);
   const todo = items.filter((i) => !i.checked).sort((a, b) => a.position - b.position);
@@ -378,6 +399,10 @@ function ShoppingList() {
       checkedBy: item.checked ? null : store.user.id,
       checkedAt: item.checked ? null : Date.now(),
     });
+  }
+
+  function remove(item: ShoppingItem) {
+    askToDelete('Take this off the list?', item.name, () => store.remove('shoppingItems', item.id), 'Take off');
   }
 
   /** The price in a field that still has the keyboard, and so is in no record yet. */
@@ -442,7 +467,7 @@ function ShoppingList() {
           <Text style={typography.tiny}>Usual suspects</Text>
           <Row gap={6} style={{ flexWrap: 'wrap' }}>
             {suggestions.map((s) => (
-              <Tag key={s.name} label={s.name} onPress={() => add(s.name, s.category)} />
+              <Tag key={s.name} label={s.name} onPress={onceHere(() => add(s.name, s.category))} />
             ))}
           </Row>
         </View>
@@ -458,23 +483,40 @@ function ShoppingList() {
 
       {todo.length > 0 ? (
         <View style={{ marginTop: spacing.lg, borderTopWidth: rules.section, borderTopColor: colors.divider }}>
-          {todo.map((item) => (
-            <View key={item.id} style={[styles.itemRow, { alignItems: 'center' }]}>
-              <TickBox label={item.name} checked={false} onPress={() => toggle(item)} hitSize={44} />
-              <Pressable
-                style={{ flex: 1, minWidth: 0, gap: 2 }}
-                onLongPress={() => store.remove('shoppingItems', item.id)}
-              >
-                <Row style={{ justifyContent: 'space-between' }}>
-                  <Text style={[typography.body, { flexShrink: 1 }]}>{item.name}</Text>
-                  {item.quantity ? <Text style={typography.small}>{item.quantity}</Text> : null}
+          {todo.map((item) => {
+            const by = store.alone ? '' : memberName(store, item.createdBy);
+            const open = opened === item.id;
+            return (
+              <View key={item.id} style={styles.item}>
+                <Findable id={item.id} />
+                <Row gap={spacing.md}>
+                  <TickBox label={item.name} checked={false} onPress={() => toggle(item)} hitSize={44} />
+                  <Pressable
+                    style={{ flex: 1, minWidth: 0, gap: 2 }}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: open }}
+                    onPress={() => setOpened(open ? null : item.id)}
+                    onLongPress={() => remove(item)}
+                  >
+                    <Row style={{ justifyContent: 'space-between' }}>
+                      <Text style={[typography.body, { flexShrink: 1 }]}>{item.name}</Text>
+                      {item.quantity ? <Text style={typography.small}>{item.quantity}</Text> : null}
+                    </Row>
+                    {by ? <Text style={typography.tiny}>added by {by}</Text> : null}
+                  </Pressable>
                 </Row>
-                {store.alone ? null : (
-                  <Text style={typography.tiny}>added by {memberName(store, item.createdBy)}</Text>
-                )}
-              </Pressable>
-            </View>
-          ))}
+                {open ? (
+                  <Button
+                    label="Take off the list"
+                    variant="ghost"
+                    onPress={() => remove(item)}
+                    icon={<TrashIcon size={13} color={colors.accent700} />}
+                    style={{ ...styles.remove, marginLeft: 44 + spacing.md }}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
         </View>
       ) : null}
 
@@ -490,29 +532,31 @@ function ShoppingList() {
           </Row>
           <Rule />
 
-          {got.map((item) => (
-            <View key={item.id} style={[styles.itemRow, { alignItems: 'center' }]}>
-              <TickBox label={item.name} checked onPress={() => toggle(item)} hitSize={44} />
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text style={[typography.body, { color: colors.textMuted }]}>{item.name}</Text>
-                {store.alone || !item.checkedBy ? null : (
-                  <Text style={typography.tiny}>{memberName(store, item.checkedBy)} got this</Text>
-                )}
+          {got.map((item) => {
+            const by = store.alone ? '' : memberName(store, item.checkedBy);
+            return (
+              <View key={item.id} style={[styles.itemRow, { alignItems: 'center' }]}>
+                <Findable id={item.id} />
+                <TickBox label={item.name} checked onPress={() => toggle(item)} hitSize={44} />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={[typography.body, { color: colors.textMuted }]}>{item.name}</Text>
+                  {by ? <Text style={typography.tiny}>{by} got this</Text> : null}
+                </View>
+                <Field
+                  placeholder="0,00"
+                  accessibilityLabel={`Price of ${item.name}`}
+                  keyboardType="decimal-pad"
+                  defaultValue={item.priceCents != null ? amountText(item.priceCents, currency) : ''}
+                  onChangeText={(text) => {
+                    typing.current = { id: item.id, text };
+                  }}
+                  onEndEditing={(e) => savePrice(item.id, e.nativeEvent.text)}
+                  containerStyle={{ marginBottom: 0 }}
+                  style={{ width: 84, minHeight: 36, textAlign: 'right', paddingVertical: 6 }}
+                />
               </View>
-              <Field
-                placeholder="0,00"
-                accessibilityLabel={`Price of ${item.name}`}
-                keyboardType="decimal-pad"
-                defaultValue={item.priceCents != null ? String(item.priceCents / 100) : ''}
-                onChangeText={(text) => {
-                  typing.current = { id: item.id, text };
-                }}
-                onEndEditing={(e) => savePrice(item.id, e.nativeEvent.text)}
-                containerStyle={{ marginBottom: 0 }}
-                style={{ width: 84, minHeight: 36, textAlign: 'right', paddingVertical: 6 }}
-              />
-            </View>
-          ))}
+            );
+          })}
 
           <Button
             label="Finish this shop"
@@ -539,6 +583,12 @@ const styles = {
     borderBottomWidth: rules.row,
     borderBottomColor: colors.dividerSoft,
   },
+  item: {
+    paddingVertical: spacing.md,
+    borderBottomWidth: rules.row,
+    borderBottomColor: colors.dividerSoft,
+  },
+  remove: { minHeight: 32, alignSelf: 'flex-start' as const, marginTop: spacing.xs },
   strike: {
     position: 'absolute' as const,
     left: 0,
