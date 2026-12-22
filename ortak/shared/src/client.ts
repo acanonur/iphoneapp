@@ -205,8 +205,10 @@ export class ProjectClient {
 
   // -- keeping in step -------------------------------------------------------
 
-  pull(since: number, kinds?: readonly EntityKind[]): Promise<PullAnswer> {
+  /** `heard` is how far the server was when it last answered, where that is further than `since`. */
+  pull(since: number, kinds?: readonly EntityKind[], heard = since): Promise<PullAnswer> {
     const params = new URLSearchParams({ since: String(since) });
+    if (heard > since) params.set('heard', String(heard));
     if (kinds?.length) params.set('kinds', kinds.join(','));
     return this.request(`/api/sync?${params.toString()}`);
   }

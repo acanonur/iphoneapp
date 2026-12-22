@@ -60,6 +60,8 @@ export interface Share {
   features: readonly string[] | null;
   /** How far this phone has caught up. */
   rev: number;
+  /** How far the server was when it last took something from here, until this phone has caught up with that. */
+  heard?: number;
   /**
    * If the server was put back from a backup: how far that went. This phone
    * has seen all of it before.
@@ -274,16 +276,21 @@ const isNew = (row: ProjectRecord): boolean => row.rev === undefined && !row.del
 const WAY_PAST = 100_000;
 
 /**
+ * Remember how far the server is, for the question that comes next.
+ *
  * Whatever a server takes moves its count on. If it has not even got past what
  * this phone had seen before, it was put back from a backup, and does not know:
- * what tells it is a phone that asks what has come since then, and by now others
- * may have made up for the difference. So this one asks from further on.
+ * what tells it is a phone that has heard of more than there is, and by now
+ * others may have made up for the difference. So this one says it has heard of
+ * a lot more.
  */
-function withDoubts(project: Project, answer: PushAnswer): Project {
+function withRevision(project: Project, answer: PushAnswer): Project {
   const { share } = project;
+  if (!share) return project;
+  const before = Math.max(share.rev, share.heard ?? 0);
   const least = Object.keys(answer.applied).length > 0 ? 1 : 0;
-  if (!share || answer.rev >= share.rev + least) return project;
-  return { ...project, share: { ...share, rev: share.rev + WAY_PAST } };
+  const heard = answer.rev >= before + least ? answer.rev : before + WAY_PAST;
+  return { ...project, share: { ...share, heard } };
 }
 
 /** In place of the revision of what a server no longer knows, since it was put back from a backup. */
@@ -345,12 +352,14 @@ function withoutBatch(project: Project, batch: Batch, answer: PushAnswer): Proje
     for (const row of rows) {
       const { id } = row;
       if (answer.conflicts?.[kind]?.includes(id)) continue;
-      const isThere = answer.applied[kind]?.includes(id) ?? false;
+      const isTaken = answer.applied[kind]?.includes(id) ?? false;
+      // Or it was the first time already, only that no answer came.
+      const isThere = isTaken || (answer.stale[kind]?.includes(id) ?? false);
       if (isThere && live[id]) live[id] = { ...live[id], rev };
       if (queue[id]?.updatedAt === batch.sent.get(`${kind}:${id}`)) {
         delete queue[id];
         if (kind === 'notes') delete noteOrigins[id];
-      } else if (isThere) {
+      } else if (isTaken) {
         if (queue[id]) queue[id] = { ...queue[id], rev };
         // The newer version was made from the one that is there now.
         if (kind === 'notes') noteOrigins[id] = { ...row, rev };
@@ -534,6 +543,7 @@ function withNews(
   const share: Share = {
     ...project.share,
     rev: answer.rev,
+    heard: answer.more ? project.share.heard : undefined,
     inviteCode: answer.space?.inviteCode ?? project.share.inviteCode,
     features: answer.features ?? project.share.features,
   };
@@ -581,7 +591,7 @@ function startedOver(project: Project & { share: Share }, backupRev: number): Pr
     pending[kind] = { ...Object.fromEntries(own), ...marked(pending[kind]) };
   }
   const noteOrigins = marked(project.noteOrigins);
-  return { ...project, entities, pending, noteOrigins, share: { ...project.share, rev: 0, backupRev } };
+  return { ...project, entities, pending, noteOrigins, share: { ...project.share, rev: 0, heard: undefined, backupRev } };
 }
 
 /**
@@ -1403,6 +1413,10 @@ export class Projects {
     if (!client) return;
 
     try {
+      // Sent, and then never asked what is there. Should the server have been
+      // put back from a backup since, the next answer would not show it.
+      const { rev = 0, heard = 0 } = this.byId.get(id)?.share ?? {};
+      if (heard > rev) await this.fetchAll(id, client);
       for (let tries = 1; ; tries++) {
         let full: ApiError | null = null;
         const outdated = await this.sendAll(id, client).catch((error: unknown) => {
@@ -1456,15 +1470,16 @@ export class Projects {
       const project = this.byId.get(id);
       if (!project) return outdated;
       for (const note of answer.conflicts?.notes ?? []) outdated.set(note, before.noteOrigins[note]);
-      this.put(withDoubts(withRefusal(withoutBatch(project, batch, answer), batch, answer.errors), answer));
+      this.put(withRevision(withRefusal(withoutBatch(project, batch, answer), batch, answer.errors), answer));
     }
   }
 
   private async fetchAll(id: string, client: ProjectClient): Promise<void> {
     for (;;) {
-      const since = this.byId.get(id)?.share?.rev;
-      if (since === undefined) return;
-      const answer = await client.pull(since, PROJECT_KINDS);
+      const share = this.byId.get(id)?.share;
+      if (!share) return;
+      const since = share.rev;
+      const answer = await client.pull(since, PROJECT_KINDS, share.heard);
       // A server from before this was part of every answer has to be asked.
       const news = answer.space ? answer : { ...answer, ...(await client.me()), rev: answer.rev };
 
@@ -1473,7 +1488,9 @@ export class Projects {
       for (const note of this.openNotes) if (deleted.includes(note.id)) note.save();
       const project = this.byId.get(id);
       if (!project || !isShared(project)) return;
-      if (answer.rev < since) {
+      // Servers from before `backupRev` give it away by having less than before.
+      const seen = Math.max(since, share.heard ?? 0);
+      if (answer.backupRev !== undefined || (!answer.more && answer.rev < seen)) {
         this.put(startedOver(project, answer.backupRev ?? answer.rev));
         continue;
       }

@@ -71,7 +71,7 @@ const server = {
       if (air.full) throw new ApiError('Enough for one day', 429);
       pushed.push(...Object.values(changes).flatMap((rows) => rows.map((row) => row.id)));
       rev++;
-      return { rev, applied: {}, conflicts: {}, errors: [], serverTime: Date.now() };
+      return { rev, applied: {}, stale: {}, conflicts: {}, errors: [], serverTime: Date.now() };
     }),
   pull: () =>
     throughTheAir(() => ({ rev, changes: {}, serverTime: Date.now(), space, members: [member, friend], features: [] })),

@@ -23,7 +23,8 @@ describe('two phones and the Node server', () => {
   phonesContract({ url: () => url });
 });
 
-describe('a server put back from its backup', () => {
+describe.each(['which it was told', 'which it was not told'])('a server put back from its backup, %s', (told) => {
+  const isTold = told === 'which it was told';
   let folder = '';
   let file = '';
   let port = 0;
@@ -47,6 +48,7 @@ describe('a server put back from its backup', () => {
     for (const rest of ['-wal', '-shm']) rmSync(file + rest, { force: true });
     copyFileSync(`${file}.backup`, file);
     await start();
+    if (isTold) app.ctx.sync.putBack();
   };
   const write = async (phone: Phone, id: string, title = id): Promise<void> => {
     phone.edit('notes', { id, title, body: '' });
@@ -195,7 +197,7 @@ describe('a server put back from its backup', () => {
     expect(ada.contents).toEqual(deniz.contents);
   });
 
-  it('gets back what a phone had sent and not fetched yet', async () => {
+  it.each(['once', 'twice'])('gets back what a phone had sent %s and not fetched yet', async (times) => {
     await write(deniz, 'note');
     deniz.edit('tasks', { id: 'task', title: 'Paint the kitchen', done: false });
     await allSync(deniz, ada);
@@ -206,6 +208,14 @@ describe('a server put back from its backup', () => {
     };
     ada.edit('tasks', { id: 'task', done: true });
     ada.edit('notes', { id: 'note', body: 'Every word of it' });
+    if (times === 'twice') {
+      ada.reception.beforePushArrives = () => {
+        ada.reception.beforePushArrives = () => undefined;
+        throw new ApiError('No reception', 0);
+      };
+      await ada.sync();
+      expect(pendingCount(ada.active)).toBe(2);
+    }
     await ada.sync();
     expect(pendingCount(ada.active)).toBe(0);
     await putBack();
@@ -215,6 +225,72 @@ describe('a server put back from its backup', () => {
     for (const phone of [ada, deniz]) {
       expect(phone.note('note')).toBe('Every word of it');
       expect(phone.active.entities.tasks.task!.done).toBe(true);
+    }
+  });
+
+  it.runIf(isTold)('tells its phones, even if others have written as much since as was lost', async () => {
+    ada.edit('notes', { id: 'note', title: 'Packing', body: 'Tent' });
+    await allSync(ada, deniz);
+    await backUp();
+    ada.edit('notes', { id: 'note', body: 'Tent\nPassports' });
+    ada.edit('tasks', { id: 'dentist', title: 'Dentist', done: false });
+    await ada.sync();
+    await putBack();
+
+    deniz.edit('tasks', { id: 'post', title: 'Post office', done: false });
+    await allSync(deniz, ada);
+    for (const phone of [ada, deniz]) {
+      expect(phone.titles('tasks')).toEqual(['Dentist', 'Post office']);
+      expect(phone.note('note')).toBe('Tent\nPassports');
+    }
+  });
+
+  it.each(['put back', 'said to be put back'])('tells a phone that was off while it was %s twice', async (again) => {
+    ada.edit('tasks', { id: 'gone', title: 'Deleted since', done: false });
+    await allSync(ada, deniz);
+    await backUp();
+    ada.erase('tasks', 'gone');
+    await goOn(ada);
+    deniz.edit('tasks', { id: 'plumber', title: 'Book the plumber', done: false });
+    await allSync(deniz);
+    await putBack();
+    await goOn(ada);
+    if (again === 'put back') await putBack();
+    else app.ctx.sync.putBack();
+    await goOn(ada);
+
+    await allSync(deniz, ada);
+    for (const phone of [ada, deniz]) {
+      expect(phone.titles('tasks')).toEqual(expect.arrayContaining(['Book the plumber', 'Deleted since']));
+    }
+    expect(ada.contents).toEqual(deniz.contents);
+  });
+
+  it.each([false, true])('tells whoever has only sent something since the backup (old answers: %s)', async (oldServer) => {
+    for (const phone of [ada, deniz]) phone.reception.oldServer = oldServer;
+    await write(ada, 'old');
+    await allSync(ada, deniz);
+    await backUp();
+    ada.reception.beforePullArrives = () => {
+      throw new ApiError('No reception', 0);
+    };
+    ada.edit('tasks', { id: 'plumber', title: 'Book the plumber', done: false });
+    ada.erase('notes', 'old');
+    await ada.sync();
+    expect(pendingCount(ada.active)).toBe(0);
+    await goOn(deniz);
+    await putBack();
+
+    await allSync(deniz);
+    ada.reception.beforePullArrives = () => undefined;
+    ada.edit('tasks', { id: 'later', title: 'Pay the plumber', done: false });
+    await allSync(ada, deniz);
+    const { serverUrl, inviteCode } = ada.active.share!;
+    const ece = await Phone.bought();
+    await ece.projects.join({ serverUrl, inviteCode, userName: 'Ece' });
+    for (const phone of [ada, deniz, ece]) {
+      expect(phone.titles('tasks')).toEqual(expect.arrayContaining(['Book the plumber', 'Pay the plumber']));
+      expect(phone.contents).toEqual(ece.contents);
     }
   });
 

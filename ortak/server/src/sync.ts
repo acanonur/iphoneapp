@@ -199,18 +199,31 @@ export class SyncEngine {
    *
    * What gives it away is a phone that has seen more than there is. From then
    * on the count goes on from where no phone has been, so that all the others
-   * can be told as well, however little they are ahead.
+   * can be told as well, however little they are ahead. If it happens again, a
+   * phone may not have heard of the first time yet, so that part stays in it.
    */
   private lostPart(spaceId: string, since: number): { from: number; to: number } | null {
     const space = this.db.prepare('SELECT rev, lost_from, lost_to FROM spaces WHERE id = ?').get(spaceId);
     if (!space) return null;
     const rev = Number(space.rev);
-    if (since <= rev || since > MOST_REVS) {
-      return space.lost_to === null ? null : { from: Number(space.lost_from), to: Number(space.lost_to) };
-    }
-    const [from, to] = [this.firstRevs.get(spaceId) ?? rev, since + AHEAD];
+    const known = space.lost_to === null ? null : { from: Number(space.lost_from), to: Number(space.lost_to) };
+    if (since <= rev || since > MOST_REVS) return known;
+
+    const from = Math.min(known?.from ?? rev, this.firstRevs.get(spaceId) ?? rev);
+    const to = since + AHEAD;
     this.db.prepare('UPDATE spaces SET rev = ?, lost_from = ?, lost_to = ? WHERE id = ?').run(to, from, to, spaceId);
     return { from, to };
+  }
+
+  /**
+   * The whole database was put back from a backup, says whoever has done it.
+   * Then nobody has to find out, and no phone is overlooked that has seen only
+   * as much as others have written since.
+   */
+  putBack(): void {
+    this.db
+      .prepare('UPDATE spaces SET lost_from = COALESCE(lost_from, rev), lost_to = rev + ?, rev = rev + ?')
+      .run(AHEAD, AHEAD);
   }
 
   /**
@@ -219,11 +232,14 @@ export class SyncEngine {
    * The returned `rev` is the cursor the client should send next time, and it
    * always lands on a revision boundary: a client must never be told "you are
    * up to date through rev N" when only half of rev N was delivered.
+   *
+   * A phone that has sent something since it last asked has `heard` of a later
+   * revision than that. If just that one is lost, it has to be told as well.
    */
-  pull(spaceId: string, since: number, kinds: readonly EntityKind[] = ENTITY_KINDS): PullResult {
-    const lost = this.lostPart(spaceId, since);
+  pull(spaceId: string, since: number, kinds: readonly EntityKind[] = ENTITY_KINDS, heard = since): PullResult {
+    const lost = this.lostPart(spaceId, Math.max(since, heard));
     const isLost = (at: number): boolean => lost !== null && at > lost.from && at < lost.to;
-    if (lost && isLost(since)) {
+    if (lost && (isLost(since) || isLost(heard))) {
       return { rev: lost.from, serverTime: Date.now(), more: true, changes: {}, backupRev: lost.from };
     }
 

@@ -66,10 +66,10 @@ class Reception {
         await reception.beforePushArrives();
         return answer;
       }
-      override async pull(since: number, kinds?: readonly EntityKind[]): Promise<PullAnswer> {
+      override async pull(...question: Parameters<ProjectClient['pull']>): Promise<PullAnswer> {
         check();
         reception.pulls++;
-        const answer = await super.pull(since, kinds);
+        const answer = await super.pull(...question);
         await reception.beforePullArrives();
         if (!reception.oldServer) return answer;
         const { rev, serverTime, changes } = answer;

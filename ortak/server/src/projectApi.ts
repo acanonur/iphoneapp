@@ -331,12 +331,15 @@ export class ProjectApi {
   // -- keeping in step -------------------------------------------------------
 
   private pull(request: ApiRequest, user: AuthenticatedUser): ApiResponse {
-    const since = Number(request.query.get('since') ?? 0);
+    const revision = (name: string): number => {
+      const value = Number(request.query.get(name));
+      return Number.isFinite(value) ? value : 0;
+    };
     const wanted = request.query.get('kinds')?.split(',');
     const kinds = wanted ? ENTITY_KINDS.filter((kind) => wanted.includes(kind)) : ENTITY_KINDS;
 
     return ok({
-      ...this.sync.pull(user.spaceId, Number.isFinite(since) ? since : 0, kinds),
+      ...this.sync.pull(user.spaceId, revision('since'), kinds, revision('heard')),
       // Small enough to send every time, and it spares the app a second kind of
       // "something changed" to listen for.
       space: this.spaceInfo(user.spaceId),

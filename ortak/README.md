@@ -434,17 +434,19 @@ cd ~/hane-app/ortak/server &&
   mkdir -p data &&
   cp ~/hane-backup.db data/ortak.db &&
   rm -f data/ortak.db-wal data/ortak.db-shm &&
-  npm start
+  npm start -- --put-back
 ```
+
+`--put-back` is for this one time. The next time, start it with `npm start` again.
 
 On a new disk, get [the code](#1-get-the-code) first, run `npm ci` in
 `~/hane-app/ortak/server`, and put `.env` back there and `hane-backup.db` into your
 home folder. Do not start the server before that: without its data, it tells every
 phone that it is in no project any more.
 
-Then open Hane on every phone, before anybody adds something new. The phones
-notice, fetch everything again, and send what the copy did not have. Some things are
-as they were when it was made:
+Then open Hane on every phone. The server tells it what has happened, and it
+fetches everything again and sends what the copy did not have. Some things are as
+they were when the copy was made:
 
 - What was deleted since then is back.
 - Whoever has joined since then has to join again. What they had added comes along.

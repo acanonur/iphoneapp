@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 
 const config = loadConfig();
 const app = buildApp(config);
+if (process.argv.includes('--put-back')) app.ctx.sync.putBack();
 
 async function main(): Promise<void> {
   try {
