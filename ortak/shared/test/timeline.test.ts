@@ -60,7 +60,12 @@ describe('buildDayTimeline', () => {
 
   it('shows the part of a plan that falls on this day', () => {
     const party = event('party', -2, 3);
-    expect(buildDayTimeline([party], [], base).blocks[0]).toMatchObject({ startsAt: at(0), endsAt: at(3), minutes: 180 });
+    expect(buildDayTimeline([party], [], base).blocks[0]).toMatchObject({
+      startsAt: at(0),
+      endsAt: at(3),
+      whole: { startsAt: at(-2), endsAt: at(3) },
+      minutes: 180,
+    });
     expect(buildDayTimeline([event('party', 23, 27)], [], base).blocks.at(-1)).toMatchObject({
       startsAt: at(23),
       endsAt: at(24),
@@ -125,6 +130,44 @@ describe('buildDayTimeline', () => {
     const busyBlocks = timeline.blocks.filter((b) => b.kind === 'busy');
     expect(busyBlocks).toHaveLength(1);
     expect(busyBlocks[0]!.minutes).toBe(60); // just 18:00-19:00
+  });
+
+  describe('with a plan in another project', () => {
+    const football = (fromHour: number, toHour: number, over: Partial<TimelineEvent> = {}) =>
+      event('football', fromHour, toHour, { elsewhere: 'club', ...over });
+
+    it('draws it whatever the hour, under the name of that project', () => {
+      const timeline = buildDayTimeline([football(5, 7), event('lunch', 12, 13)], [], base);
+      expect(timeline.blocks[0]).toMatchObject({ kind: 'busy', title: 'football', ownerId: 'club', minutes: 120 });
+      expect(timeline.blocks[0]!.eventId).toBeUndefined();
+      expect(timeline.busyMinutes).toBe(180);
+    });
+
+    it('warns of a double booking, instead of leaving it out', () => {
+      const timeline = buildDayTimeline([event('dinner', 19, 21), football(18, 20), event('lunch', 12, 13)], [], base);
+      const drawn = timeline.blocks.filter((b) => b.kind !== 'gap');
+      expect(drawn.map((b) => [b.title, b.overlapping])).toEqual([
+        ['lunch', false],
+        ['football', true],
+        ['dinner', true],
+      ]);
+      expect(timeline.busyMinutes).toBe(240);
+    });
+
+    it('takes the same plan in both for one', () => {
+      const events = [football(18, 20, { title: ' Football' }), event('here', 18, 20, { title: 'football' })];
+      const drawn = buildDayTimeline(events, [], base).blocks.filter((b) => b.kind !== 'gap');
+      expect(drawn).toHaveLength(1);
+      expect(drawn[0]).toMatchObject({ kind: 'event', eventId: 'here', overlapping: false });
+      // Two of the same in one project are both there: one of them may have to go.
+      expect(buildDayTimeline([event('a', 9, 10), event('a', 9, 10)], [], base).blocks[1]!.overlapping).toBe(true);
+    });
+
+    it('still shows that somebody else is busy at that time', () => {
+      const busy: BusyInterval[] = [{ ownerId: 'deniz', startsAt: at(18), endsAt: at(20) }];
+      const drawn = buildDayTimeline([football(18, 20)], busy, base).blocks.filter((b) => b.kind === 'busy');
+      expect(drawn.map((b) => b.ownerId)).toEqual(['club', 'deniz']);
+    });
   });
 
   it('does not offer time that has passed', () => {

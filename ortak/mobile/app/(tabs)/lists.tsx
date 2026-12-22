@@ -16,6 +16,7 @@ import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { deviceOffset } from '../../../shared/src/localTime.js';
 import { amountText, parseAmountToCents, formatCents } from '../../../shared/src/money.js';
 import {
+  bucketFor,
   bucketTasks,
   bucketCounts,
   groupUpcomingByDay,
@@ -131,6 +132,8 @@ function TodoList() {
   const tasks = useRecords<TaskItem>('tasks');
   const now = useNow();
   const [draft, setDraft] = useState('');
+  /** Where the last one went. Worth saying if that is not the list on screen. */
+  const [addedTo, setAddedTo] = useState<Bucket | null>(null);
   // In the address as well, so that a search result can open on its list.
   const params = useLocalSearchParams<{ view?: string }>();
   const router = useRouter();
@@ -147,8 +150,10 @@ function TodoList() {
 
   function add() {
     if (!text) return;
-    upsert('tasks', newTodo(text, dated ?? {}));
+    const todo = newTodo(text, dated ?? {});
+    upsert('tasks', todo);
     setDraft('');
+    setAddedTo(bucketFor({ title: text, done: false, ...todo }, { now, utcOffsetMinutes: deviceOffset }));
   }
 
   function toggle(task: TaskItem) {
@@ -179,6 +184,7 @@ function TodoList() {
     (counts.today === 0 && counts.anytime > 0 ? 'anytime' : 'today');
 
   const visible = buckets[view];
+  const wentElsewhere = addedTo !== view && bucketTabs.find(({ value }) => value === addedTo);
 
   return (
     <View>
@@ -193,12 +199,21 @@ function TodoList() {
         hint={
           dated
             ? [`Due ${dueInText(dated.dueAt)}`, ...(dated.notes?.split('\n') ?? [])].join(' · ')
-            : undefined
+            : wentElsewhere && !text
+              ? `Added. It is under ${wentElsewhere.label}.`
+              : undefined
         }
         containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
       />
 
-      <TextTabs tabs={bucketTabs} value={view} onChange={(value) => router.setParams({ view: value })} />
+      <TextTabs
+        tabs={bucketTabs}
+        value={view}
+        onChange={(value) => {
+          setAddedTo(null);
+          router.setParams({ view: value });
+        }}
+      />
 
       {view === 'today' && counts.overdue > 0 ? (
         <NoticeCard kicker="Overdue" style={{ marginTop: spacing.lg }}>

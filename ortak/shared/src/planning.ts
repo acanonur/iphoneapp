@@ -72,7 +72,7 @@ export function bucketFor(task: PlannableTask, options: BucketOptions = {}): Buc
   // Deferred to today or earlier: it has become actionable.
   if (defer !== null && defer < tomorrowStart) return due === null ? 'today' : 'upcoming';
 
-  if (defer !== null && defer >= somedayStart && due === null) return 'someday';
+  if (defer !== null && defer > somedayStart && due === null) return 'someday';
   if (defer !== null) return 'upcoming';
   if (due !== null) return 'upcoming';
 

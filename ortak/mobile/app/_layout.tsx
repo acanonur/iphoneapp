@@ -104,7 +104,8 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: colors.bg },
         }}
       >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        {/* The title is what a long press on the back button of the next page lists. */}
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Hane' }} />
         <Stack.Screen name="projects" options={{ title: 'Projects' }} />
         <Stack.Screen name="start" options={{ title: 'New project' }} />
         <Stack.Screen name="join" options={{ title: 'Join a project' }} />

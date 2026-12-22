@@ -71,15 +71,15 @@ function OpenNote({ id }: { id: string }) {
     ? events.find((e) => e.id === note.linkedEventId)
     : undefined;
 
-  /** Events worth offering to attach a note to — around now, soonest first. */
-  const linkableEvents = useMemo(
-    () =>
-      events
-        .filter((e) => e.endsAt >= Date.now() - 7 * 24 * 3600_000)
-        .sort((a, b) => a.startsAt - b.startsAt)
-        .slice(0, 12),
-    [events],
-  );
+  /** Events worth offering to attach a note to: what comes next, then what was on in the last week. */
+  const linkableEvents = useMemo(() => {
+    const now = Date.now();
+    const ahead = events.filter((e) => e.endsAt >= now).sort((a, b) => a.startsAt - b.startsAt);
+    const over = events
+      .filter((e) => e.endsAt < now && e.endsAt >= now - 7 * 24 * 3600_000)
+      .sort((a, b) => b.startsAt - a.startsAt);
+    return [...ahead, ...over].slice(0, 12);
+  }, [events]);
 
   useEffect(() => {
     navigation.setOptions({ title: title.trim() || 'Note' });

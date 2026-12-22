@@ -12,7 +12,10 @@ import { useRecords, useStore } from '../store/useStore.js';
  *
  * Whole days are left out: somebody's birthday does not take up the evening.
  */
-export function useBusyTimes(): { shared: BusyInterval[]; elsewhere: (BusyInterval & { projectId: string })[] } {
+export function useBusyTimes(): {
+  shared: BusyInterval[];
+  elsewhere: (BusyInterval & Pick<EventItem, 'id' | 'title'> & { projectId: string })[];
+} {
   const projects = useStore((state) => state.projects);
   const { id, user } = useStore((state) => state.project);
   const blocks = useRecords<BusyBlock>('busyBlocks');
@@ -25,6 +28,8 @@ export function useBusyTimes(): { shared: BusyInterval[]; elsewhere: (BusyInterv
           (Object.values(project.entities.events) as unknown as EventItem[])
             .filter((event) => !event.allDay)
             .map((event) => ({
+              id: event.id,
+              title: event.title,
               projectId: project.id,
               ownerId: user.id,
               startsAt: event.startsAt,

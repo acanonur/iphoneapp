@@ -36,6 +36,7 @@ export function Timeline({
   timeline: DayTimeline;
   /** userId → colour, for other people's commitments. */
   memberColors?: Record<string, string>;
+  /** What people and other projects are called. */
   memberNames?: Record<string, string>;
   onPressEvent?: (eventId: string) => void;
   onPressGap?: (block: TimelineBlock) => void;
@@ -112,6 +113,15 @@ export function Timeline({
   );
 }
 
+/** "09:00–10:00 · Clinic · clashes" */
+function details({ whole, location, overlapping }: TimelineBlock): string[] {
+  return [
+    whole ? `${clockTime(whole.startsAt)}–${clockTime(whole.endsAt)}` : '',
+    location ?? '',
+    overlapping ? 'clashes' : '',
+  ].filter(Boolean);
+}
+
 function Block({
   block,
   height,
@@ -152,9 +162,11 @@ function Block({
   }
 
   if (block.kind === 'busy') {
-    // Someone's own commitment, from their device calendar. Striped down the
-    // side in their colour and deliberately quieter than a shared plan.
+    // Someone's own commitment, from their device calendar, or a plan in
+    // another project. Striped down the side in their colour and deliberately
+    // quieter than a plan in this one.
     const tint = block.ownerId ? (memberColors[block.ownerId] ?? colors.textFaint) : colors.textFaint;
+    const about = [(block.ownerId && memberNames[block.ownerId]) || '', ...details(block)].filter(Boolean);
     return (
       <View
         style={{
@@ -162,17 +174,18 @@ function Block({
           borderRadius: radius.sm,
           backgroundColor: colors.surface,
           borderLeftWidth: 4,
-          borderLeftColor: tint,
+          borderLeftColor: block.overlapping ? colors.danger : tint,
           justifyContent: 'center',
           paddingHorizontal: spacing.md,
         }}
       >
         <Text style={typography.small} numberOfLines={1}>
+          {block.overlapping ? '⚠︎ ' : ''}
           {block.title ?? 'Busy'}
         </Text>
-        {block.ownerId && memberNames[block.ownerId] ? (
+        {about.length > 0 ? (
           <Text style={typography.tiny} numberOfLines={1}>
-            {memberNames[block.ownerId]}
+            {about.join(' · ')}
           </Text>
         ) : null}
       </View>
@@ -200,9 +213,7 @@ function Block({
         {block.title}
       </Text>
       <Text style={typography.tiny} numberOfLines={1}>
-        {clockTime(block.startsAt)}–{clockTime(block.endsAt)}
-        {block.location ? ` · ${block.location}` : ''}
-        {block.overlapping ? ' · clashes' : ''}
+        {details(block).join(' · ')}
       </Text>
     </Pressable>
   );

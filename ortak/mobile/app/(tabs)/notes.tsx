@@ -176,10 +176,10 @@ function NoteList() {
 
       {visible.length === 0 ? (
         <Text style={[typography.small, { marginTop: spacing.xl }]}>
-          {tagFilter
-            ? `Nothing tagged #${tagFilter}.`
-            : query
-              ? 'Nothing matches.'
+          {query
+            ? 'Nothing matches.'
+            : tagFilter
+              ? `Nothing tagged #${tagFilter}.`
               : `No notes yet. Tap ＋ to write one${
                   store.alone ? '' : ', which all of you can edit'
                 }. Use #home/repairs to file it and [[another note]] to link.`}

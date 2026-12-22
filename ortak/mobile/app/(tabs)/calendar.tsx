@@ -383,7 +383,8 @@ function FindATime() {
       {silent.length > 0 ? (
         <Muted>
           {nameList(silent)} {silent.length === 1 && silent[0] !== 'You' ? 'has' : 'have'} not shared
-          a calendar, so only plans in Hane count there. It is under Settings → Your calendar.
+          a calendar, so for them only the plans in this project count. It is under Settings → Your
+          calendar.
         </Muted>
       ) : null}
 

@@ -48,9 +48,8 @@ export default function TodayScreen() {
   const timeline = useMemo(
     () =>
       buildDayTimeline(
-        events,
-        // Plans in other projects go by the name of the project they are in.
-        [...shared, ...elsewhere.map((plan) => ({ ...plan, ownerId: plan.projectId }))],
+        [...events, ...elsewhere.map((plan) => ({ ...plan, elsewhere: plan.projectId }))],
+        shared,
         { dayStart, dayEnd, now },
       ),
     [events, shared, elsewhere, dayStart, dayEnd, now],

@@ -13,6 +13,7 @@
 
 import type { BusyInterval, Interval } from './availability.js';
 import { freeIntervals, mergeIntervals } from './availability.js';
+import { sameName } from './people.js';
 
 const MINUTE = 60_000;
 const QUARTER = 15 * MINUTE;
@@ -20,16 +21,19 @@ const QUARTER = 15 * MINUTE;
 export type BlockKind = 'event' | 'busy' | 'gap';
 
 export interface TimelineBlock {
+  /** Plans in other projects are `busy` too, drawn as quietly as those from a device calendar. */
   kind: BlockKind;
   startsAt: number;
   endsAt: number;
+  /** The hours of the whole plan, of which the block may be only this day's part. */
+  whole?: Interval;
   /** Minutes the block covers, for proportional heights. */
   minutes: number;
   title: string | null;
   location: string | null;
   /** Shared-event id, when this block is one. */
   eventId?: string;
-  /** Whose commitment this is, for busy blocks pulled from a device calendar. */
+  /** Whose commitment this is, or which other project the plan is in. */
   ownerId?: string;
   color?: string | null;
   /** True when the block overlaps something else — the double-booking warning. */
@@ -42,6 +46,8 @@ export interface TimelineEvent extends Interval {
   location?: string | null;
   allDay?: boolean;
   color?: string | null;
+  /** The project it is in, if that is not the one on screen. */
+  elsewhere?: string;
 }
 
 export interface TimelineOptions {
@@ -71,6 +77,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+function isSamePlan(a: TimelineEvent, b: TimelineEvent): boolean {
+  return a.startsAt === b.startsAt && a.endsAt === b.endsAt && sameName(a.title, b.title);
+}
+
 function minutesIn(spans: readonly Interval[]): number {
   return Math.round(spans.reduce((sum, span) => sum + (span.endsAt - span.startsAt), 0) / MINUTE);
 }
@@ -78,10 +88,11 @@ function minutesIn(spans: readonly Interval[]): number {
 /**
  * Build one day's timeline.
  *
- * `events` are the project's plans, drawn whatever the hour: a flight at six in
- * the morning is the last thing to leave out. `busy` is what each person's own
- * device calendar says. Both are drawn, so you can see that Tuesday evening is
- * free for you but not for Deniz before suggesting it.
+ * `events` are this person's plans, in this project and in others, drawn
+ * whatever the hour: a flight at six in the morning is the last thing to leave
+ * out. `busy` is what each person's own device calendar says. Both are drawn, so
+ * you can see that Tuesday evening is free for you but not for Deniz before
+ * suggesting it.
  */
 export function buildDayTimeline(
   events: readonly TimelineEvent[],
@@ -104,7 +115,11 @@ export function buildDayTimeline(
   const allDay = onThisDay.filter((e) => e.allDay);
   const timed = onThisDay
     .filter((e) => !e.allDay)
-    .sort((a, b) => a.startsAt - b.startsAt || a.endsAt - b.endsAt);
+    .sort(
+      (a, b) => a.startsAt - b.startsAt || a.endsAt - b.endsAt || Number(!!a.elsewhere) - Number(!!b.elsewhere),
+    )
+    // The same plan in two projects is still one plan, and no double booking.
+    .filter((e, index, all) => !e.elsewhere || !all.slice(0, index).some((other) => isSamePlan(e, other)));
 
   const dayBusy = busy.filter((b) => b.endsAt > dayStart && b.startsAt < dayEnd);
 
@@ -114,27 +129,29 @@ export function buildDayTimeline(
     const startsAt = clamp(event.startsAt, dayStart, dayEnd);
     const endsAt = clamp(event.endsAt, dayStart, dayEnd);
 
-    // Flag anything that collides with another shared plan.
+    // Flag anything that collides with another plan.
     const overlapping = timed.some(
-      (other) => other.id !== event.id && other.startsAt < event.endsAt && other.endsAt > event.startsAt,
+      (other) => other !== event && other.startsAt < event.endsAt && other.endsAt > event.startsAt,
     );
 
     blocks.push({
-      kind: 'event',
       startsAt,
       endsAt,
+      whole: { startsAt: event.startsAt, endsAt: event.endsAt },
       minutes: minutesIn([{ startsAt, endsAt }]),
       title: event.title,
       location: event.location ?? null,
-      eventId: event.id,
       color: event.color ?? null,
       overlapping,
+      ...(event.elsewhere
+        ? { kind: 'busy' as const, ownerId: event.elsewhere }
+        : { kind: 'event' as const, eventId: event.id }),
     });
   }
 
   // A personal commitment is only worth drawing where it isn't already covered
-  // by a shared plan — otherwise every dinner appears twice.
-  const sharedSpans = mergeIntervals(timed);
+  // by a plan in this project — otherwise every dinner appears twice.
+  const sharedSpans = mergeIntervals(timed.filter((e) => !e.elsewhere));
   for (const block of dayBusy) {
     const clippedStart = clamp(block.startsAt, windowStart, windowEnd);
     const clippedEnd = clamp(block.endsAt, windowStart, windowEnd);
