@@ -77,8 +77,13 @@ the phones in that project keep what else changes there until midnight UTC, and
 all the others go on. And no project holds more than 100 MB, which is about a
 hundred books. All of them together may have 5 GB on the free plan.
 
-Move to the paid plan before it comes to that. It is $5 a month, and less than $20
-with ten thousand such households, both before tax. Along with it, set
+Somebody with a script and bad intentions can still use up both, by starting one
+project after another. Then sharing stands still for everybody, until midnight UTC
+or until you move to the paid plan, which has no such limits. What is on the phones
+is safe either way.
+
+Better move to the paid plan before it comes to that. It is $5 a month, and less
+than $20 with ten thousand such households, both before tax. Along with it, set
 [spending limits](https://developers.cloudflare.com/billing/manage/spend-management/)
 for Workers and for Durable Objects, to keep a mistake or somebody's bad joke
 from getting expensive. When one is reached, sharing stops until you raise it or

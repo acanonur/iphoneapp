@@ -505,9 +505,11 @@ function withNews(
       if (kind === 'notes' && ours && !hasArrived) {
         const origin = isOurs ? row : unanswered.baseOf(noteOrigins[row.id], row);
         // What was in the backup has been here before, so ours was made from it.
-        // Whoever has written anything else may not have known what was lost.
+        // Whoever has written anything else may not have known what was lost,
+        // and a server that was not told may take that for a part of the backup.
+        const wasHere = isInBackup(row) && row.updatedAt < (origin ?? ours).updatedAt;
         const left =
-          (isLost(ours) || isLost(origin)) && isInBackup(row)
+          (isLost(ours) || isLost(origin)) && wasHere
             ? ours
             : afterNews(isLost(origin) && !ours.deleted ? undefined : origin, ours, row, ownLines);
         if (left) {
@@ -575,10 +577,15 @@ function withoutLedgers<P extends Project>(project: P, ledgers: readonly unknown
  *
  * Everything is fetched again from the beginning. What this person has added
  * waits to be sent meanwhile, and stops waiting if it turns out to be there
- * still. Where the server has an older version of something than this phone, now
- * or once somebody else has sent it, `withNews` sends it the one from here.
+ * still. So does what is lost of somebody who has left, because no phone of
+ * theirs will send it. Where the server has an older version of something than
+ * this phone, now or once somebody else has sent it, `withNews` sends it the
+ * one from here.
  */
 function startedOver(project: Project & { share: Share }, backupRev: number): Project {
+  const isMine = (row: ProjectRecord): boolean => row.createdBy === project.user.id;
+  const isOrphaned = (row: ProjectRecord): boolean =>
+    isLost(row) && !project.members.some(({ id }) => id === row.createdBy);
   const marked = (rows: Record<string, ProjectRecord>): Record<string, ProjectRecord> =>
     Object.fromEntries(
       Object.entries(rows).map(([id, row]) => [id, Number(row.rev) > backupRev ? { ...row, rev: LOST } : row]),
@@ -587,8 +594,10 @@ function startedOver(project: Project & { share: Share }, backupRev: number): Pr
   const pending = { ...project.pending };
   for (const kind of PROJECT_KINDS) {
     entities[kind] = marked(entities[kind]);
-    const own = Object.entries(entities[kind]).filter(([, row]) => row.createdBy === project.user.id);
-    pending[kind] = { ...Object.fromEntries(own), ...marked(pending[kind]) };
+    const toSend = Object.entries(entities[kind]).filter(
+      ([, row]) => isMine(row) || (kind !== 'busyBlocks' && isOrphaned(row)),
+    );
+    pending[kind] = { ...Object.fromEntries(toSend), ...marked(pending[kind]) };
   }
   const noteOrigins = marked(project.noteOrigins);
   return { ...project, entities, pending, noteOrigins, share: { ...project.share, rev: 0, heard: undefined, backupRev } };

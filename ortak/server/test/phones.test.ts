@@ -128,6 +128,25 @@ describe.each(['which it was told', 'which it was not told'])('a server put back
     expect(deniz.note('note')).toBe(ada.note('note'));
   });
 
+  it('keeps what somebody has written since, even if it was started once more', async () => {
+    ada.edit('notes', { id: 'note', title: 'Packing', body: 'Tent' });
+    await allSync(ada, deniz);
+    await backUp();
+    await goOn(ada);
+    ada.edit('notes', { id: 'note', body: 'Tent\nSun cream' });
+    await ada.sync();
+    await putBack();
+
+    await deniz.sync();
+    deniz.edit('notes', { id: 'note', body: 'Tent\nPassports' });
+    await deniz.sync();
+    await app.close();
+    await start();
+
+    await allSync(ada, deniz);
+    for (const phone of [ada, deniz]) expect(phone.note('note')).toBe('Tent\nSun cream\nPassports');
+  });
+
   it('keeps what two have written in a note the backup did not have, whoever sends it first', async () => {
     await backUp();
     ada.edit('notes', { id: 'note', title: '', body: 'Tent' });
@@ -291,6 +310,25 @@ describe.each(['which it was told', 'which it was not told'])('a server put back
     for (const phone of [ada, deniz, ece]) {
       expect(phone.titles('tasks')).toEqual(expect.arrayContaining(['Book the plumber', 'Pay the plumber']));
       expect(phone.contents).toEqual(ece.contents);
+    }
+  });
+
+  it('gets back what somebody had added who has left since', async () => {
+    const { serverUrl, inviteCode } = ada.active.share!;
+    const [ece, finn] = [await Phone.bought(), await Phone.bought()];
+    await ece.projects.join({ serverUrl, inviteCode, userName: 'Ece' });
+    await backUp();
+    await write(ece, 'speech');
+    await ece.projects.leave(ece.active.id, false);
+    await allSync(ada, deniz);
+    await goOn(ada);
+    await putBack();
+
+    await allSync(deniz, ada);
+    await finn.projects.join({ serverUrl, inviteCode, userName: 'Finn' });
+    for (const phone of [ada, deniz, finn]) {
+      expect(phone.titles('notes')).toEqual(['speech']);
+      expect(phone.contents).toEqual(ada.contents);
     }
   });
 
