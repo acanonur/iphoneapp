@@ -22,14 +22,16 @@
  * leaving a background process Xcode may reap, and a plain check has neither
  * failure mode.
  *
- * Release builds embed the bundle and are skipped.
+ * Release builds embed the bundle and are skipped. So is `npx expo run:ios`,
+ * which starts Metro only after the build. It sets RCT_NO_LAUNCH_PACKAGER to tell
+ * build phases that Metro is none of their business.
  */
 const { withXcodeProject } = require('@expo/config-plugins');
 
 const PHASE_NAME = 'Check Metro is running';
 
 const SHELL_SCRIPT = [
-  'if [ "$CONFIGURATION" != "Debug" ]; then',
+  'if [ "$CONFIGURATION" != "Debug" ] || [ -n "$RCT_NO_LAUNCH_PACKAGER" ]; then',
   '  exit 0',
   'fi',
   '',
@@ -42,7 +44,7 @@ const SHELL_SCRIPT = [
   '',
   'echo "error: Metro is not running on port $PORT, and a Debug build has no JavaScript of its own."',
   'echo "error: Open a separate terminal, run: cd $SRCROOT/.. && npx expo start"',
-  'echo "error: Leave it running, then build again. (Or skip Xcode entirely: npx expo run:ios)"',
+  'echo "error: Leave it running, then build again."',
   'exit 1',
 ].join('\n');
 
@@ -51,12 +53,14 @@ module.exports = function withMetroCheck(config) {
     const project = cfg.modResults;
 
     // Config plugins re-run on every prebuild, and `--clean` is not guaranteed,
-    // so adding blindly would stack duplicate phases.
+    // so adding blindly would stack duplicate phases. The one that is there may
+    // have been made by an older version, and gets the script of this one.
     const phases = project.hash.project.objects.PBXShellScriptBuildPhase ?? {};
-    const already = Object.values(phases).some(
-      (phase) => phase && typeof phase === 'object' && phase.name === `"${PHASE_NAME}"`,
-    );
-    if (already) return cfg;
+    const already = Object.values(phases).find((phase) => phase?.name === `"${PHASE_NAME}"`);
+    if (already) {
+      already.shellScript = `"${SHELL_SCRIPT.replace(/"/g, '\\"')}"`;
+      return cfg;
+    }
 
     const target = project.getFirstTarget();
     project.addBuildPhase([], 'PBXShellScriptBuildPhase', PHASE_NAME, target.uuid, {

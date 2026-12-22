@@ -82,18 +82,27 @@ list should be light in a dim supermarket at 8pm.
 
 ## Navigation
 
+The app opens on Today, on the first launch as on every other: no welcome, no
+form. Whoever is new has one person's calendar and to-do list, called Personal.
+
 Five tabs: Today, Calendar, Lists, Notes, Money. The tab bar is a rounded bar
 floating above the bottom edge; the active tab is a coral-tinted pill. Lists has
 three segments: To do, Chores, Shopping. The chat archive opens from the archive
 icon in the Notes header, and its messages still turn up in Search.
+
+Every tab shows one project at a time. The pill at the top says which, and is the
+way to all the others, to starting one and to joining one. Today also has
+a line for each of the other projects, so that nothing due in them is missed.
+Offers to do more, such as starting a project with somebody, only turn up once
+there is something in the app, and stay away once they are closed.
 
 ## Member colours
 
 Colours are assigned by join order on the phone (`memberInk` in `theme.ts`,
 applied in the store), not taken from the server, so both phones and both themes
 agree: first to join is coral, second is teal, then plum, gold, blue and rose.
-Friends who exist only on a ledger continue the same sequence after the first
-two.
+From the seventh person on they repeat. Friends who exist only on a ledger
+continue the same sequence after the first two.
 
 ## Not done
 

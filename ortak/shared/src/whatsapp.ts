@@ -10,15 +10,17 @@
  * The format is not documented and differs by platform, locale and OS version.
  * Handled here:
  *
- *   iOS       [16.08.2025, 14:03:11] Tugce: message      (often U+200E-prefixed)
- *   iOS US    [8/16/25, 2:03:11 PM] Tugce: message       (U+202F before AM/PM on iOS 17+)
- *   Android   16.08.2025, 14:03 - Tugce: message
- *   Android US 8/16/25, 2:03 PM - Tugce: message
- *   ISO-ish   2025-08-16, 14:03 - Tugce: message
+ *   iOS       [16.08.2025, 14:03:11] Deniz: message      (often U+200E-prefixed)
+ *   iOS US    [8/16/25, 2:03:11 PM] Deniz: message       (U+202F before AM/PM on iOS 17+)
+ *   Android   16.08.2025, 14:03 - Deniz: message
+ *   Android US 8/16/25, 2:03 PM - Deniz: message
+ *   ISO-ish   2025-08-16, 14:03 - Deniz: message
  *
  * plus multi-line message bodies, system notices, attachments and deletions in
  * English, German and Turkish.
  */
+
+import { fromWallClock, type UtcOffset } from './localTime.js';
 
 export type ParsedMessageKind = 'message' | 'system' | 'media' | 'deleted';
 
@@ -38,12 +40,11 @@ export type DateOrder = 'dmy' | 'mdy' | 'ymd';
 
 export interface ParseOptions {
   /**
-   * Minutes to subtract from the wall-clock timestamps to get UTC. Exports carry
-   * no timezone, so the caller supplies the exporter's offset — the mobile app
-   * passes the phone's own `-new Date().getTimezoneOffset()`. Defaults to 0,
+   * How far the exporter's clock was from UTC. Exports carry no timezone, so
+   * the caller has to know; on a phone that is its own clock. Defaults to 0,
    * which keeps parsing deterministic in tests.
    */
-  utcOffsetMinutes?: number;
+  utcOffsetMinutes?: UtcOffset;
   /** Override the inferred day/month order when the file is genuinely ambiguous. */
   dateOrder?: DateOrder;
   /** Used for the chat name when the file has no better hint. */
@@ -72,9 +73,9 @@ const MERIDIEM = '([AaPp]\\.?[Mm]\\.?|ÖÖ|ÖS|öö|ös)';
 const DATE = '(\\d{1,4})[.\\/-](\\d{1,2})[.\\/-](\\d{2,4})';
 const TIME = `(\\d{1,2})[:.](\\d{2})(?:[:.](\\d{2}))?${SPACE}*${MERIDIEM}?`;
 
-/** iOS: "[16.08.2025, 14:03:11] Tugce: hi" */
+/** iOS: "[16.08.2025, 14:03:11] Deniz: hi" */
 const BRACKET_RE = new RegExp(`^\\[${DATE},?${SPACE}+${TIME}${SPACE}*\\]${SPACE}*(.*)$`);
-/** Android: "16.08.2025, 14:03 - Tugce: hi" */
+/** Android: "16.08.2025, 14:03 - Deniz: hi" */
 const DASH_RE = new RegExp(`^${DATE},?${SPACE}+${TIME}${SPACE}*[-–]${SPACE}+(.*)$`);
 
 const AUTHOR_RE = /^([^:\n]{1,80}?):[\s ]+([\s\S]*)$/;
@@ -218,7 +219,7 @@ export function inferDateOrder(headers: HeaderMatch[]): { order: DateOrder; ambi
   return { order: 'dmy', ambiguous: true };
 }
 
-function toEpochMs(h: HeaderMatch, order: DateOrder, offsetMinutes: number): number | null {
+function toEpochMs(h: HeaderMatch, order: DateOrder, offset: UtcOffset): number | null {
   let day: number;
   let month: number;
   let year: number;
@@ -238,6 +239,8 @@ function toEpochMs(h: HeaderMatch, order: DateOrder, offsetMinutes: number): num
   }
 
   if (year < 100) year += year < 70 ? 2000 : 1900;
+  // Nothing was sent then, and a server takes no such date.
+  if (year < 1901 || year > 2199) return null;
 
   let hour = h.hour;
   const mer = h.meridiem?.toLowerCase().replace(/\./g, '');
@@ -251,7 +254,7 @@ function toEpochMs(h: HeaderMatch, order: DateOrder, offsetMinutes: number): num
 
   const ms = Date.UTC(year, month - 1, day, hour, h.minute, h.second);
   if (Number.isNaN(ms)) return null;
-  return ms - offsetMinutes * 60_000;
+  return fromWallClock(ms, offset);
 }
 
 function classify(body: string): { kind: ParsedMessageKind; mediaName: string | null; body: string } {
@@ -279,7 +282,7 @@ function looksSystem(text: string): boolean {
   return SYSTEM_MARKERS.some((marker) => lower.includes(marker));
 }
 
-/** "WhatsApp Chat with Tugce.txt" / "WhatsApp Sohbeti - Ev.txt" → "Tugce" / "Ev". */
+/** "WhatsApp Chat with Deniz.txt" / "WhatsApp Sohbeti - Ev.txt" → "Deniz" / "Ev". */
 export function chatNameFromFilename(filename: string): string | null {
   const base = filename
     .replace(/\.[a-z0-9]+$/i, '')

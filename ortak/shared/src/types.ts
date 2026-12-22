@@ -50,7 +50,7 @@ export interface EventItem extends SyncFields {
   title: string;
   notes: string | null;
   location: string | null;
-  /** Epoch ms, UTC. */
+  /** Epoch ms, UTC. A whole day runs from midnight to midnight where it was entered. */
   startsAt: number;
   endsAt: number;
   allDay: boolean;
@@ -92,8 +92,8 @@ export interface BusyBlock extends SyncFields {
 
 /**
  * Records that a given user's device wrote this event into their own calendar.
- * Keyed by (eventId, userId): the same shared event exists once in Onur's
- * iCloud calendar and once in Tugce's Google calendar, with different native ids.
+ * Keyed by (eventId, userId): the same shared event exists once in Ada's
+ * iCloud calendar and once in Deniz's Google calendar, with different native ids.
  */
 export interface CalendarMirror {
   eventId: string;
@@ -158,7 +158,7 @@ export interface Chore extends SyncFields {
   title: string;
   /** Repeat interval in days. */
   everyDays: number;
-  /** Epoch ms; the start of the local day it is next due. */
+  /** Epoch ms; midnight at the start of the day it is next due, for whoever set it. */
   nextDueAt: number;
   mode: 'rotate' | 'fixed' | 'anyone';
   /** Whose turn it is now; null in `anyone` mode. */
@@ -206,7 +206,7 @@ export type ArchiveSource = 'whatsapp-export' | 'share' | 'manual';
 export type ArchiveMessageKind = 'message' | 'system' | 'media' | 'deleted';
 
 export interface ArchiveMessage extends SyncFields {
-  /** Group or contact name, e.g. "Ev 🏠" or "Tugce". */
+  /** Group or contact name, e.g. "Ev 🏠" or "Deniz". */
   chatName: string;
   author: string | null;
   /** Epoch ms of when the message was originally sent. */
@@ -322,7 +322,7 @@ export interface Member {
 }
 
 /**
- * "Tugce is in the shop right now" — drives the live shopping indicator.
+ * "Deniz is in the shop right now" — drives the live shopping indicator.
  *
  * Held in memory on the server and pushed over the socket, never stored: it is
  * only meaningful for as long as someone is actually there.

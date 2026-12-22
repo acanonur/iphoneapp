@@ -9,33 +9,33 @@ const NNBSP = ' ';
 describe('parseWhatsAppExport — platform formats', () => {
   it('parses the iOS bracketed format with direction marks', () => {
     const text = [
-      `${LRM}[16.08.2025, 14:03:11] Onur: Merhaba`,
-      `${LRM}[16.08.2025, 14:04:00] Tugce: Selam, akşam ne yapıyoruz?`,
+      `${LRM}[16.08.2025, 14:03:11] Ada: Merhaba`,
+      `${LRM}[16.08.2025, 14:04:00] Deniz: Selam, akşam ne yapıyoruz?`,
     ].join('\n');
 
     const result = parseWhatsAppExport(text);
     expect(result.messages).toHaveLength(2);
-    expect(result.messages[0]!.author).toBe('Onur');
+    expect(result.messages[0]!.author).toBe('Ada');
     expect(result.messages[0]!.body).toBe('Merhaba');
-    expect(result.messages[1]!.author).toBe('Tugce');
+    expect(result.messages[1]!.author).toBe('Deniz');
     expect(result.messages[1]!.body).toBe('Selam, akşam ne yapıyoruz?');
-    expect(result.participants).toEqual(['Onur', 'Tugce']);
+    expect(result.participants).toEqual(['Ada', 'Deniz']);
   });
 
   it('parses the Android dash format', () => {
     const text = [
-      '16.08.2025, 14:03 - Onur: Sütü aldın mı?',
-      '16.08.2025, 14:05 - Tugce: Aldım',
+      '16.08.2025, 14:03 - Ada: Sütü aldın mı?',
+      '16.08.2025, 14:05 - Deniz: Aldım',
     ].join('\n');
 
     const result = parseWhatsAppExport(text);
     expect(result.messages).toHaveLength(2);
-    expect(result.messages[0]!.author).toBe('Onur');
+    expect(result.messages[0]!.author).toBe('Ada');
     expect(result.messages[1]!.body).toBe('Aldım');
   });
 
   it('parses the US 12-hour format with a narrow no-break space', () => {
-    const text = `[8/16/25, 2:03:11${NNBSP}PM] Onur: Hi`;
+    const text = `[8/16/25, 2:03:11${NNBSP}PM] Ada: Hi`;
     const result = parseWhatsAppExport(text);
     expect(result.messages).toHaveLength(1);
     expect(result.dateOrder).toBe('mdy');
@@ -43,7 +43,7 @@ describe('parseWhatsAppExport — platform formats', () => {
   });
 
   it('parses a 2-digit year and a plain AM marker', () => {
-    const text = '8/16/25, 9:05 AM - Onur: morning';
+    const text = '8/16/25, 9:05 AM - Ada: morning';
     const result = parseWhatsAppExport(text);
     expect(new Date(result.messages[0]!.sentAt).toISOString()).toBe('2025-08-16T09:05:00.000Z');
   });
@@ -57,13 +57,13 @@ describe('parseWhatsAppExport — platform formats', () => {
   });
 
   it('parses an ISO-style year-first export', () => {
-    const result = parseWhatsAppExport('2025-08-16, 14:03 - Onur: hi');
+    const result = parseWhatsAppExport('2025-08-16, 14:03 - Ada: hi');
     expect(result.dateOrder).toBe('ymd');
     expect(new Date(result.messages[0]!.sentAt).toISOString()).toBe('2025-08-16T14:03:00.000Z');
   });
 
   it('applies the caller-supplied UTC offset', () => {
-    const result = parseWhatsAppExport('[16.08.2025, 14:03:11] Onur: hi', { utcOffsetMinutes: 120 });
+    const result = parseWhatsAppExport('[16.08.2025, 14:03:11] Ada: hi', { utcOffsetMinutes: 120 });
     // 14:03 local in UTC+2 is 12:03 UTC.
     expect(new Date(result.messages[0]!.sentAt).toISOString()).toBe('2025-08-16T12:03:11.000Z');
   });
@@ -107,11 +107,11 @@ describe('parseWhatsAppExport — date order inference', () => {
 describe('parseWhatsAppExport — message bodies', () => {
   it('keeps multi-line messages together', () => {
     const text = [
-      '16.08.2025, 14:03 - Tugce: Alışveriş listesi:',
+      '16.08.2025, 14:03 - Deniz: Alışveriş listesi:',
       '- süt',
       '- ekmek',
       '- yumurta',
-      '16.08.2025, 14:04 - Onur: tamam',
+      '16.08.2025, 14:04 - Ada: tamam',
     ].join('\n');
 
     const result = parseWhatsAppExport(text);
@@ -121,8 +121,8 @@ describe('parseWhatsAppExport — message bodies', () => {
   });
 
   it('keeps colons inside message bodies', () => {
-    const result = parseWhatsAppExport('16.08.2025, 14:03 - Onur: link: https://example.com/a:b');
-    expect(result.messages[0]!.author).toBe('Onur');
+    const result = parseWhatsAppExport('16.08.2025, 14:03 - Ada: link: https://example.com/a:b');
+    expect(result.messages[0]!.author).toBe('Ada');
     expect(result.messages[0]!.body).toBe('link: https://example.com/a:b');
   });
 
@@ -133,14 +133,14 @@ describe('parseWhatsAppExport — message bodies', () => {
   });
 
   it('detects iOS attachments', () => {
-    const text = `${LRM}[16.08.2025, 14:05:00] Onur: ${LRM}<attached: 00000042-PHOTO-2025-08-16-14-05-00.jpg>`;
+    const text = `${LRM}[16.08.2025, 14:05:00] Ada: ${LRM}<attached: 00000042-PHOTO-2025-08-16-14-05-00.jpg>`;
     const result = parseWhatsAppExport(text);
     expect(result.messages[0]!.kind).toBe('media');
     expect(result.messages[0]!.mediaName).toBe('00000042-PHOTO-2025-08-16-14-05-00.jpg');
   });
 
   it('detects Android attachments', () => {
-    const result = parseWhatsAppExport('16.08.2025, 14:05 - Onur: IMG-20250816-WA0001.jpg (file attached)');
+    const result = parseWhatsAppExport('16.08.2025, 14:05 - Ada: IMG-20250816-WA0001.jpg (file attached)');
     expect(result.messages[0]!.kind).toBe('media');
     expect(result.messages[0]!.mediaName).toBe('IMG-20250816-WA0001.jpg');
   });
@@ -168,8 +168,8 @@ describe('parseWhatsAppExport — message bodies', () => {
   it('labels authorless lines as system notices', () => {
     const text = [
       '16.08.2025, 14:00 - Messages and calls are end-to-end encrypted. Tap to learn more.',
-      '16.08.2025, 14:01 - Onur created group "Ev"',
-      '16.08.2025, 14:02 - Onur: gerçek mesaj',
+      '16.08.2025, 14:01 - Ada created group "Ev"',
+      '16.08.2025, 14:02 - Ada: gerçek mesaj',
     ].join('\n');
     const result = parseWhatsAppExport(text);
     expect(result.messages[0]!.kind).toBe('system');
@@ -177,7 +177,7 @@ describe('parseWhatsAppExport — message bodies', () => {
     expect(result.messages[1]!.kind).toBe('system');
     expect(result.messages[2]!.kind).toBe('message');
     // System notices must not pollute the participant list.
-    expect(result.participants).toEqual(['Onur']);
+    expect(result.participants).toEqual(['Ada']);
   });
 });
 
@@ -195,18 +195,18 @@ describe('parseWhatsAppExport — import bookkeeping', () => {
 
   it('reports the time span and participants', () => {
     const text = [
-      '16.08.2025, 09:00 - Onur: first',
-      '17.08.2025, 22:30 - Tugce: last',
+      '16.08.2025, 09:00 - Ada: first',
+      '17.08.2025, 22:30 - Deniz: last',
     ].join('\n');
     const result = parseWhatsAppExport(text);
     expect(new Date(result.firstAt!).toISOString()).toBe('2025-08-16T09:00:00.000Z');
     expect(new Date(result.lastAt!).toISOString()).toBe('2025-08-17T22:30:00.000Z');
-    expect(result.participants).toEqual(['Onur', 'Tugce']);
+    expect(result.participants).toEqual(['Ada', 'Deniz']);
   });
 
   it('names the chat from the participants when there is no filename', () => {
-    const result = parseWhatsAppExport('16.08.2025, 09:00 - Onur: x\n16.08.2025, 09:01 - Tugce: y');
-    expect(result.chatName).toBe('Onur & Tugce');
+    const result = parseWhatsAppExport('16.08.2025, 09:00 - Ada: x\n16.08.2025, 09:01 - Deniz: y');
+    expect(result.chatName).toBe('Ada & Deniz');
   });
 
   it('returns a clear warning for a file that is not a chat export', () => {
@@ -227,8 +227,8 @@ describe('parseWhatsAppExport — import bookkeeping', () => {
     expect(result.messages[0]!.body).toBe('hi');
   });
 
-  it('drops lines with an impossible timestamp instead of crashing', () => {
-    const result = parseWhatsAppExport('16.99.2025, 14:03 - A: bad month\n16.08.2025, 14:04 - A: fine');
+  it.each(['16.99.2025', '16.08.1025'])('drops a line from %s instead of crashing', (date) => {
+    const result = parseWhatsAppExport(`${date}, 14:03 - A: bad date\n16.08.2025, 14:04 - A: fine`);
     expect(result.messages).toHaveLength(1);
     expect(result.messages[0]!.body).toBe('fine');
     expect(result.warnings.join(' ')).toMatch(/unreadable timestamp/);
@@ -237,10 +237,10 @@ describe('parseWhatsAppExport — import bookkeeping', () => {
 
 describe('chatNameFromFilename', () => {
   it('reads the usual export filenames', () => {
-    expect(chatNameFromFilename('WhatsApp Chat with Tugce.txt')).toBe('Tugce');
+    expect(chatNameFromFilename('WhatsApp Chat with Deniz.txt')).toBe('Deniz');
     expect(chatNameFromFilename('WhatsApp Chat - Ev 🏠.txt')).toBe('Ev 🏠');
     expect(chatNameFromFilename('WhatsApp Sohbeti - Ev.txt')).toBe('Ev');
-    expect(chatNameFromFilename('WhatsApp Chat mit Tugce.txt')).toBe('Tugce');
+    expect(chatNameFromFilename('WhatsApp Chat mit Deniz.txt')).toBe('Deniz');
   });
 
   it('returns null for the anonymous iOS "_chat.txt"', () => {

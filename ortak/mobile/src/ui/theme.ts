@@ -24,6 +24,8 @@
  */
 
 import { Appearance } from 'react-native';
+import { deviceOffset } from '../../../shared/src/localTime.js';
+import { hasHour } from '../../../shared/src/todos.js';
 
 /**
  * The appearance the app launched in.
@@ -288,6 +290,11 @@ export function relativeDay(ms: number, now = Date.now()): string {
   });
 }
 
+/** The same in the middle of a sentence: "today", but still "Friday". */
+export function relativeDayInText(ms: number, now = Date.now()): string {
+  return relativeDay(ms, now).replace(/^(?:Today|Tomorrow|Yesterday)$/, (day) => day.toLowerCase());
+}
+
 /** "Tue 8 Sep" — the secondary date shown beside a day heading. */
 export function shortDate(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, {
@@ -297,18 +304,38 @@ export function shortDate(ms: number): string {
   });
 }
 
+/** "Friday 18 December 2026", for what may be long ago. */
+export function fullDate(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+const digitsAt = (hour: number) =>
+  new Date(2026, 0, 1, hour).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }).replace(/\D/g, '');
+
+/** A clock with AM and PM shows the same digits at 1 and at 13. It writes "9:00 AM", without a zero in front. */
+const HOUR = digitsAt(1) === digitsAt(13) ? 'numeric' : '2-digit';
+
 export function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return new Date(ms).toLocaleTimeString(undefined, { hour: HOUR, minute: '2-digit' });
+}
+
+/** The hour somebody wants to have it done by, if they said one. */
+export function dueHour(dueAt: number): string | null {
+  return hasHour(dueAt, deviceOffset) ? clockTime(dueAt) : null;
+}
+
+/** "tomorrow", or "tomorrow, 15:00". */
+export function dueInText(dueAt: number): string {
+  return [relativeDayInText(dueAt), dueHour(dueAt)].filter(Boolean).join(', ');
 }
 
 export function shortDateTime(ms: number): string {
   return `${relativeDay(ms)}, ${clockTime(ms)}`;
 }
 
-/** Initials for a member avatar. Two letters, upper case. */
-export function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
-}
+export { initials } from '../../../shared/src/people.js';

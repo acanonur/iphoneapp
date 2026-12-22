@@ -3,35 +3,42 @@
  *
  * A ledger is a list of who paid for what and who it was for. One of them is
  * the **Everyday** ledger, for the running costs of living together — the
- * groceries one of you paid for, the electricity bill — and the rest are trips
- * and one-offs with friends. They are the same thing underneath (a `Trip`),
- * which is why a holiday and the household settle up with the same arithmetic.
+ * groceries somebody paid for, the electricity bill — and the rest are trips
+ * and one-offs with friends, who do not need the app to be in one. They are the
+ * same thing underneath (a `Trip`), which is why a holiday and the household
+ * settle up with the same arithmetic.
  */
 
 import { useMemo, useState } from 'react';
 import { ScrollView, Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useStore, selectAll } from '../../src/store/useStore.js';
+import { TabHeader } from '../../src/projects/ProjectPill.js';
+import { count } from '../../src/projects/words.js';
+import { projects, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
+import { participantFor } from '../../../shared/src/ledger.js';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { summarizeTrip, personalView } from '../../../shared/src/split.js';
 import { formatCents } from '../../../shared/src/money.js';
 import type { Expense, Settlement, Trip, TripMember } from '../../../shared/src/types.js';
-import { Button, Card, Field, Kicker, Muted, NoticeCard, Row, ScreenHeader } from '../../src/ui/components.js';
+import { Button, Card, Field, Kicker, Muted, NoticeCard, Row } from '../../src/ui/components.js';
 import { colors, fonts, relativeDay, spacing, typography } from '../../src/ui/theme.js';
 
 /** The name that marks the household's running ledger. */
 const EVERYDAY = 'Everyday';
 
 export default function MoneyScreen() {
-  const store = useStore();
   const router = useRouter();
+  const project = useStore((s) => s.project);
+  const people = useStore((s) => s.members);
+  const alone = useStore((s) => s.alone);
   const [name, setName] = useState('');
 
-  const trips = selectAll<Trip>(store, 'trips');
-  const members = selectAll<TripMember>(store, 'tripMembers');
-  const expenses = selectAll<Expense>(store, 'expenses');
-  const settlements = selectAll<Settlement>(store, 'settlements');
+  const trips = useRecords<Trip>('trips');
+  const members = useRecords<TripMember>('tripMembers');
+  const expenses = useRecords<Expense>('expenses');
+  const settlements = useRecords<Settlement>('settlements');
 
   const rows = useMemo(
     () =>
@@ -50,7 +57,7 @@ export default function MoneyScreen() {
             settlements.filter((s) => s.tripId === trip.id),
             trip.currency,
           );
-          const me = tripMembers.find((m) => m.userId === store.user?.id);
+          const me = tripMembers.find((m) => m.userId === project.user.id);
           return {
             trip,
             memberCount: tripMembers.length,
@@ -58,7 +65,7 @@ export default function MoneyScreen() {
             myNet: me ? personalView(summary, me.id).netCents : null,
           };
         }),
-    [trips, members, expenses, settlements, store.user?.id],
+    [trips, members, expenses, settlements, project.user.id],
   );
 
   const hasEveryday = trips.some((t) => !t.archived && t.name === EVERYDAY);
@@ -68,27 +75,25 @@ export default function MoneyScreen() {
     if (!title) return;
 
     const tripId = newId('trip');
-    store.upsert('trips', {
-      id: tripId,
-      name: title,
-      currency: store.space?.baseCurrency ?? 'EUR',
-      startsAt: null,
-      endsAt: null,
-      notes: null,
-      archived: false,
-    });
+    projects.edit(project.id, 'trips', [
+      {
+        id: tripId,
+        name: title,
+        currency: project.baseCurrency,
+        startsAt: null,
+        endsAt: null,
+        notes: null,
+        archived: false,
+      },
+    ]);
 
-    // Everyone in the household joins by default; other friends get added in
-    // the trip itself.
-    for (const member of store.members) {
-      store.upsert('tripMembers', {
-        id: newId('tm'),
-        tripId,
-        name: member.name,
-        userId: member.id,
-        color: member.color,
-      });
-    }
+    // Everyone in the project is on it from the start; other friends get added
+    // in the ledger itself.
+    projects.edit(
+      project.id,
+      'tripMembers',
+      people.map((person) => participantFor(tripId, person, [], people)),
+    );
 
     setName('');
     router.push(`/trip/${tripId}`);
@@ -96,19 +101,17 @@ export default function MoneyScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
-      <ScreenHeader
-        title="Money"
-        members={store.members.map((m) => ({ id: m.id, name: m.name, color: m.color }))}
-      />
+      <TabHeader title="Money" />
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
-        {hasEveryday ? null : (
+        {alone || hasEveryday ? null : (
           <NoticeCard kicker="Everyday costs">
             <Muted>
-              One running ledger for the household — groceries, bills, the takeaway one of you paid
-              for. Log it as it happens and settle up whenever you like.
+              One running ledger for all of you — groceries, bills, the takeaway somebody paid for.
+              Log it as it happens and settle up whenever you like.
             </Muted>
             <Button
               label="Start the everyday ledger"
@@ -124,6 +127,7 @@ export default function MoneyScreen() {
           onChangeText={setName}
           onSubmitEditing={() => createTrip()}
           returnKeyType="done"
+          maxLength={TEXT_LIMITS.trips.name}
         />
 
         {rows.length > 0 ? <Kicker style={{ marginBottom: spacing.sm }}>Ledgers</Kicker> : null}
@@ -133,8 +137,8 @@ export default function MoneyScreen() {
             <Text style={typography.subheading}>No ledgers yet</Text>
             <Muted>
               Make one for a holiday, add whoever is coming — including friends who don’t use the app
-              — and log what each person pays. Hane works out the fewest transfers that settle
-              everyone up.
+              — and log what each person pays. Hane works out how to settle up in only a few
+              transfers.
             </Muted>
           </Card>
         ) : (
@@ -149,7 +153,7 @@ export default function MoneyScreen() {
 
               <Row style={{ justifyContent: 'space-between', marginTop: spacing.xs }}>
                 <Muted>
-                  {memberCount} people
+                  {count(memberCount, 'person', 'people')}
                   {trip.startsAt ? ` · ${relativeDay(trip.startsAt)}` : ''}
                 </Muted>
                 {myNet !== null && myNet !== 0 ? (
@@ -164,7 +168,7 @@ export default function MoneyScreen() {
                     {formatCents(Math.abs(myNet), trip.currency)}
                   </Text>
                 ) : (
-                  <Text style={typography.tiny}>settled</Text>
+                  <Text style={typography.tiny}>{myNet === null ? 'you are not on it' : 'settled'}</Text>
                 )}
               </Row>
             </Card>

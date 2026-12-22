@@ -17,6 +17,8 @@
  * then instead of nagging.
  */
 
+import { dayStart, type UtcOffset } from './localTime.js';
+
 export type Bucket = 'today' | 'upcoming' | 'anytime' | 'someday' | 'logbook';
 
 export interface PlannableTask {
@@ -34,18 +36,9 @@ export interface PlannableTask {
   category?: string | null;
 }
 
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
-
-function localDayStart(ms: number, offsetMinutes: number): number {
-  const shifted = new Date(ms + offsetMinutes * MINUTE);
-  shifted.setUTCHours(0, 0, 0, 0);
-  return shifted.getTime() - offsetMinutes * MINUTE;
-}
-
 export interface BucketOptions {
   now?: number;
-  utcOffsetMinutes?: number;
+  utcOffsetMinutes?: UtcOffset;
   /**
    * How far ahead "Someday" starts. A task deferred beyond this is parked
    * rather than merely scheduled. Things uses "someday" as an explicit state;
@@ -67,9 +60,8 @@ export function bucketFor(task: PlannableTask, options: BucketOptions = {}): Buc
 
   if (task.done) return 'logbook';
 
-  const todayStart = localDayStart(now, offset);
-  const tomorrowStart = todayStart + DAY;
-  const somedayStart = todayStart + horizonDays * DAY;
+  const tomorrowStart = dayStart(now, offset, 1);
+  const somedayStart = dayStart(now, offset, horizonDays);
 
   const due = task.dueAt ?? null;
   const defer = task.deferAt ?? null;
@@ -80,7 +72,7 @@ export function bucketFor(task: PlannableTask, options: BucketOptions = {}): Buc
   // Deferred to today or earlier: it has become actionable.
   if (defer !== null && defer < tomorrowStart) return due === null ? 'today' : 'upcoming';
 
-  if (defer !== null && defer >= somedayStart && due === null) return 'someday';
+  if (defer !== null && defer > somedayStart && due === null) return 'someday';
   if (defer !== null) return 'upcoming';
   if (due !== null) return 'upcoming';
 
@@ -119,7 +111,7 @@ export function bucketTasks<T extends PlannableTask>(
 ): BucketedTasks<T> {
   const now = options.now ?? Date.now();
   const offset = options.utcOffsetMinutes ?? 0;
-  const todayStart = localDayStart(now, offset);
+  const todayStart = dayStart(now, offset);
 
   const result: BucketedTasks<T> = {
     today: [],
@@ -166,7 +158,7 @@ export function groupUpcomingByDay<T extends PlannableTask>(
   for (const task of tasks) {
     const when = task.dueAt ?? task.deferAt;
     if (when == null) continue;
-    const day = localDayStart(when, offset);
+    const day = dayStart(when, offset);
     const list = byDay.get(day);
     if (list) list.push(task);
     else byDay.set(day, [task]);
@@ -174,7 +166,7 @@ export function groupUpcomingByDay<T extends PlannableTask>(
 
   return [...byDay.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([dayStart, dayTasks]) => ({ dayStart, tasks: dayTasks.sort(compareTasks) }));
+    .map(([day, dayTasks]) => ({ dayStart: day, tasks: dayTasks.sort(compareTasks) }));
 }
 
 /** Counts for the tab badges. */

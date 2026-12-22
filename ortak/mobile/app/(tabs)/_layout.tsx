@@ -13,7 +13,7 @@ import {
 import { colors, elevation, fonts, radius } from '../../src/ui/theme.js';
 
 const TABS: { name: string; label: string; Icon: (p: IconProps) => React.ReactElement }[] = [
-  { name: 'today', label: 'Today', Icon: SunIcon },
+  { name: 'index', label: 'Today', Icon: SunIcon },
   { name: 'calendar', label: 'Calendar', Icon: CalendarIcon },
   { name: 'lists', label: 'Lists', Icon: ListChecksIcon },
   { name: 'notes', label: 'Notes', Icon: FileTextIcon },
@@ -65,7 +65,10 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
                   target: route.key,
                   canPreventDefault: true,
                 });
-                if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+                if (focused || event.defaultPrevented) return;
+                // Without its parameters a tab opens on its first part again. The
+                // Calendar's are a free hour somebody tapped, which is over with.
+                navigation.navigate(route.name, route.name === 'calendar' ? undefined : route.params);
               }}
               style={{
                 flex: 1,
@@ -80,6 +83,7 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
               <tab.Icon size={21} color={tint} strokeWidth={focused ? 2.2 : 1.8} />
               <Text
                 numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
                 style={{
                   fontFamily: focused ? fonts.heading : fonts.headingSemi,
                   fontSize: 10.5,

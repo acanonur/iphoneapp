@@ -81,8 +81,8 @@ describe('parseQuickAdd — dates', () => {
     expect(iso(parse('dentist wednesday 15:00').startsAt)).toBe('2025-08-20T15:00:00.000Z');
   });
 
-  it('treats "next <weekday>" as the following week', () => {
-    expect(iso(parse('dentist next wednesday 15:00').startsAt)).toBe('2025-08-27T15:00:00.000Z');
+  it('treats "next <weekday>" as the one in the week that begins on Monday', () => {
+    expect(iso(parse('dentist next wednesday 15:00').startsAt)).toBe('2025-08-20T15:00:00.000Z');
   });
 
   it('reads numeric dates day-first by default', () => {
@@ -119,11 +119,11 @@ describe('parseQuickAdd — dates', () => {
   });
 
   it('makes a date with no time an all-day event', () => {
-    const r = parse('Tugce birthday 20.08');
+    const r = parse('Deniz birthday 14.09');
     expect(r.allDay).toBe(true);
-    expect(iso(r.startsAt)).toBe('2025-08-20T00:00:00.000Z');
-    expect(iso(r.endsAt)).toBe('2025-08-21T00:00:00.000Z');
-    expect(r.title).toBe('Tugce birthday');
+    expect(iso(r.startsAt)).toBe('2025-09-14T00:00:00.000Z');
+    expect(iso(r.endsAt)).toBe('2025-09-15T00:00:00.000Z');
+    expect(r.title).toBe('Deniz birthday');
   });
 });
 
@@ -135,7 +135,7 @@ describe('parseQuickAdd — Turkish and German', () => {
   });
 
   it('parses a Turkish weekday with "gelecek"', () => {
-    expect(iso(parse('gelecek çarşamba 15:00 toplantı').startsAt)).toBe('2025-08-27T15:00:00.000Z');
+    expect(iso(parse('gelecek çarşamba 15:00 toplantı').startsAt)).toBe('2025-08-20T15:00:00.000Z');
   });
 
   it('parses a Turkish time suffix', () => {
@@ -155,7 +155,7 @@ describe('parseQuickAdd — Turkish and German', () => {
 
   it('parses "übermorgen" and German weekdays', () => {
     expect(iso(parse('übermorgen 10:00 Termin').startsAt)).toBe('2025-08-18T10:00:00.000Z');
-    expect(iso(parse('nächsten mittwoch 15:00 Termin').startsAt)).toBe('2025-08-27T15:00:00.000Z');
+    expect(iso(parse('nächsten mittwoch 15:00 Termin').startsAt)).toBe('2025-08-20T15:00:00.000Z');
   });
 
   it('parses German durations', () => {
@@ -165,8 +165,8 @@ describe('parseQuickAdd — Turkish and German', () => {
 
 describe('parseQuickAdd — titles and locations', () => {
   it('strips every matched span out of the title', () => {
-    const r = parse('dinner with Tugce friday 8pm @ Mama Trattoria');
-    expect(r.title).toBe('dinner with Tugce');
+    const r = parse('dinner with Deniz friday 8pm @ Mama Trattoria');
+    expect(r.title).toBe('dinner with Deniz');
     expect(r.location).toBe('Mama Trattoria');
     expect(iso(r.startsAt)).toBe('2025-08-22T20:00:00.000Z');
   });

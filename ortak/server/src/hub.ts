@@ -7,11 +7,12 @@
  * supermarket basement recovers completely on its next pull, with no replay
  * buffer to get out of step.
  *
- * Presence is the exception and is genuinely live: it exists so that when Tugce
- * ticks off the milk, Onur sees it happen while he is standing in the next aisle.
+ * Presence is the exception and is genuinely live: it exists so that when one
+ * person ticks off the milk, the other sees it happen in the next aisle.
  */
 
 import type { PresenceEntry } from '../../shared/src/types.js';
+import { PRESENCE_TTL_MS, type Realtime } from './projectApi.js';
 
 export type { PresenceEntry };
 
@@ -28,11 +29,9 @@ interface Client {
   name: string;
 }
 
-/** Presence older than this is dropped: someone has left the shop or the app. */
-const PRESENCE_TTL_MS = 90_000;
 const OPEN = 1;
 
-export class Hub {
+export class Hub implements Realtime {
   private readonly clients = new Set<Client>();
   private readonly presence = new Map<string, Map<string, PresenceEntry>>();
 
@@ -86,6 +85,12 @@ export class Hub {
       if (entry.at < cutoff) roster.delete(userId);
     }
     return [...roster.values()];
+  }
+
+  disconnect(spaceId: string, userId: string): void {
+    for (const client of this.clients) {
+      if (client.spaceId === spaceId && client.userId === userId) client.socket.close();
+    }
   }
 
   private broadcastPresence(spaceId: string): void {

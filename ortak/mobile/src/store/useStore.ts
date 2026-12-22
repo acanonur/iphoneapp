@@ -1,442 +1,177 @@
 /**
- * The app's single source of truth.
+ * What the screens see.
  *
- * Offline-first by design, because the two places this app gets used most are a
- * supermarket basement and a holiday abroad:
- *
- *  - every edit lands in local state immediately and is queued in `pending`
- *  - the queue is flushed whenever there is a connection, and survives restarts
- *  - the server's reply tells us what was accepted; anything the server had a
- *    newer version of is dropped from the queue and the server's copy is kept
- *
- * The chat archive is deliberately *not* mirrored onto the phone. A five-year
- * group chat is tens of thousands of rows, and holding it locally would make
- * every sync slow to serve a screen that is nearly always used online anyway.
- * The archive tab talks to the server directly.
+ * All the work is done by `Projects` (shared/src/projects.ts): holding
+ * everything on this phone, saving it, and keeping shared projects in step. It
+ * knows nothing about React, which is what lets it be tested with two of them
+ * standing in for two phones. This file hands the project on screen to React
+ * and adds what only matters on screen, which is mostly who has which colour.
  */
 
+import { useMemo } from 'react';
 import { create } from 'zustand';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ApiError, OrtakApi, normaliseServerUrl, type Session } from '../api/client.js';
+import { Documents } from '../../../shared/src/documents.js';
+import {
+  Projects,
+  emptyRecords,
+  type Link,
+  type Project,
+  type ProjectRecord,
+  type Records,
+} from '../../../shared/src/projects.js';
+import type { EntityKind, EventItem, Member } from '../../../shared/src/types.js';
+import { DEFAULT_CALENDAR_SETTINGS, planHere } from '../../../shared/src/calendarWork.js';
 import { colors, memberInk } from '../ui/theme.js';
-import { ENTITY_KINDS, type EntityKind, type Member, type PresenceEntry } from '../../../shared/src/types.js';
-
-/** Kinds the phone keeps a local copy of. */
-export const SYNCED_KINDS: EntityKind[] = ENTITY_KINDS.filter((k) => k !== 'archiveMessages');
-
-const STORAGE_KEY = 'ortak:state:v1';
-const SAVE_DEBOUNCE_MS = 400;
-const SYNC_DEBOUNCE_MS = 600;
-
-export interface SyncRecord {
-  id: string;
-  spaceId?: string;
-  rev?: number;
-  updatedAt: number;
-  deleted: boolean;
-  createdBy?: string;
-  [key: string]: unknown;
-}
-
-type EntityMap = Record<string, SyncRecord>;
-export type Entities = Record<EntityKind, EntityMap>;
-
-function emptyEntities(): Entities {
-  return Object.fromEntries(ENTITY_KINDS.map((k) => [k, {}])) as Entities;
-}
-
-function emptyPending(): Record<EntityKind, Record<string, SyncRecord>> {
-  return Object.fromEntries(ENTITY_KINDS.map((k) => [k, {}])) as Record<
-    EntityKind,
-    Record<string, SyncRecord>
-  >;
-}
+import { newId } from '../util/id.js';
+import { forgetLegacyState, phoneFiles, readLegacyState } from './files.js';
 
 export interface StoreState {
-  status: 'loading' | 'unconfigured' | 'ready';
-  serverUrl: string;
-  token: string | null;
-  user: Member | null;
-  space: { id: string; name: string; baseCurrency: string; inviteCode: string } | null;
+  status: 'loading' | 'ready' | 'failed';
+
+  /** The project on screen. */
+  project: Project;
+  /** Whoever owns this phone. The name is empty until it has been needed. */
+  user: Member;
+  /** Everyone in the project, each in their own ink. */
   members: Member[];
-  presence: PresenceEntry[];
+  /** Nobody else is in it, so there is nobody to say anything about. */
+  alone: boolean;
+  entities: Records;
+  link: Link;
 
-  rev: number;
-  entities: Entities;
-  pending: Record<EntityKind, Record<string, SyncRecord>>;
+  /** Every project on this phone, Personal first. */
+  projects: Project[];
+  /** What this person is called, once they have said. */
+  userName: string;
+  closedHints: readonly string[];
+  /** The phone would not save, usually because it is full. */
+  saveFailed: boolean;
+  /** Projects on this phone that could not be read. */
+  unreadable: number;
 
-  online: boolean;
-  syncing: boolean;
-  lastSyncAt: number | null;
-  lastError: string | null;
-
-  // actions
-  bootstrap: () => Promise<void>;
-  signIn: (session: Session, serverUrl: string) => Promise<void>;
-  signOut: () => Promise<void>;
-  upsert: (kind: EntityKind, record: Partial<SyncRecord> & { id: string }) => void;
+  /** Create or change a record in the project on screen. */
+  upsert: (kind: EntityKind, record: Partial<ProjectRecord> & { id: string }) => void;
   remove: (kind: EntityKind, id: string) => void;
-  sync: (options?: { force?: boolean }) => Promise<void>;
-  refreshMembers: () => Promise<void>;
-  setPresence: (entries: PresenceEntry[]) => void;
-  api: () => OrtakApi;
 }
+
+export const projects = new Projects({
+  documents: new Documents(phoneFiles),
+  newId,
+  onChange: () => useStore.setState(look()),
+});
 
 /**
  * Gives each member their ink by join order: coral first, teal second.
  *
- * The server stores a colour per member, but it was chosen for an earlier
- * design and knows nothing about light and dark. Deciding it here means both
- * phones, and both themes, agree on who is which colour.
+ * Decided here rather than by a server, so both phones, and both the light and
+ * the dark theme, agree on who is which colour.
  */
-function inked(members: Member[]): Member[] {
+const inks = new WeakMap<Member[], Member[]>();
+export function inked(members: Member[]): Member[] {
+  const known = inks.get(members);
+  if (known) return known;
   const order = [...members].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
-  return members.map((m) => ({ ...m, color: memberInk(order.indexOf(m)) }));
+  const result = members.map((member) => ({ ...member, color: memberInk(order.indexOf(member)) }));
+  inks.set(members, result);
+  return result;
 }
 
-/** Shared client instance; its base URL and token follow the store. */
-const api = new OrtakApi('', null);
-
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
-let syncTimer: ReturnType<typeof setTimeout> | null = null;
-let syncInFlight: Promise<void> | null = null;
-
-interface PersistedState {
-  serverUrl: string;
-  token: string | null;
-  user: Member | null;
-  space: StoreState['space'];
-  members: Member[];
-  rev: number;
-  entities: Entities;
-  pending: Record<EntityKind, Record<string, SyncRecord>>;
+/** The same array as before if there is nothing different in it. */
+function unlessSame<T>(before: T[], after: T[]): T[] {
+  return before.length === after.length && before.every((item, i) => item === after[i]) ? before : after;
 }
 
-async function persist(state: StoreState): Promise<void> {
-  const snapshot: PersistedState = {
-    serverUrl: state.serverUrl,
-    token: state.token,
-    user: state.user,
-    space: state.space,
-    members: state.members,
-    rev: state.rev,
-    entities: state.entities,
-    pending: state.pending,
+function look(): Partial<StoreState> {
+  const project = projects.active;
+  return {
+    project,
+    user: project.user,
+    members: inked(project.members),
+    alone: project.members.length < 2,
+    entities: project.entities,
+    link: projects.link(project.id),
+    projects: unlessSame(useStore.getState().projects, projects.all),
+    userName: projects.userName,
+    closedHints: projects.closedHints,
+    saveFailed: projects.saveFailed,
+    unreadable: projects.unreadable,
   };
-  try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-  } catch {
-    // A failed write costs us the offline cache, not the data — the server
-    // still has everything that was pushed.
-  }
 }
 
-function schedulePersist(get: () => StoreState): void {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => void persist(get()), SAVE_DEBOUNCE_MS);
-}
+/** Stands in until the phone's storage has been read. Never saved. */
+const NOBODY: Member = { id: '', spaceId: '', name: '', color: '', createdAt: 0 };
+const NOTHING_YET: Project = {
+  id: '',
+  name: '',
+  personal: true,
+  baseCurrency: 'EUR',
+  createdAt: 0,
+  user: NOBODY,
+  members: [NOBODY],
+  entities: emptyRecords(),
+  pending: emptyRecords(),
+  noteOrigins: {},
+  share: null,
+  phone: { settings: DEFAULT_CALENDAR_SETTINGS, calendarCopies: [], reminderCopies: [] },
+};
 
-export const useStore = create<StoreState>((set, get) => ({
+export const useStore = create<StoreState>(() => ({
   status: 'loading',
-  serverUrl: '',
-  token: null,
-  user: null,
-  space: null,
-  members: [],
-  presence: [],
-
-  rev: 0,
-  entities: emptyEntities(),
-  pending: emptyPending(),
-
-  online: true,
-  syncing: false,
-  lastSyncAt: null,
-  lastError: null,
-
-  api: () => api,
-
-  async bootstrap() {
-    try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        set({ status: 'unconfigured' });
-        return;
-      }
-
-      const saved = JSON.parse(raw) as PersistedState;
-      api.setBaseUrl(saved.serverUrl ?? '');
-      api.setToken(saved.token ?? null);
-
-      set({
-        status: saved.token ? 'ready' : 'unconfigured',
-        serverUrl: saved.serverUrl ?? '',
-        token: saved.token ?? null,
-        user: saved.user ?? null,
-        space: saved.space ?? null,
-        members: inked(saved.members ?? []),
-        rev: saved.rev ?? 0,
-        // Merge over a fresh skeleton so a stored snapshot from an older
-        // version that predates an entity kind still loads.
-        entities: { ...emptyEntities(), ...(saved.entities ?? {}) },
-        pending: { ...emptyPending(), ...(saved.pending ?? {}) },
-      });
-
-      if (saved.token) void get().sync({ force: true });
-    } catch {
-      set({ status: 'unconfigured' });
-    }
-  },
-
-  async signIn(session, serverUrl) {
-    const url = normaliseServerUrl(serverUrl);
-    api.setBaseUrl(url);
-    api.setToken(session.token);
-
-    set({
-      status: 'ready',
-      serverUrl: url,
-      token: session.token,
-      user: session.user,
-      space: session.space,
-      members: inked([session.user]),
-      rev: 0,
-      entities: emptyEntities(),
-      pending: emptyPending(),
-      lastError: null,
-    });
-
-    await persist(get());
-    await get().sync({ force: true });
-    await get().refreshMembers();
-  },
-
-  async signOut() {
-    api.setToken(null);
-    await AsyncStorage.removeItem(STORAGE_KEY);
-    set({
-      status: 'unconfigured',
-      token: null,
-      user: null,
-      space: null,
-      members: [],
-      presence: [],
-      rev: 0,
-      entities: emptyEntities(),
-      pending: emptyPending(),
-    });
-  },
-
-  /**
-   * Create or update a record locally and queue it for the server.
-   *
-   * `updatedAt` is stamped here, on the device that made the edit — that stamp
-   * is what decides conflicts, so it has to be the moment the person acted, not
-   * the moment the request happens to reach the server.
-   */
-  upsert(kind, record) {
-    const state = get();
-    const existing = state.entities[kind][record.id];
-    const merged: SyncRecord = {
-      ...(existing ?? {}),
-      ...record,
-      id: record.id,
-      updatedAt: Date.now(),
-      deleted: record.deleted ?? existing?.deleted ?? false,
-      createdBy: existing?.createdBy ?? state.user?.id ?? '',
-      spaceId: state.space?.id ?? '',
-    };
-
-    set({
-      entities: { ...state.entities, [kind]: { ...state.entities[kind], [record.id]: merged } },
-      pending: { ...state.pending, [kind]: { ...state.pending[kind], [record.id]: merged } },
-    });
-
-    schedulePersist(get);
-    scheduleSync(get);
-  },
-
-  /** Deletes are tombstones so the other phone hears about them. */
-  remove(kind, id) {
-    const existing = get().entities[kind][id];
-    if (!existing) return;
-    get().upsert(kind, { ...existing, id, deleted: true });
-  },
-
-  async sync(options = {}) {
-    const state = get();
-    if (!state.token || state.status !== 'ready') return;
-    if (syncInFlight && !options.force) return syncInFlight;
-
-    // `force` means "make sure a cycle runs after this moment", not "run a
-    // second cycle right now". Starting one concurrently interleaved two
-    // push/pull phases — and overwrote the handle to the first, so the guard
-    // stopped protecting anything — which is a reliable way to lose an edit.
-    const previous = syncInFlight;
-    const next: Promise<void> = (previous ? previous.catch(() => undefined) : Promise.resolve())
-      .then(() => runSync(set, get))
-      .finally(() => {
-        if (syncInFlight === next) syncInFlight = null;
-      });
-
-    syncInFlight = next;
-    return next;
-  },
-
-  async refreshMembers() {
-    try {
-      const me = await api.me();
-      set({ members: inked(me.members), space: me.space, user: me.user, presence: me.presence, online: true });
-      schedulePersist(get);
-    } catch (error) {
-      if (error instanceof ApiError && error.isTransient) set({ online: false });
-    }
-  },
-
-  setPresence(entries) {
-    set({ presence: entries });
-  },
+  project: NOTHING_YET,
+  user: NOBODY,
+  members: NOTHING_YET.members,
+  alone: true,
+  entities: NOTHING_YET.entities,
+  link: projects.link(''),
+  projects: [],
+  userName: '',
+  closedHints: [],
+  saveFailed: false,
+  unreadable: 0,
+  upsert: (kind, record) => projects.edit(projects.active.id, kind, [record]),
+  remove: (kind, id) => projects.edit(projects.active.id, kind, [], [id]),
 }));
 
-function scheduleSync(get: () => StoreState): void {
-  if (syncTimer) clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => void get().sync(), SYNC_DEBOUNCE_MS);
-}
-
-/**
- * One push-then-pull cycle.
- *
- * Push first so that a change made offline is on the server before we ask what
- * changed — otherwise a pull could overwrite the local edit with the older
- * server copy and the edit would be lost.
- */
-async function runSync(
-  set: (partial: Partial<StoreState>) => void,
-  get: () => StoreState,
-): Promise<void> {
-  const state = get();
-  if (!state.token) return;
-
-  set({ syncing: true });
-
+/** Read what is on this phone. Can be called again if it did not work. */
+export async function openStore(): Promise<void> {
+  if (useStore.getState().status === 'ready') return;
+  useStore.setState({ status: 'loading' });
   try {
-    // ---- push ----
-    const outgoing: Partial<Record<EntityKind, SyncRecord[]>> = {};
-    let outgoingCount = 0;
-    for (const kind of SYNCED_KINDS) {
-      const rows = Object.values(state.pending[kind] ?? {});
-      if (rows.length) {
-        outgoing[kind] = rows;
-        outgoingCount += rows.length;
-      }
-    }
-
-    if (outgoingCount > 0) {
-      // What each row looked like at the moment it was handed to the server.
-      // `upsert` stamps a fresh `updatedAt` on every edit, so this doubles as a
-      // version marker.
-      const sent = new Map<string, number>();
-      for (const kind of SYNCED_KINDS) {
-        for (const row of outgoing[kind] ?? []) sent.set(`${kind}:${row.id}`, row.updatedAt);
-      }
-
-      const result = await api.push(outgoing);
-      const pending = { ...get().pending };
-
-      /**
-       * Clear a row from the queue only if it has not been edited again since
-       * we sent it.
-       *
-       * The push is a network round trip, and the person can carry on typing
-       * during it. Dropping the row by id alone discarded that newer edit, and
-       * the pull immediately afterwards then wrote the server's older copy back
-       * over it — the edit vanished from the screen without ever being sent.
-       */
-      const settle = (kind: EntityKind, id: string): void => {
-        const queued = pending[kind]?.[id];
-        if (!queued) return;
-        if (queued.updatedAt !== sent.get(`${kind}:${id}`)) return;
-        const next = { ...pending[kind] };
-        delete next[id];
-        pending[kind] = next;
-      };
-
-      for (const kind of SYNCED_KINDS) {
-        for (const id of [...(result.applied[kind] ?? []), ...(result.stale[kind] ?? [])]) {
-          settle(kind, id);
-        }
-      }
-
-      // A row the server rejected outright would otherwise retry forever.
-      for (const failure of result.errors) {
-        if (!failure.id) continue;
-        settle(failure.kind, failure.id);
-      }
-
-      set({ pending });
-      if (result.errors.length > 0) {
-        set({ lastError: `${result.errors.length} change(s) were rejected by the server.` });
-      }
-    }
-
-    // ---- pull ----
-    const since = get().rev;
-    const response = await api.pull(since, SYNCED_KINDS);
-    const entities = { ...get().entities };
-    const stillPending = get().pending;
-
-    for (const kind of SYNCED_KINDS) {
-      const rows = response.changes[kind];
-      if (!rows?.length) continue;
-
-      const map = { ...entities[kind] };
-      for (const raw of rows) {
-        const row = raw as unknown as SyncRecord;
-        // Anything still queued locally is a newer edit by definition — the
-        // server just hasn't been told yet — so it wins until the next push.
-        if (stillPending[kind]?.[row.id]) continue;
-        map[row.id] = row;
-      }
-      entities[kind] = map;
-    }
-
-    set({
-      entities,
-      rev: response.rev,
-      online: true,
-      lastSyncAt: Date.now(),
-      lastError: null,
-    });
-    schedulePersist(get);
-  } catch (error) {
-    if (error instanceof ApiError) {
-      set({ online: !error.isTransient, lastError: error.isTransient ? null : error.message });
-    }
-  } finally {
-    set({ syncing: false });
+    const legacy = await readLegacyState();
+    await projects.open(legacy);
+    useStore.setState({ status: 'ready' });
+    // Saved in its new place, so the old copy can go.
+    if (legacy && !projects.saveFailed) void forgetLegacyState().catch(() => undefined);
+  } catch {
+    useStore.setState({ status: 'failed' });
   }
 }
 
 // ---------------------------------------------------------------------------
-// Selectors
+// Reading it
 // ---------------------------------------------------------------------------
 
-/** Live (non-deleted) records of one kind, as an array. */
-export function selectAll<T = SyncRecord>(state: StoreState, kind: EntityKind): T[] {
-  return Object.values(state.entities[kind]).filter((r) => !r.deleted) as unknown as T[];
+/** The plans of a project, with whole days on their date in this phone's time zone. */
+export const plansOf = ({ events }: Pick<Records, 'events'>): EventItem[] =>
+  (Object.values(events) as unknown as EventItem[]).map(planHere);
+
+/** Every record of one kind in the project on screen. */
+export function useRecords<T>(kind: Exclude<EntityKind, 'events'>): T[] {
+  const records = useStore((state) => state.entities[kind]);
+  return useMemo(() => Object.values(records) as unknown as T[], [records]);
 }
 
-export function memberName(state: StoreState, userId: string | null | undefined): string {
-  if (!userId) return '';
-  return state.members.find((m) => m.id === userId)?.name ?? '';
+/** Every plan in it. */
+export function usePlans(): EventItem[] {
+  const events = useStore((state) => state.entities.events);
+  return useMemo(() => plansOf({ events }), [events]);
 }
 
-export function memberColor(state: StoreState, userId: string | null | undefined): string {
-  // Someone who is not a member — or nobody — is neutral, not a third ink.
-  if (!userId) return colors.neutral500;
-  return state.members.find((m) => m.id === userId)?.color ?? colors.neutral500;
+export function memberName(state: Pick<StoreState, 'members'>, userId: string | null | undefined): string {
+  return state.members.find((member) => member.id === userId)?.name ?? '';
 }
 
-export function pendingCount(state: StoreState): number {
-  return SYNCED_KINDS.reduce((sum, kind) => sum + Object.keys(state.pending[kind] ?? {}).length, 0);
+export function memberColor(state: Pick<StoreState, 'members'>, userId: string | null | undefined): string {
+  // Someone who is not a member, or nobody, is neutral rather than a third ink.
+  return state.members.find((member) => member.id === userId)?.color ?? colors.neutral500;
 }

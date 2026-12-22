@@ -2,7 +2,7 @@
   "expo": {
     "name": "Hane",
     "slug": "ortak",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "scheme": "ortak",
     "userInterfaceStyle": "automatic",
@@ -14,10 +14,41 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.canonur.ortak",
       "infoPlist": {
-        "NSCalendarsFullAccessUsageDescription": "Hane writes your shared plans into the calendar you choose, so they show up in Apple Calendar and any Google account on this phone.",
-        "NSCalendarsUsageDescription": "Hane writes your shared plans into the calendar you choose.",
-        "NSRemindersFullAccessUsageDescription": "Hane can add shared to-dos to Reminders.",
-        "NSRemindersUsageDescription": "Hane can add shared to-dos to Reminders."
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCalendarsFullAccessUsageDescription": "Hane copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy.",
+        "NSCalendarsUsageDescription": "Hane copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy.",
+        "NSRemindersFullAccessUsageDescription": "Hane copies your to-dos into the Reminders list you choose.",
+        "NSRemindersUsageDescription": "Hane copies your to-dos into the Reminders list you choose."
+      },
+      "buildNumber": "1",
+      "privacyManifests": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeName",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeUserID",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherUserContent",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherFinancialInfo",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+          }
+        ]
       }
     },
     "android": {
@@ -37,7 +68,7 @@
       [
         "expo-calendar",
         {
-          "calendarPermission": "Hane writes your shared plans into the calendar you choose."
+          "calendarPermission": "Hane copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy."
         }
       ],
       "expo-document-picker",

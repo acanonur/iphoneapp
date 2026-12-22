@@ -44,6 +44,13 @@ describe('bucketFor', () => {
     expect(bucketFor(task('t', { deferAt: NOW + 90 * DAY }), opts)).toBe('someday');
   });
 
+  it('keeps one put off to next month in Upcoming', () => {
+    const nextMonth = new Date(NOW);
+    nextMonth.setUTCHours(0, 0, 0, 0);
+    nextMonth.setUTCDate(nextMonth.getUTCDate() + 30);
+    expect(bucketFor(task('t', { deferAt: nextMonth.getTime() }), opts)).toBe('upcoming');
+  });
+
   it('keeps a far-deferred task with a due date in Upcoming', () => {
     // It still has a deadline, so it must not vanish into Someday.
     expect(bucketFor(task('t', { deferAt: NOW + 90 * DAY, dueAt: NOW + 100 * DAY }), opts)).toBe('upcoming');

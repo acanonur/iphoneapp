@@ -1,13 +1,13 @@
-import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.js';
-import type { Store, AuthenticatedUser } from './db.js';
+import type { Db } from './database.js';
+import type { Store, AuthenticatedUser } from './store.js';
 import type { SyncEngine } from './sync.js';
 import type { SearchIndex } from './search.js';
 import type { Hub } from './hub.js';
 
 export interface Ctx {
   config: Config;
-  db: DatabaseSync;
+  db: Db;
   store: Store;
   sync: SyncEngine;
   search: SearchIndex;

@@ -18,6 +18,8 @@
 
 /** A word character, Unicode-aware so Turkish and German tags work. */
 const TAG_BODY = "[\\p{L}\\p{N}_][\\p{L}\\p{N}_\\-]*";
+/** Nobody files things deeper than this. Something longer with slashes in it is no tag. */
+const MOST_LEVELS = 10;
 
 /**
  * `#ev/tamirat`, `#work`, and Bear's `#multi word#` form.
@@ -32,7 +34,7 @@ const TAG_BODY = "[\\p{L}\\p{N}_][\\p{L}\\p{N}_\\-]*";
  */
 const TAG_RE = new RegExp(
   `(?:^|[\\s(\\[])#([^#\\n]{0,58}[^#\\s\\n])#(?=[\\s.,;:!?)\\]]|$)` +
-    `|(?:^|[\\s(\\[])#(${TAG_BODY}(?:/${TAG_BODY})*)(?![\\w/#])`,
+    `|(?:^|[\\s(\\[])#(${TAG_BODY}(?:/${TAG_BODY}){0,${MOST_LEVELS - 1}})(?![\\w/#])`,
   'giu',
 );
 
@@ -48,17 +50,16 @@ export interface ParsedTag {
   leaf: string;
 }
 
+/** By itself `toLowerCase` makes something of "İ" that is not the "i" others type. */
+const lowerCase = (text: string) => text.replace(/İ/g, 'i').toLowerCase();
+
 export function normaliseTag(raw: string): string {
-  return raw
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/^\/+|\/+$/g, '')
-    .toLowerCase();
+  return lowerCase(raw.trim().replace(/\s+/g, ' ').replace(/^\/+|\/+$/g, ''));
 }
 
 /** Expand "a/b/c" into ["a", "a/b", "a/b/c"]. */
 export function tagAncestors(path: string): string[] {
-  const parts = path.split('/').filter(Boolean);
+  const parts = path.split('/').filter(Boolean).slice(0, MOST_LEVELS);
   const out: string[] = [];
   for (let i = 0; i < parts.length; i++) {
     out.push(parts.slice(0, i + 1).join('/'));
@@ -217,7 +218,7 @@ export interface BacklinkIndex {
 export function buildBacklinkIndex(notes: readonly LinkableNote[]): BacklinkIndex {
   const byTitle = new Map<string, string>();
   for (const note of notes) {
-    const key = note.title.trim().toLowerCase().replace(/\s+/g, ' ');
+    const key = lowerCase(note.title.trim()).replace(/\s+/g, ' ');
     if (key && !byTitle.has(key)) byTitle.set(key, note.id);
   }
 
@@ -227,12 +228,13 @@ export function buildBacklinkIndex(notes: readonly LinkableNote[]): BacklinkInde
 
   for (const note of notes) {
     const targets = parseWikiLinks(`${note.title}\n${note.body}`);
+    const missing = new Map<string, string>();
     for (const link of targets) {
-      const key = link.target.toLowerCase().replace(/\s+/g, ' ');
+      const key = lowerCase(link.target).replace(/\s+/g, ' ');
       const targetId = byTitle.get(key);
 
       if (!targetId) {
-        (unresolved[note.id] ??= []).push(link.target);
+        if (!missing.has(key)) missing.set(key, link.target);
         continue;
       }
       if (targetId === note.id) continue; // a note linking to itself is noise
@@ -240,6 +242,7 @@ export function buildBacklinkIndex(notes: readonly LinkableNote[]): BacklinkInde
       if (!(outgoing[note.id] ??= []).includes(targetId)) outgoing[note.id]!.push(targetId);
       if (!(incoming[targetId] ??= []).includes(note.id)) incoming[targetId]!.push(note.id);
     }
+    if (missing.size > 0) unresolved[note.id] = [...missing.values()];
   }
 
   return { incoming, outgoing, unresolved };

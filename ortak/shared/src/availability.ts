@@ -12,6 +12,11 @@
  * pure and works on epoch milliseconds.
  */
 
+import { withinLimits } from './limits.js';
+import { dayStart, fromWallClock, wallClock, type UtcOffset } from './localTime.js';
+import type { BusyBlock } from './types.js';
+import { stableHash } from './whatsapp.js';
+
 export interface Interval {
   startsAt: number;
   endsAt: number;
@@ -25,7 +30,6 @@ export interface BusyInterval extends Interval {
 }
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
 
 /**
  * Collapse overlapping and touching intervals into the fewest that cover the
@@ -79,7 +83,7 @@ export interface SlotSearch {
   /** How long the thing you want to schedule takes. */
   durationMinutes: number;
   /** Minutes east of UTC, so "evenings" means evenings where the users are. */
-  utcOffsetMinutes: number;
+  utcOffsetMinutes: UtcOffset;
   /** Earliest local minute-of-day to consider, e.g. 9 * 60 for 09:00. */
   dayStartMinutes?: number;
   dayEndMinutes?: number;
@@ -90,26 +94,13 @@ export interface SlotSearch {
   /** Round proposed start times to this many minutes. */
   granularityMinutes?: number;
   maxResults?: number;
+  /** At most this many on one day, so that the answer is a choice of days. */
+  maxPerDay?: number;
 }
 
 export interface FreeSlot extends Interval {
   /** Which people are free for the whole slot. */
   availableTo: string[];
-}
-
-function localMinuteOfDay(ms: number, offsetMinutes: number): number {
-  const shifted = new Date(ms + offsetMinutes * MINUTE);
-  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
-}
-
-function localDayStart(ms: number, offsetMinutes: number): number {
-  const shifted = new Date(ms + offsetMinutes * MINUTE);
-  shifted.setUTCHours(0, 0, 0, 0);
-  return shifted.getTime() - offsetMinutes * MINUTE;
-}
-
-function localWeekday(ms: number, offsetMinutes: number): number {
-  return new Date(ms + offsetMinutes * MINUTE).getUTCDay();
 }
 
 /**
@@ -138,6 +129,7 @@ export function findFreeSlots(
     bufferMinutes = 0,
     granularityMinutes = 15,
     maxResults = 10,
+    maxPerDay = maxResults,
   } = search;
 
   if (to <= from || durationMinutes <= 0 || participants.length === 0) return [];
@@ -155,16 +147,18 @@ export function findFreeSlots(
   const results: FreeSlot[] = [];
 
   // Walk day by day so the allowed-hours window can be applied in local time.
-  for (
-    let day = localDayStart(from, utcOffsetMinutes);
-    day < to && results.length < maxResults;
-    day += DAY
-  ) {
-    if (weekdays && !weekdays.includes(localWeekday(day, utcOffsetMinutes))) continue;
+  for (let days = 0; results.length < maxResults; days++) {
+    const day = dayStart(from, utcOffsetMinutes, days);
+    if (day >= to) break;
+    const midnight = wallClock(day, utcOffsetMinutes);
+    if (weekdays && !weekdays.includes(midnight.getUTCDay())) continue;
 
-    const windowStart = Math.max(day + dayStartMinutes * MINUTE, from);
-    const windowEnd = Math.min(day + dayEndMinutes * MINUTE, to);
+    const clockAt = (minutes: number): number =>
+      fromWallClock(midnight.getTime() + minutes * MINUTE, utcOffsetMinutes);
+    const windowStart = Math.max(clockAt(dayStartMinutes), from);
+    const windowEnd = Math.min(clockAt(dayEndMinutes), to);
     if (windowEnd - windowStart < durationMs) continue;
+    const enough = Math.min(maxResults, results.length + maxPerDay);
 
     for (const gap of freeIntervals(relevant, windowStart, windowEnd)) {
       // Round the start up to the next clean time, measured from local midnight
@@ -173,16 +167,12 @@ export function findFreeSlots(
       const rounded = day + Math.ceil(sinceMidnight / granularityMs) * granularityMs;
       let cursor = Math.max(rounded, gap.startsAt);
 
-      while (cursor + durationMs <= gap.endsAt && results.length < maxResults) {
-        // Guard against a rounded start slipping outside the allowed hours.
-        const startMinute = localMinuteOfDay(cursor, utcOffsetMinutes);
-        if (startMinute >= dayStartMinutes && startMinute + durationMinutes <= dayEndMinutes) {
-          results.push({
-            startsAt: cursor,
-            endsAt: cursor + durationMs,
-            availableTo: [...participants],
-          });
-        }
+      while (cursor + durationMs <= gap.endsAt && results.length < enough) {
+        results.push({
+          startsAt: cursor,
+          endsAt: cursor + durationMs,
+          availableTo: [...participants],
+        });
         cursor += granularityMs;
       }
     }
@@ -230,4 +220,90 @@ export function hasConflict(
       b.startsAt < proposed.endsAt &&
       b.endsAt > proposed.startsAt,
   );
+}
+
+/** One commitment as a phone reads it out of its own calendars. */
+export interface CalendarBlock extends Interval {
+  allDay?: boolean;
+  label?: string | null;
+  sourceCalendarId?: string | null;
+  externalId?: string | null;
+}
+
+/** A busy block without the fields the sync engine stamps on. */
+export type BusyBlockFields = Pick<
+  BusyBlock,
+  'id' | 'ownerId' | 'startsAt' | 'endsAt' | 'allDay' | 'label' | 'sourceCalendarId' | 'externalId'
+>;
+
+/**
+ * Work out what publishing a phone's calendar actually changes.
+ *
+ * A phone says "between these two dates, here is everything I have on", and the
+ * answer is the blocks to write and the ones to take back. Saying the whole
+ * window at once is what makes a cancelled meeting correct: it shows up as an
+ * absence, which a list of changes would miss.
+ *
+ * Ids are derived from the owner and the native event id (or the times, when a
+ * calendar gives no stable id), so publishing an unchanged calendar changes
+ * nothing. Almost every publish says exactly what the last one did, and writing
+ * those rows anyway would wake the other phones for no news.
+ */
+export function planBusyUpdate<T extends BusyBlockFields>(
+  ownerId: string,
+  published: readonly T[],
+  update: { windowStart: number; windowEnd: number; blocks: readonly CalendarBlock[] },
+): { incoming: number; write: BusyBlockFields[]; remove: T[] } {
+  const blocks = update.blocks.filter((block) => block.endsAt > block.startsAt);
+  const keyOf = (block: CalendarBlock): string =>
+    block.externalId
+      ? `${block.sourceCalendarId ?? ''}|${block.externalId}`
+      : `${block.startsAt}|${block.endsAt}|${block.label ?? ''}`;
+
+  // Every repeat of a weekly meeting has the same id in the phone's calendar,
+  // so there it takes the time as well to tell them apart.
+  const seen = new Map<string, number>();
+  for (const block of blocks) seen.set(keyOf(block), (seen.get(keyOf(block)) ?? 0) + 1);
+
+  const incoming = blocks.map((block): BusyBlockFields => {
+    const key = keyOf(block);
+    const unique = seen.get(key)! > 1 ? `${key}|${block.startsAt}` : key;
+    // Cut to what is kept, or a long title would look like news every time.
+    return withinLimits('busyBlocks', {
+      id: `busy-${stableHash(`${ownerId}|${unique}`)}`,
+      ownerId,
+      startsAt: block.startsAt,
+      endsAt: block.endsAt,
+      allDay: block.allDay ?? false,
+      label: block.label ?? null,
+      sourceCalendarId: block.sourceCalendarId ?? null,
+      externalId: block.externalId ?? null,
+    });
+  });
+
+  const existing = new Map(
+    published
+      .filter((block) => block.ownerId === ownerId && block.startsAt < update.windowEnd)
+      .map((block) => [block.id, block]),
+  );
+  const keep = new Set(incoming.map((block) => block.id));
+
+  return {
+    incoming: incoming.length,
+    write: incoming.filter((block) => {
+      const previous = existing.get(block.id);
+      return (
+        !previous ||
+        previous.startsAt !== block.startsAt ||
+        previous.endsAt !== block.endsAt ||
+        Boolean(previous.allDay) !== block.allDay ||
+        (previous.label ?? null) !== block.label ||
+        (previous.sourceCalendarId ?? null) !== block.sourceCalendarId ||
+        (previous.externalId ?? null) !== block.externalId
+      );
+    }),
+    // Anything published before that is no longer there has been cancelled or
+    // deleted on the phone, or is simply over and of no use to anyone.
+    remove: [...existing.values()].filter((block) => !keep.has(block.id)),
+  };
 }

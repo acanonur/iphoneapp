@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocate, parseAmountToCents, formatCents, convert } from '../src/money.js';
+import { allocate, amountText, parseAmountToCents, formatCents, convert } from '../src/money.js';
 import {
   computeSplitShares,
   computeBalances,
@@ -102,9 +102,25 @@ describe('parseAmountToCents', () => {
     expect(parseAmountToCents('1.500', 'JPY')).toBe(1500);
   });
 
+  it('refuses what is too big to calculate with', () => {
+    expect(parseAmountToCents('90000000000000')).toBe(9_000_000_000_000_000);
+    expect(parseAmountToCents('900000000000000')).toBeNull();
+    expect(parseAmountToCents('9'.repeat(400))).toBeNull();
+  });
+
   it('rejects junk', () => {
     expect(parseAmountToCents('')).toBeNull();
     expect(parseAmountToCents('abc')).toBeNull();
+  });
+});
+
+describe('amountText', () => {
+  it('writes an amount the way it is typed, and reads back as the same', () => {
+    expect(amountText(120)).toBe('1,20');
+    expect(amountText(1500, 'JPY')).toBe('1500');
+    for (const cents of [0, 5, 99, 250, 1099, 123400, 123456]) {
+      expect(parseAmountToCents(amountText(cents))).toBe(cents);
+    }
   });
 });
 
@@ -173,7 +189,7 @@ describe('computeSplitShares', () => {
 });
 
 describe('computeBalances', () => {
-  const members = [member('a', 'Onur'), member('b', 'Tugce'), member('c', 'Ali')];
+  const members = [member('a', 'Ada'), member('b', 'Deniz'), member('c', 'Ali')];
 
   it('handles the classic "one person pays for everyone"', () => {
     const expenses = [
@@ -239,9 +255,34 @@ describe('computeBalances', () => {
   });
 });
 
+it('leaves out an expense nobody can calculate with, and keeps the rest', () => {
+  const members = [member('a', 'Ada'), member('b', 'Ben')];
+  const splits = [{ memberId: 'a' }, { memberId: 'b' }];
+  const summary = summarizeTrip(
+    members,
+    [
+      expense({ id: 'e1', amountCents: 1000, paidBy: 'a', splits }),
+      expense({ id: 'e2', amountCents: 9e15, paidBy: 'a', splits: splits.map((split) => ({ ...split, weight: 1e300 })), splitMode: 'shares' }),
+      expense({ id: 'e3', amountCents: 9e15, paidBy: 'b', splits, currency: 'USD', rateToTrip: 1e300 }),
+    ],
+    [],
+    'EUR',
+  );
+  expect(summary.totalCents).toBe(1000);
+  expect(summary.transfers).toEqual([{ fromMemberId: 'b', toMemberId: 'a', amountCents: 500 }]);
+  expect(summary.problems.map(({ expenseId }) => expenseId)).toEqual(['e2', 'e3']);
+});
+
 describe('simplifyDebts', () => {
+  it('comes to an end whatever the numbers are', () => {
+    const balance = (memberId: string, netCents: number) => ({
+      memberId, netCents, paidCents: 0, owedCents: 0, settledOutCents: 0, settledInCents: 0,
+    });
+    expect(simplifyDebts([balance('a', Infinity), balance('b', -Infinity), balance('c', NaN)])).toHaveLength(1);
+  });
+
   it('settles a three-way holiday in two transfers', () => {
-    const members = [member('a', 'Onur'), member('b', 'Tugce'), member('c', 'Ali')];
+    const members = [member('a', 'Ada'), member('b', 'Deniz'), member('c', 'Ali')];
     const expenses = [
       expense({ id: 'e1', amountCents: 9000, paidBy: 'a', splits: equalSplitAmong(['a', 'b', 'c']) }),
     ];
@@ -295,14 +336,14 @@ describe('simplifyDebts', () => {
 
 describe('personalView', () => {
   it('shows what one person owes and is owed', () => {
-    const members = [member('a', 'Onur'), member('b', 'Tugce')];
+    const members = [member('a', 'Ada'), member('b', 'Deniz')];
     const expenses = [
       expense({ id: 'e1', amountCents: 5000, paidBy: 'a', splits: equalSplitAmong(['a', 'b']) }),
     ];
     const summary = summarizeTrip(members, expenses, [], 'EUR');
-    const tugce = personalView(summary, 'b');
-    expect(tugce.netCents).toBe(-2500);
-    expect(tugce.owes).toEqual([{ fromMemberId: 'b', toMemberId: 'a', amountCents: 2500 }]);
-    expect(tugce.isOwed).toEqual([]);
+    const deniz = personalView(summary, 'b');
+    expect(deniz.netCents).toBe(-2500);
+    expect(deniz.owes).toEqual([{ fromMemberId: 'b', toMemberId: 'a', amountCents: 2500 }]);
+    expect(deniz.isOwed).toEqual([]);
   });
 });

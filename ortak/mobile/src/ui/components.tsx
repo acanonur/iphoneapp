@@ -16,7 +16,7 @@
  *  - **Done is green.** A tick fills with the success colour, not the accent.
  */
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -25,6 +25,9 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
+  type GestureResponderEvent,
+  type LayoutRectangle,
   type TextInputProps,
   type TextStyle,
   type ViewStyle,
@@ -36,16 +39,20 @@ import { colors, elevation, fonts, initials, radius, rules, spacing, typography 
 export function Screen({
   children,
   scroll = false,
+  noHeader = false,
   style,
 }: {
   children: ReactNode;
   scroll?: boolean;
+  /** There is no title bar above it that has made room for the status bar. */
+  noHeader?: boolean;
   style?: ViewStyle;
 }) {
   const content = scroll ? (
     <ScrollView
       contentContainerStyle={[{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }, style]}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       {children}
     </ScrollView>
@@ -54,47 +61,63 @@ export function Screen({
   );
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.screen} edges={noHeader ? ['top', 'left', 'right'] : ['left', 'right']}>
       {content}
     </SafeAreaView>
   );
 }
 
 /**
- * The screen title bar: the serif title with the household's avatars at the
- * right, overlapping the way people in one photo do.
+ * The screen title bar: the serif title, and whatever belongs at the right,
+ * which is the first to be cut short when there is not room for both.
  */
-export function ScreenHeader({
-  title,
-  members,
-  right,
-}: {
-  title: string;
-  members?: { id: string; name: string; color: string }[];
-  right?: ReactNode;
-}) {
+export function ScreenHeader({ title, right }: { title: string; right?: ReactNode }) {
   return (
     <View style={styles.header}>
-      <Text style={[typography.title, { flex: 1 }]} numberOfLines={1}>
+      <Text style={[typography.title, { flexShrink: 1 }]} numberOfLines={1}>
         {title}
       </Text>
-      {right}
-      {members && members.length > 0 ? (
-        <View style={{ flexDirection: 'row', paddingBottom: 3 }}>
-          {members.map((m, index) => (
-            <View
-              key={m.id}
-              style={{
-                marginLeft: index === 0 ? 0 : -8,
-                borderWidth: 2,
-                borderColor: colors.bg,
-                borderRadius: radius.pill,
-              }}
-            >
-              <MemberSquare name={m.name} color={m.color} size={28} />
-            </View>
-          ))}
+      {right ? <View style={styles.headerRight}>{right}</View> : null}
+    </View>
+  );
+}
+
+/**
+ * Several people at once, overlapping the way they do in a photo. More than
+ * `max` are summed up in a number.
+ */
+export function Avatars({
+  members,
+  size = 28,
+  max = 4,
+  ground = colors.bg,
+}: {
+  members: readonly { id: string; name: string; color: string }[];
+  size?: number;
+  max?: number;
+  /** The colour behind them, which separates one from the next. */
+  ground?: string;
+}) {
+  const shown = members.length > max ? members.slice(0, max - 1) : members;
+  const hidden = members.length - shown.length;
+
+  return (
+    <View style={{ flexDirection: 'row' }}>
+      {shown.map((member, index) => (
+        <View
+          key={member.id}
+          style={{
+            marginLeft: index === 0 ? 0 : -size * 0.3,
+            borderWidth: 2,
+            borderColor: ground,
+            borderRadius: radius.pill,
+          }}
+        >
+          <MemberSquare name={member.name} color={member.color} size={size} />
         </View>
+      ))}
+      {hidden > 0 ? (
+        <Text style={[typography.tiny, { alignSelf: 'center', marginLeft: 4 }]}>+{hidden}</Text>
       ) : null}
     </View>
   );
@@ -113,9 +136,17 @@ export function Kicker({ children, style }: { children: ReactNode; style?: TextS
   return <Text style={[typography.kicker, style]}>{children}</Text>;
 }
 
-export function Muted({ children, numberOfLines }: { children: ReactNode; numberOfLines?: number }) {
+export function Muted({
+  children,
+  numberOfLines,
+  style,
+}: {
+  children: ReactNode;
+  numberOfLines?: number;
+  style?: TextStyle;
+}) {
   return (
-    <Text style={typography.small} numberOfLines={numberOfLines}>
+    <Text style={[typography.small, style]} numberOfLines={numberOfLines}>
       {children}
     </Text>
   );
@@ -125,10 +156,12 @@ export function Muted({ children, numberOfLines }: { children: ReactNode; number
 export function Card({
   children,
   onPress,
+  selected,
   style,
 }: {
   children: ReactNode;
   onPress?: () => void;
+  selected?: boolean;
   style?: ViewStyle;
 }) {
   // A caller's `borderColor` marks a card out — the offline warning, an error,
@@ -143,6 +176,8 @@ export function Card({
     return (
       <Pressable
         onPress={onPress}
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
         style={({ pressed }) => [styles.card, pressed && styles.cardPressed, style, marked]}
       >
         {children}
@@ -200,6 +235,8 @@ export function Button({
     <Pressable
       onPress={onPress}
       disabled={disabled || busy}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled || busy, busy }}
       style={({ pressed }) => [
         styles.button,
         {
@@ -236,7 +273,7 @@ export function Field({
   hint,
   containerStyle,
   ...props
-}: TextInputProps & { label?: string; hint?: string; containerStyle?: ViewStyle }) {
+}: TextInputProps & { ref?: Ref<TextInput>; label?: string; hint?: string; containerStyle?: ViewStyle }) {
   // `style` belongs to the input itself; layout that positions the field as a
   // whole — margins, flex inside a row — has to reach the wrapper, which is why
   // `containerStyle` exists. Callers passing `{ marginBottom: 0 }` as `style`
@@ -246,6 +283,7 @@ export function Field({
       {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
       <TextInput
         placeholderTextColor={colors.neutral500}
+        accessibilityLabel={label}
         {...props}
         style={[styles.input, props.multiline && { minHeight: 96, textAlignVertical: 'top' }, props.style]}
       />
@@ -306,7 +344,7 @@ export function Tag({
 }: {
   label: string;
   selected?: boolean;
-  onPress?: () => void;
+  onPress?: (event: GestureResponderEvent) => void;
   variant?: 'neutral' | 'accent' | 'outline';
 }) {
   const palette = selected
@@ -338,6 +376,8 @@ export function Tag({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
       style={({ pressed }) => [
         styles.tag,
         styles.tagTappable,
@@ -374,6 +414,8 @@ export function Seg<T extends string>({
           <Pressable
             key={option.value}
             onPress={() => onChange(option.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             style={({ pressed }) => [
               styles.segOpt,
               active && [{ backgroundColor: colors.surface }, elevation.card],
@@ -381,6 +423,7 @@ export function Seg<T extends string>({
             ]}
           >
             <Text
+              maxFontSizeMultiplier={1.2}
               style={{
                 fontFamily: active ? fonts.heading : fonts.headingSemi,
                 fontSize: 14,
@@ -406,7 +449,7 @@ export interface TextTab<T extends string> {
 
 /**
  * Many options as a row of chips; the active one is solid ink. Scrolls
- * horizontally when the labels outgrow the width.
+ * horizontally when the labels outgrow the width, and to the active one.
  */
 export function TextTabs<T extends string>({
   tabs,
@@ -419,8 +462,22 @@ export function TextTabs<T extends string>({
   onChange: (value: T) => void;
   style?: ViewStyle;
 }) {
+  const { width } = useWindowDimensions();
+  const track = useRef<ScrollView>(null);
+  const places = useRef(new Map<T, LayoutRectangle>()).current;
+
+  useEffect(() => {
+    // Chosen from another screen, it takes a moment until this one is there.
+    const timer = setTimeout(() => {
+      const place = value === null ? undefined : places.get(value);
+      if (place) track.current?.scrollTo({ x: place.x + (place.width - width) / 2 });
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [value]);
+
   return (
     <ScrollView
+      ref={track}
       horizontal
       showsHorizontalScrollIndicator={false}
       style={[styles.tabsTrack, style]}
@@ -432,6 +489,9 @@ export function TextTabs<T extends string>({
           <Pressable
             key={tab.value}
             onPress={() => onChange(tab.value)}
+            onLayout={({ nativeEvent }) => places.set(tab.value, nativeEvent.layout)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             style={[
               styles.textTab,
               { backgroundColor: active ? colors.text : colors.surfaceAlt },
@@ -465,23 +525,45 @@ export function TextTabs<T extends string>({
   );
 }
 
+/** When and where the last of these taps counted. */
+let lastTap = { at: 0, x: 0, y: 0 };
+
+/**
+ * For whatever goes away when it is tapped: the next thing slides under the
+ * finger, where the second half of a double tap would do the same to that one,
+ * and nothing would point it out.
+ */
+export function onceHere(act: () => void): (event: GestureResponderEvent) => void {
+  return ({ nativeEvent: { pageX, pageY } }) => {
+    const at = Date.now();
+    const again = Math.abs(at - lastTap.at) < 400 && Math.hypot(pageX - lastTap.x, pageY - lastTap.y) < 30;
+    if (again) return;
+    lastTap = { at, x: pageX, y: pageY };
+    act();
+  };
+}
+
 /** A round tick that fills with green when done. */
 export function TickBox({
   checked,
   onPress,
+  label,
   size = 22,
   hitSize = 36,
 }: {
   checked: boolean;
   onPress: () => void;
+  /** What it ticks, for VoiceOver. */
+  label: string;
   size?: number;
   /** The tap target around it — 44 on the thumb side of a shopping list. */
   hitSize?: number;
 }) {
   return (
     <Pressable
-      onPress={onPress}
+      onPress={onceHere(onPress)}
       accessibilityRole="checkbox"
+      accessibilityLabel={label}
       accessibilityState={{ checked }}
       style={{
         width: hitSize,
@@ -525,8 +607,8 @@ export function Rule({ weight = 'section', style }: { weight?: 'section' | 'row'
 }
 
 /** A row hairline with breathing room either side. */
-export function Divider() {
-  return <Rule weight="row" style={{ marginVertical: spacing.md }} />;
+export function Divider({ style }: { style?: ViewStyle }) {
+  return <Rule weight="row" style={{ marginVertical: spacing.md, ...style }} />;
 }
 
 export function EmptyState({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
@@ -600,12 +682,16 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-end',
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
     paddingTop: 10,
     paddingBottom: 6,
   },
+  // Gets what the title leaves. Where that is too little to be of use, with
+  // large text, it goes below the title.
+  headerRight: { flexGrow: 1, flexBasis: 140, flexDirection: 'row', justifyContent: 'flex-end' },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,

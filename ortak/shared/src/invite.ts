@@ -1,17 +1,16 @@
 /**
  * Invites: how a second person joins a project.
  *
- * The app has to know which server holds the project's data, but that is the
- * app's problem, not the household's. Asking for it on the first screen made
- * "where does this live?" the very first question anyone was asked, and put the
- * burden on the person least able to answer it — the one being invited, who has
- * only been handed a code.
+ * The app has to know which server holds a project, but that is the app's
+ * problem and nobody else's. Asking for it, even once, even politely, stops
+ * people at the first screen. So the address is built into the app, and an
+ * invite carries it along for the rare project that lives somewhere else.
+ * Nobody types or reads one.
  *
- * So an invite carries the address with it. The person who starts the project
- * configures the server once; everyone after them pastes one string and is
- * never asked. The string is a link, so tapping it in WhatsApp opens the app
- * with both fields already filled, and it is also readable enough to be typed
- * out or read down the phone if the link does not survive the trip.
+ * What gets sent is an ordinary web link, because that is the only kind a chat
+ * app will make tappable: a bare `ortak://` link arrives in WhatsApp as dead
+ * text. The page behind it shows the code and a button that opens the app. The
+ * code is short enough to type or read down the phone if all else fails.
  */
 
 /** Characters used by invite codes: no 0/O or 1/I/l to confuse. */
@@ -21,6 +20,8 @@ const CODE_LENGTH = 8;
 export interface JoinDetails {
   inviteCode: string | null;
   serverUrl: string | null;
+  /** There are codes of more than one project in it, so none was taken. */
+  several?: true;
 }
 
 /**
@@ -64,16 +65,28 @@ export function normaliseServerUrl(raw: string): string | null {
   }
 }
 
+interface Invite {
+  serverUrl: string;
+  inviteCode: string;
+}
+
 /**
- * The link that carries an invite.
+ * The link that opens the app directly.
  *
- * `ortak://join?...` rather than an https link: there is no website to host a
- * redirect, and a custom scheme opens the app directly on both platforms.
+ * This is what the button on the invite page points at, and what older versions
+ * of Hane sent as the invite itself, so it has to go on being understood.
  */
-export function buildJoinLink(input: { serverUrl: string; inviteCode: string }): string {
+export function buildJoinLink(input: Invite): string {
   const server = normaliseServerUrl(input.serverUrl) ?? input.serverUrl.trim();
   const code = normaliseInviteCode(input.inviteCode) ?? input.inviteCode.trim();
   return `ortak://join?code=${encodeURIComponent(code)}&server=${encodeURIComponent(server)}`;
+}
+
+/** The link to send someone: a web page with the app behind a button. */
+export function buildInviteLink(input: Invite): string {
+  const server = normaliseServerUrl(input.serverUrl) ?? input.serverUrl.trim();
+  const code = normaliseInviteCode(input.inviteCode) ?? input.inviteCode.trim();
+  return `${server}/j/${encodeURIComponent(code)}`;
 }
 
 /**
@@ -81,13 +94,14 @@ export function buildJoinLink(input: { serverUrl: string; inviteCode: string }):
  *
  * Written to survive being pasted into WhatsApp, where a bare link with no
  * explanation looks like something you should not tap.
+ *
+ * `page` is false for a server too old to have an invite page; its invites keep
+ * the app link they always had. `byHand` is false when the code alone would lead
+ * nowhere, because the app looks for the project on another server.
  */
-export function buildInviteMessage(input: {
-  serverUrl: string;
-  inviteCode: string;
-  spaceName?: string | null;
-  invitedBy?: string | null;
-}): string {
+export function buildInviteMessage(
+  input: Invite & { spaceName?: string | null; invitedBy?: string | null; page?: boolean; byHand?: boolean },
+): string {
   const project = input.spaceName?.trim();
   const from = input.invitedBy?.trim();
   const code = normaliseInviteCode(input.inviteCode) ?? input.inviteCode.trim();
@@ -96,43 +110,99 @@ export function buildInviteMessage(input: {
     ? `Join ${project} on Hane${from ? ` — ${from} invited you` : ''}.`
     : `Join me on Hane${from ? ` — ${from}` : ''}.`;
 
+  if (input.page === false) {
+    return [
+      opening,
+      '',
+      'Open Hane and choose “Join with an invite”, then paste this:',
+      buildJoinLink(input),
+      ...(input.byHand === false ? [] : ['', `Or type the code by hand: ${code}`]),
+    ].join('\n');
+  }
+
   return [
     opening,
     '',
-    'Open Hane and tap Join, then paste this:',
-    buildJoinLink({ serverUrl: input.serverUrl, inviteCode: input.inviteCode }),
-    '',
-    `Or type the code by hand: ${code}`,
+    buildInviteLink(input),
+    ...(input.byHand === false ? [] : ['', `Or open Hane, choose “Join with an invite” and type ${code}`]),
   ].join('\n');
+}
+
+const CHAR = `[${CODE_ALPHABET}]`;
+const HALF = `${CHAR}{4}`;
+/** With what phones and chat apps make of a plain one. */
+const DASH = '\\u2010-\\u2015\\u2212-';
+
+/** A code and nothing else, in one go or spaced out around the middle. */
+const TYPED_CODE = new RegExp(
+  `^[^\\p{L}\\p{N}]*(${CHAR}{8}|(?:${CHAR}[\\s${DASH}]*){3}${CHAR}[\\s${DASH}]+(?:${CHAR}[\\s${DASH}]*){3}${CHAR})[^\\p{L}\\p{N}]*$`,
+  'iu',
+);
+
+/** A code among other words, written as Hane shows it, and not part of an address or a longer number. */
+const WRITTEN_CODE = new RegExp(
+  `(?<![\\p{L}\\p{N}/=@#&]|[\\p{L}\\p{N}][._${DASH}])(${HALF})[${DASH}](${HALF})(?![\\p{L}\\p{N}/=@#]|[._${DASH}][\\p{L}\\p{N}])`,
+  'giu',
+);
+
+/**
+ * Whether people write that for other reasons: “hand-made”, “3hrs-4hrs”,
+ * “22nd-24th”, or half a phone number.
+ */
+function saysSomethingElse(first: string, second: string, around: string): boolean {
+  const both = first + second;
+  if (!/[a-z]/i.test(both)) return true;
+  if (!/\d/.test(both)) {
+    // One code in eleven is like that. In capitals it stands out, unless everything is.
+    const shouting = around === around.toUpperCase() && around !== around.toLowerCase();
+    return shouting || both !== both.toUpperCase();
+  }
+  const [from, to] = [first, second].map((half) => half.toLowerCase().replace(/\d/g, '#'));
+  return from === to || [from, to].some((half) => /^##(st|nd|rd|th)$/.test(half!));
 }
 
 /**
  * Read an invite out of whatever someone pasted.
  *
- * Accepts a join link, a whole forwarded message with a link somewhere in it,
- * or a bare code. Either field may come back null: a bare code carries no
- * server, and a link missing its code is still worth the address it has.
+ * Accepts an invite page, an app link, a whole message with any of these or the
+ * code somewhere in it, or a bare code. Either field may come back null: a bare
+ * code carries no server, and a link missing its code is still worth the address
+ * it has.
  */
 export function parseJoinInput(raw: string): JoinDetails {
   const text = raw.trim();
-  if (!text) return { inviteCode: null, serverUrl: null };
+  const links: JoinDetails[] = [];
+  let firstLink = text.length;
 
-  const link = /ortak:\/\/join\?[^\s<>"']+/i.exec(text);
-  if (link) {
-    const query = link[0].slice(link[0].indexOf('?') + 1);
-    const params = new URLSearchParams(query);
-    return {
+  for (const { 0: link, index } of text.matchAll(/ortak:\/\/join\?[^\s<>"']+/gi)) {
+    firstLink = Math.min(firstLink, index);
+    const params = new URLSearchParams(link.slice(link.indexOf('?') + 1));
+    links.push({
       inviteCode: normaliseInviteCode(params.get('code') ?? ''),
       serverUrl: normaliseServerUrl(params.get('server') ?? ''),
-    };
+    });
+  }
+  // Exactly a code, because other places have pages at /j/ too.
+  const page = new RegExp(`(https?://[^\\s<>"']+?)/j/(${HALF}-?${HALF})(?![a-z0-9-])`, 'gi');
+  for (const { 1: address, 2: code, index } of text.matchAll(page)) {
+    firstLink = Math.min(firstLink, index);
+    links.push({ inviteCode: normaliseInviteCode(code!), serverUrl: normaliseServerUrl(address!) });
   }
 
-  // No link: treat the text as a code, but only if it is plausibly one. A
-  // pasted paragraph should not be mistaken for an invite because it happens to
-  // contain eight usable letters.
-  const looksLikeACode = /^[A-Za-z0-9\s-]{8,20}$/.test(text);
+  // A pasted paragraph should not be mistaken for an invite because it happens
+  // to contain eight usable letters. In front of the link stand the names of the
+  // project and the person, and “TEAM-BERG” could be a code.
+  const written = [...text.slice(links.length > 0 ? firstLink : 0).matchAll(WRITTEN_CODE)]
+    .filter(([code, first, second]) => !saysSomethingElse(first!, second!, text.split(code).join('')))
+    .map(([code]) => normaliseInviteCode(code));
+  const typed = TYPED_CODE.exec(text);
+  if (typed) written.push(normaliseInviteCode(typed[1]!));
+
+  const codes = new Set([...links.map((link) => link.inviteCode), ...written].filter((code) => code !== null));
+  if (codes.size > 1) return { inviteCode: null, serverUrl: null, several: true };
+  const [inviteCode = null] = codes;
   return {
-    inviteCode: looksLikeACode ? normaliseInviteCode(text) : null,
-    serverUrl: null,
+    inviteCode,
+    serverUrl: links.find((link) => link.inviteCode === inviteCode)?.serverUrl ?? null,
   };
 }

@@ -16,18 +16,13 @@
 
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { extractMetadata, siteNameOf, type LinkPreview } from '../../shared/src/linkMetadata.js';
+
+export { extractMetadata, type LinkPreview };
 
 const TIMEOUT_MS = 6_000;
 const MAX_BYTES = 512 * 1024;
 const MAX_REDIRECTS = 3;
-
-export interface LinkPreview {
-  url: string;
-  title: string | null;
-  description: string | null;
-  imageUrl: string | null;
-  siteName: string | null;
-}
 
 export class UnsafeUrlError extends Error {
   constructor(message: string) {
@@ -107,73 +102,6 @@ async function assertSafeUrl(raw: string): Promise<URL> {
   return url;
 }
 
-function decodeEntities(text: string): string {
-  const named: Record<string, string> = {
-    amp: '&',
-    lt: '<',
-    gt: '>',
-    quot: '"',
-    apos: "'",
-    '#39': "'",
-    nbsp: ' ',
-  };
-  return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, entity: string) => {
-    const key = entity.toLowerCase();
-    if (named[key]) return named[key];
-    if (key.startsWith('#x')) return String.fromCodePoint(parseInt(key.slice(2), 16) || 63);
-    if (key.startsWith('#')) return String.fromCodePoint(parseInt(key.slice(1), 10) || 63);
-    return match;
-  });
-}
-
-/**
- * Pull the handful of tags a preview needs out of the HTML.
- *
- * A regex rather than a parser on purpose: this only ever looks at <meta> and
- * <title>, and pulling in a full DOM to read four attributes is not worth it.
- */
-export function extractMetadata(html: string, url: string): LinkPreview {
-  const head = html.slice(0, 200_000);
-  const meta = new Map<string, string>();
-
-  const tagRe = /<meta\s+([^>]+)>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(head)) !== null) {
-    const attrs = m[1]!;
-    const key =
-      /(?:property|name)\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]?.toLowerCase() ?? null;
-    const value = /content\s*=\s*["']([^"']*)["']/i.exec(attrs)?.[1] ?? null;
-    if (key && value && !meta.has(key)) meta.set(key, decodeEntities(value).trim());
-  }
-
-  const titleTag = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1];
-  const pick = (...keys: string[]): string | null => {
-    for (const k of keys) {
-      const v = meta.get(k);
-      if (v) return v;
-    }
-    return null;
-  };
-
-  const image = pick('og:image', 'twitter:image', 'twitter:image:src');
-  let imageUrl: string | null = null;
-  if (image) {
-    try {
-      imageUrl = new URL(image, url).toString();
-    } catch {
-      imageUrl = null;
-    }
-  }
-
-  return {
-    url,
-    title: pick('og:title', 'twitter:title') ?? (titleTag ? decodeEntities(titleTag).trim() : null),
-    description: pick('og:description', 'twitter:description', 'description'),
-    imageUrl,
-    siteName: pick('og:site_name') ?? new URL(url).hostname.replace(/^www\./, ''),
-  };
-}
-
 export async function fetchLinkPreview(rawUrl: string): Promise<LinkPreview> {
   let current = rawUrl;
 
@@ -187,9 +115,9 @@ export async function fetchLinkPreview(rawUrl: string): Promise<LinkPreview> {
         redirect: 'manual',
         signal: controller.signal,
         headers: {
-          // Some sites serve a stub to unknown agents; a plain bot UA with a
-          // contact-shaped name gets the real Open Graph tags more often.
-          'user-agent': 'Mozilla/5.0 (compatible; OrtakBot/0.1; +https://github.com/ortak)',
+          // Many sites have nothing to say to an app they do not know, and a
+          // proper description for whatever makes previews.
+          'user-agent': 'Mozilla/5.0 (compatible; LinkPreview/1.0)',
           accept: 'text/html,application/xhtml+xml',
           'accept-language': 'en,de;q=0.8,tr;q=0.6',
         },
@@ -208,7 +136,7 @@ export async function fetchLinkPreview(rawUrl: string): Promise<LinkPreview> {
           title: null,
           description: null,
           imageUrl: null,
-          siteName: url.hostname.replace(/^www\./, ''),
+          siteName: siteNameOf(current),
         };
       }
 
@@ -219,7 +147,7 @@ export async function fetchLinkPreview(rawUrl: string): Promise<LinkPreview> {
           title: null,
           description: null,
           imageUrl: null,
-          siteName: url.hostname.replace(/^www\./, ''),
+          siteName: siteNameOf(current),
         };
       }
 

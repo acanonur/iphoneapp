@@ -1,0 +1,50 @@
+// The hosted service behind shared projects. Put online with `npm run setup`;
+// see README.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hane",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-07",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The free address, hane.<your name>.workers.dev. Versions of the app that
+  // people have already installed go on using it, so leave it on when you add a
+  // domain of your own.
+  "workers_dev": true,
+  "preview_urls": false,
+  // "routes": [{ "pattern": "hane.example.com", "custom_domain": true }],
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "PROJECTS", "class_name": "Project" },
+      { "name": "INVITES", "class_name": "Invite" }
+    ]
+  },
+  "exports": {
+    "Project": { "type": "durable-object", "storage": "sqlite" },
+    "Invite": { "type": "durable-object", "storage": "sqlite" }
+  },
+
+  // Starting and joining projects, for each place on the internet.
+  "ratelimits": [{ "name": "NEWCOMERS", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }],
+
+  "vars": {
+    // Where new projects are kept: "eu", "us", or "" for wherever is nearest.
+    // Projects that exist already stay where they are.
+    "REGION": "eu",
+    // The app's page in the App Store, once it has one.
+    "STORE_URL": ""
+  },
+  // Who to write to is asked for by `npm run setup` and kept out of the code.
+  // This is what makes it stay when the service is deployed without that.
+  "keep_vars": true,
+
+  // Only what went wrong is written down. Not who asked for what, or from where:
+  // the privacy policy says so.
+  "observability": {
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false }
+  },
+  "send_metrics": false
+}

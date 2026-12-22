@@ -18,6 +18,8 @@
  * result. Days are judged against the *local* day, like the rest of planning.
  */
 
+import { dayStart, sameDate, type UtcOffset } from './localTime.js';
+
 export type ChoreMode = 'rotate' | 'fixed' | 'anyone';
 
 /** One completion: who (member id) and when (epoch ms). */
@@ -31,7 +33,7 @@ export interface ChoreLike {
   title: string;
   /** Repeat interval in days, at least 1. */
   everyDays: number;
-  /** Epoch ms; the start of the local day it is next due. */
+  /** Epoch ms; midnight at the start of the day it is next due, for whoever set it. */
   nextDueAt: number;
   mode: ChoreMode;
   /** Whose turn it is now. Null in `anyone` mode. */
@@ -45,27 +47,19 @@ export interface ChoreLike {
 
 export interface ChoreOptions {
   now?: number;
-  utcOffsetMinutes?: number;
+  utcOffsetMinutes?: UtcOffset;
 }
 
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const DAY = 24 * 3600_000;
 
 /** How many completions a chore remembers. A daily chore keeps two months. */
 export const CHORE_HISTORY_LIMIT = 60;
-
-/** Start of the local day containing `ms`, as epoch ms. */
-export function localDayStart(ms: number, offsetMinutes: number): number {
-  const shifted = new Date(ms + offsetMinutes * MINUTE);
-  shifted.setUTCHours(0, 0, 0, 0);
-  return shifted.getTime() - offsetMinutes * MINUTE;
-}
 
 /** Whole local days from today until the chore is due. Negative is overdue, 0 is today. */
 export function daysUntilDue(chore: ChoreLike, options: ChoreOptions = {}): number {
   const now = options.now ?? Date.now();
   const offset = options.utcOffsetMinutes ?? 0;
-  return Math.round((localDayStart(chore.nextDueAt, offset) - localDayStart(now, offset)) / DAY);
+  return Math.round((sameDate(chore.nextDueAt, offset) - dayStart(now, offset)) / DAY);
 }
 
 export type ChoreStatus = 'overdue' | 'today' | 'upcoming' | 'paused';
@@ -116,7 +110,7 @@ export function completeChore(
   const everyDays = Math.max(1, Math.round(chore.everyDays));
 
   return {
-    nextDueAt: localDayStart(now, offset) + everyDays * DAY,
+    nextDueAt: dayStart(now, offset, everyDays),
     assigneeId:
       chore.mode === 'rotate'
         ? nextInRotation(memberIds, by)
@@ -142,7 +136,7 @@ export function undoLastCompletion(chore: ChoreLike, options: ChoreOptions = {})
   const offset = options.utcOffsetMinutes ?? 0;
 
   return {
-    nextDueAt: localDayStart(now, offset),
+    nextDueAt: dayStart(now, offset),
     assigneeId:
       chore.mode === 'rotate' ? last.by : chore.mode === 'fixed' ? chore.assigneeId : null,
     history: chore.history.slice(0, -1),

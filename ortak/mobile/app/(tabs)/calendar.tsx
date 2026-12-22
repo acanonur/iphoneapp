@@ -1,26 +1,27 @@
 /**
- * The shared calendar.
+ * The calendar.
  *
  * Days are sections: a day heading with the date at the right, then one
- * hairline-separated row per plan. Each row is a three-column grid — time,
- * title, the avatar of whoever added it — so the times form a column you can
- * read straight down.
+ * hairline-separated row per plan. Each row is a grid — time, title and, when
+ * there is more than one person, the avatar of whoever added it — so the times
+ * form a column you can read straight down.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useStore, selectAll, memberColor, memberName } from '../../src/store/useStore.js';
-import { newId } from '../../src/util/id.js';
-import { parseQuickAdd } from '../../../shared/src/datetime.js';
-import type { EventItem } from '../../../shared/src/types.js';
-import {
-  loadCalendarSettings,
-  mirrorPendingEvents,
-  type CalendarSettings,
-  type MirrorReport,
-} from '../../src/calendar/deviceCalendar.js';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { findFreeSlots, type Interval } from '../../../shared/src/availability.js';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
+import { onCalendar } from '../../../shared/src/listed.js';
+import { deviceOffset } from '../../../shared/src/localTime.js';
+import type { BusyBlock, EventItem, NoteItem } from '../../../shared/src/types.js';
+import { CopyNotice } from '../../src/calendar/CopyNotice.js';
+import { useBusyTimes } from '../../src/calendar/useBusyTimes.js';
+import { TabHeader } from '../../src/projects/ProjectPill.js';
+import { describePlan, nameList } from '../../src/projects/words.js';
+import { newPlan, readPlan } from '../../src/store/create.js';
+import { memberColor, memberName, usePlans, useRecords, useStore } from '../../src/store/useStore.js';
 import {
   Button,
   Card,
@@ -30,16 +31,11 @@ import {
   Muted,
   Row,
   Rule,
-  ScreenHeader,
   Seg,
   TextTabs,
 } from '../../src/ui/components.js';
-import {
-  RefreshIcon,
-  SearchIcon,
-  TrashIcon,
-  UsersIcon,
-} from '../../src/ui/icons.js';
+import { Findable, FindablePage } from '../../src/ui/Findable.js';
+import { FileTextIcon, SearchIcon, TrashIcon, UsersIcon } from '../../src/ui/icons.js';
 import {
   colors,
   clockTime,
@@ -50,185 +46,136 @@ import {
   spacing,
   typography,
 } from '../../src/ui/theme.js';
+import { askToDelete } from '../../src/util/askToDelete.js';
+import { useNow } from '../../src/util/useNow.js';
 
 /** The contexts a Fantastical-style calendar set can filter to. */
-const DEFAULT_SETS = ['Ev', 'Work', 'Family'];
+const DEFAULT_SETS = ['Home', 'Work', 'Family'];
+
+const HOUR = 3600_000;
 
 export default function CalendarScreen() {
-  const { suggestStart } = useLocalSearchParams<{ suggestStart?: string }>();
-  const store = useStore();
-  // The client is a module-level singleton, so this reference is stable across
-  // renders — unlike `store` itself, which is a new object after every change
-  // and would re-trigger the mirroring effect on every sync tick.
-  const api = useStore((s) => s.api());
+  const { suggestStart, found } = useLocalSearchParams<{ suggestStart?: string; found?: string }>();
+  const router = useRouter();
+  const upsert = useStore((s) => s.upsert);
+  const alone = useStore((s) => s.alone);
+  const projectId = useStore((s) => s.project.id);
+  const events = usePlans();
+  const now = useNow();
+
   const [draft, setDraft] = useState('');
-  const [settings, setSettings] = useState<CalendarSettings | null>(null);
-  const [mirroring, setMirroring] = useState(false);
-  const [lastReport, setLastReport] = useState<MirrorReport | null>(null);
-  const [activeSet, setActiveSet] = useState<string>('all');
+  const [chosenSet, setActiveSet] = useState<string>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
-
-  const now = Date.now();
-  const utcOffsetMinutes = -new Date().getTimezoneOffset();
-
-  const events = selectAll<EventItem>(store, 'events');
-
-  useFocusEffect(
-    useCallback(() => {
-      void loadCalendarSettings().then(setSettings);
-    }, []),
-  );
-
-  useEffect(() => {
-    if (!settings?.autoMirror || !settings.calendarId || !store.online) return;
-    let cancelled = false;
-
-    void (async () => {
-      const report = await mirrorPendingEvents(api, settings);
-      if (!cancelled && (report.created || report.updated || report.removed)) {
-        setLastReport(report);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [settings, store.rev, store.online, api]);
 
   /** Every context in use, so the filter row reflects reality rather than a guess. */
   const setTabs = useMemo(() => {
-    const used = new Set(events.map((e) => e.calendarSet).filter((s): s is string => Boolean(s)));
+    const used = events.map((e) => e.calendarSet).filter((s): s is string => Boolean(s));
     const names = [...new Set([...used, ...DEFAULT_SETS])];
     return [{ value: 'all', label: 'Everything' }, ...names.map((n) => ({ value: n, label: n }))];
   }, [events]);
+  // The next project may not have the one that was chosen in the last.
+  const activeSet = setTabs.some(({ value }) => value === chosenSet) ? chosenSet : 'all';
+  const planned = events.length > 0;
+  // Without the buttons nobody could tell that one of them is still chosen.
+  useEffect(() => {
+    if (!planned) setActiveSet('all');
+  }, [planned]);
+  // Opened at one plan, by the search or from Today, it shows that one whatever
+  // was chosen last.
+  useEffect(() => {
+    if (!found) return;
+    setActiveSet('all');
+    setExpanded(found);
+  }, [found]);
 
-  const upcoming = useMemo(
-    () =>
-      events
-        .filter((e) => e.endsAt >= now - 12 * 3600_000)
-        .filter((e) => activeSet === 'all' || e.calendarSet === activeSet)
-        .sort((a, b) => a.startsAt - b.startsAt),
-    [events, now, activeSet],
-  );
+  const days = useMemo(() => {
+    const upcoming = events
+      .filter((e) => onCalendar(e, now))
+      .filter((e) => activeSet === 'all' || e.calendarSet === activeSet)
+      .sort((a, b) => a.startsAt - b.startsAt);
 
-  const grouped = useMemo(() => {
-    const buckets = new Map<string, { date: string; events: EventItem[] }>();
+    const byDay = new Map<string, EventItem[]>();
     for (const event of upcoming) {
-      const key = relativeDay(event.startsAt);
-      const bucket = buckets.get(key);
-      if (bucket) bucket.events.push(event);
-      else buckets.set(key, { date: shortDate(event.startsAt), events: [event] });
+      const day = relativeDay(event.startsAt);
+      byDay.set(day, [...(byDay.get(day) ?? []), event]);
     }
-    return [...buckets.entries()];
-  }, [upcoming]);
+    return [...byDay];
+  }, [events, now, activeSet]);
 
-  const preview = useMemo(
-    () => (draft.trim() ? parseQuickAdd(draft, { now, utcOffsetMinutes }) : null),
-    [draft, now, utcOffsetMinutes],
-  );
+  const text = draft.trim();
+  // A gap tapped on Today comes with its time. Half a plan typed for it keeps
+  // that time, whichever page one looks at before finishing it.
+  const [gap, setGap] = useState(0);
+  useEffect(() => {
+    if (suggestStart) setGap(Number(suggestStart));
+    else if (!text) setGap(0);
+  }, [suggestStart, text]);
+  const start = Number(suggestStart) || gap;
+  const tapped = start > now ? start : null;
+  const plan = useMemo(() => {
+    if (!text) return null;
+    const read = readPlan(text, now);
+    // Without a day or an hour it can rely on, it asks instead of booking today.
+    if (read || tapped === null) return read;
+    return { title: text, startsAt: tapped, endsAt: tapped + HOUR, allDay: false, location: null };
+  }, [text, now, tapped]);
 
-  function addEvent() {
-    const text = draft.trim();
-    if (!text) return;
-    const parsed = parseQuickAdd(text, { now, utcOffsetMinutes });
-    // Coming from a tapped gap on the timeline, the slot is already chosen.
-    const suggested = suggestStart ? Number(suggestStart) : null;
-    const startsAt = parsed.startsAt ?? (suggested && suggested > now ? suggested : now + 3600_000);
-
-    store.upsert('events', {
-      id: newId('ev'),
-      title: parsed.title || text,
-      notes: null,
-      location: parsed.location,
-      startsAt,
-      endsAt: parsed.endsAt ?? startsAt + 3600_000,
-      allDay: parsed.allDay,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null,
-      reminderMinutes: parsed.allDay ? null : (settings?.defaultReminderMinutes ?? 30),
-      color: null,
-      calendarSet: activeSet === 'all' ? null : activeSet,
-    });
+  function addPlan() {
+    if (!plan) return;
+    upsert('events', newPlan({ ...plan, calendarSet: activeSet === 'all' ? null : activeSet }));
     setDraft('');
+    if (suggestStart) router.setParams({ suggestStart: '' });
   }
-
-  async function mirrorNow() {
-    if (!settings) return;
-    setMirroring(true);
-    const report = await mirrorPendingEvents(api, settings);
-    setMirroring(false);
-    setLastReport(report);
-  }
-
-  const syncNote = !settings?.calendarId
-    ? 'No calendar chosen yet — Settings → Calendar.'
-    : lastReport && lastReport.created + lastReport.updated + lastReport.removed > 0
-      ? `Last run: ${lastReport.created} added, ${lastReport.updated} updated, ${lastReport.removed} removed`
-      : settings.autoMirror
-        ? 'Up to date.'
-        : 'Automatic copying is off.';
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
-      <ScreenHeader
-        title="Calendar"
-        members={store.members.map((m) => ({ id: m.id, name: m.name, color: m.color }))}
-      />
+      <TabHeader title="Calendar" />
 
-      <ScrollView
+      <FindablePage
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <Field
-          label="Add to the shared calendar"
-          placeholder="dinner with Tugce friday 8pm @ Trattoria"
+          label={alone ? 'Add a plan' : 'Add a plan for all of you'}
+          placeholder="dinner friday 8pm @ Trattoria"
           value={draft}
           onChangeText={setDraft}
-          onSubmitEditing={addEvent}
+          onSubmitEditing={addPlan}
           returnKeyType="done"
+          maxLength={TEXT_LIMITS.events.title}
           hint={
-            preview?.startsAt
-              ? `${preview.title || 'Event'} · ${relativeDay(preview.startsAt)}${
-                  preview.allDay
-                    ? ' (all day)'
-                    : ` ${clockTime(preview.startsAt)}–${clockTime(preview.endsAt ?? preview.startsAt)}`
-                }${preview.location ? ` · ${preview.location}` : ''}`
-              : 'Type it the way you’d say it — English, Türkçe or Deutsch.'
+            plan
+              ? describePlan(plan)
+              : tapped
+                ? `What are you doing ${relativeDay(tapped).toLowerCase()} at ${clockTime(tapped)}?`
+                : text
+                  ? 'And when? Say it like “friday 8pm” or “24.12. 18:00”.'
+                  : 'Type it the way you’d say it — English, Türkçe or Deutsch.'
           }
-          style={{ marginBottom: 0 }}
+          containerStyle={{ marginBottom: 0 }}
         />
 
-        <TextTabs tabs={setTabs} value={activeSet} onChange={setActiveSet} />
+        {planned ? <TextTabs tabs={setTabs} value={activeSet} onChange={setActiveSet} /> : null}
 
-        <FindATime />
+        {/* Keyed, so that times found for one project are not booked in another. */}
+        {alone ? null : <FindATime key={projectId} />}
 
-        <Card style={{ marginTop: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={typography.body}>Shared plans are copied into your calendar automatically.</Text>
-            <Text style={typography.tiny}>{syncNote}</Text>
-          </View>
-          <Button
-            label={mirroring ? 'Syncing' : 'Sync now'}
-            variant="ghost"
-            busy={mirroring}
-            onPress={() => void mirrorNow()}
-            icon={<RefreshIcon size={14} color={colors.accent} />}
-            style={{ minHeight: 36 }}
-          />
-        </Card>
-
-        {grouped.length === 0 ? (
+        {days.length === 0 ? (
           <Text style={[typography.small, { marginTop: spacing.xl }]}>
-            Nothing planned yet. Add something above and it lands in both your calendars.
+            {activeSet === 'all'
+              ? 'Nothing planned yet.'
+              : `Nothing planned under “${activeSet}”. A plan you add above while it is chosen goes here.`}
           </Text>
         ) : (
-          grouped.map(([day, group]) => (
+          days.map(([day, plans]) => (
             <View key={day} style={{ marginTop: spacing.xl }}>
               <View style={styles.dayHead}>
                 <Kicker>{day}</Kicker>
-                <Text style={typography.tiny}>{group.date}</Text>
+                <Text style={typography.tiny}>{shortDate(plans[0]!.startsAt)}</Text>
               </View>
               <Rule />
-              {group.events.map((event) => (
+              {plans.map((event) => (
                 <EventRow
                   key={event.id}
                   event={event}
@@ -239,10 +186,14 @@ export default function CalendarScreen() {
             </View>
           ))
         )}
-      </ScrollView>
+
+        <CopyNotice kind="calendar" />
+      </FindablePage>
     </SafeAreaView>
   );
 }
+
+const TIME_WIDTH = 74;
 
 function EventRow({
   event,
@@ -256,103 +207,125 @@ function EventRow({
   const store = useStore();
 
   return (
-    <Pressable onPress={onToggle} style={styles.eventRow}>
-      <View style={{ width: 74 }}>
-        {event.allDay ? (
-          <Text style={styles.timeStart}>All day</Text>
-        ) : (
-          <>
-            <Text style={styles.timeStart}>{clockTime(event.startsAt)}</Text>
-            <Text style={typography.tiny}>{clockTime(event.endsAt)}</Text>
-          </>
+    <View style={styles.eventRow}>
+      <Findable id={event.id} />
+      <Pressable
+        onPress={onToggle}
+        style={styles.event}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+      >
+        <View style={{ minWidth: TIME_WIDTH }}>
+          <Text style={styles.timeStart} numberOfLines={1} maxFontSizeMultiplier={2}>
+            {event.allDay ? 'All day' : clockTime(event.startsAt)}
+          </Text>
+          {event.allDay ? null : (
+            <Text style={typography.tiny} numberOfLines={1} maxFontSizeMultiplier={2}>
+              {clockTime(event.endsAt)}
+            </Text>
+          )}
+        </View>
+
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text style={styles.eventTitle} numberOfLines={expanded ? undefined : 1}>
+            {event.title}
+          </Text>
+          {event.location ? <Text style={typography.tiny}>{event.location}</Text> : null}
+          {expanded && event.notes ? (
+            <Text style={[typography.body, { marginTop: spacing.sm }]}>{event.notes}</Text>
+          ) : null}
+        </View>
+
+        {store.alone ? null : (
+          <MemberSquare
+            name={memberName(store, event.createdBy)}
+            color={memberColor(store, event.createdBy)}
+            size={20}
+          />
         )}
-      </View>
+      </Pressable>
 
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={styles.eventTitle} numberOfLines={expanded ? undefined : 1}>
-          {event.title}
-        </Text>
-        {event.location ? <Text style={typography.tiny}>{event.location}</Text> : null}
-
-        {expanded ? (
-          <View style={{ marginTop: spacing.sm, gap: spacing.sm, alignItems: 'flex-start' }}>
-            {event.notes ? <Text style={typography.body}>{event.notes}</Text> : null}
-            <Button
-              label="Remove from the shared calendar"
-              variant="ghost"
-              onPress={() => store.remove('events', event.id)}
-              icon={<TrashIcon size={13} color={colors.accent700} />}
-              style={{ minHeight: 32 }}
-            />
-          </View>
-        ) : null}
-      </View>
-
-      <MemberSquare
-        name={memberName(store, event.createdBy) || '?'}
-        color={memberColor(store, event.createdBy)}
-        size={20}
-      />
-    </Pressable>
+      {expanded ? (
+        <View style={{ marginTop: spacing.sm, marginLeft: TIME_WIDTH + spacing.md, alignItems: 'flex-start' }}>
+          <AttachedNotes eventId={event.id} />
+          <Button
+            label={store.alone ? 'Remove this plan' : 'Remove for everyone'}
+            variant="ghost"
+            onPress={() =>
+              askToDelete('Remove this plan?', event.title, () => store.remove('events', event.id), 'Remove')
+            }
+            icon={<TrashIcon size={13} color={colors.accent700} />}
+            style={{ minHeight: 32 }}
+          />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
+function AttachedNotes({ eventId }: { eventId: string }) {
+  const router = useRouter();
+  const notes = useRecords<NoteItem>('notes').filter((note) => note.linkedEventId === eventId);
+
+  return notes.map((note) => (
+    <Button
+      key={note.id}
+      label={note.title || 'Untitled'}
+      variant="ghost"
+      onPress={() => router.push(`/note/${note.id}`)}
+      icon={<FileTextIcon size={13} color={colors.accent700} />}
+      style={{ minHeight: 32 }}
+    />
+  ));
+}
+
 /**
- * "When can we both do this?" — Fantastical's Openings, read inward.
+ * "When can we all do this?" — Fantastical's Openings, read inward.
  *
- * Closed it is a single flush-left secondary button; open it is a surface panel
- * with two segmented controls and a ruled list of proposed slots.
+ * Closed it is a single secondary button; open it is a panel with two segmented
+ * controls and a ruled list of proposed times.
  */
 function FindATime() {
-  const store = useStore();
-  const api = useStore((s) => s.api());
+  const { members, user, upsert } = useStore();
+  const events = usePlans();
+  const blocks = useRecords<BusyBlock>('busyBlocks');
+  const { shared, elsewhere } = useBusyTimes();
 
   const [open, setOpen] = useState(false);
   const [duration, setDuration] = useState<'30' | '60' | '90' | '120'>('60');
   const [when, setWhen] = useState<'evenings' | 'daytime'>('evenings');
-  const [slots, setSlots] = useState<{ startsAt: number; endsAt: number }[] | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [slots, setSlots] = useState<Interval[] | null>(null);
   const [title, setTitle] = useState('');
 
-  const utcOffsetMinutes = -new Date().getTimezoneOffset();
+  function search() {
+    const from = Date.now();
+    const evenings = when === 'evenings';
+    const everyone = members.map((member) => member.id);
+    // A plan in the project takes up everybody's time.
+    const planned = events
+      .filter((event) => !event.allDay)
+      .flatMap(({ startsAt, endsAt }) => everyone.map((ownerId) => ({ ownerId, startsAt, endsAt })));
 
-  async function search() {
-    setBusy(true);
-    setSlots(null);
-    try {
-      const from = Date.now();
-      const evenings = when === 'evenings';
-      const result = await api.findSlots({
+    setSlots(
+      findFreeSlots([...shared, ...elsewhere, ...planned], everyone, {
         from,
-        to: from + 21 * 24 * 3600_000,
+        to: from + 21 * 24 * HOUR,
         durationMinutes: Number(duration),
-        utcOffsetMinutes,
+        utcOffsetMinutes: deviceOffset,
         dayStartMinutes: evenings ? 18 * 60 : 9 * 60,
         dayEndMinutes: evenings ? 22 * 60 : 21 * 60,
-        maxResults: 6,
-      });
-      setSlots(result.slots);
-    } catch {
-      setSlots([]);
-    } finally {
-      setBusy(false);
-    }
+        granularityMinutes: 60,
+        maxResults: 8,
+        maxPerDay: 2,
+      }),
+    );
   }
 
-  function book(slot: { startsAt: number; endsAt: number }) {
-    store.upsert('events', {
-      id: newId('ev'),
-      title: title.trim() || 'Us',
-      notes: null,
-      location: null,
-      startsAt: slot.startsAt,
-      endsAt: slot.endsAt,
-      allDay: false,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null,
-      reminderMinutes: 30,
-      color: null,
-      calendarSet: null,
-    });
+  function book(slot: Interval) {
+    upsert(
+      'events',
+      newPlan({ title: title.trim() || 'Together', startsAt: slot.startsAt, endsAt: slot.endsAt }),
+    );
     setSlots(null);
     setTitle('');
     setOpen(false);
@@ -371,6 +344,11 @@ function FindATime() {
     );
   }
 
+  const silent = members
+    .filter((member) => !blocks.some((block) => block.ownerId === member.id))
+    .map((member) => (member.id === user.id ? 'You' : member.name))
+    .sort((a, b) => Number(b === 'You') - Number(a === 'You'));
+
   return (
     <Card style={{ marginTop: spacing.lg, gap: 10 }}>
       <Row style={{ justifyContent: 'space-between' }}>
@@ -378,10 +356,7 @@ function FindATime() {
         <Button label="Close" variant="ghost" onPress={() => setOpen(false)} style={{ minHeight: 32 }} />
       </Row>
 
-      <Text style={typography.small}>
-        Looks at both your calendars over the next three weeks and suggests when you are both
-        actually free.
-      </Text>
+      <Text style={typography.small}>Suggests when all of you are free in the next three weeks.</Text>
 
       <Row gap={spacing.md} style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <View style={{ gap: 4 }}>
@@ -410,42 +385,44 @@ function FindATime() {
         </View>
       </Row>
 
-      <Button
-        label={busy ? 'Searching…' : 'Search'}
-        block
-        busy={busy}
-        onPress={() => void search()}
-        icon={<SearchIcon size={14} color={colors.bg} />}
-      />
+      <Button label="Search" block onPress={search} icon={<SearchIcon size={14} color={colors.onAccent} />} />
 
-      {slots !== null ? (
-        slots.length === 0 ? (
-          <Text style={typography.small}>
-            No shared gaps found. Either nobody has shared a calendar yet (Settings → Calendar) or
-            you are both genuinely booked.
-          </Text>
-        ) : (
-          <View>
-            <Field
-              placeholder="What is it? (optional)"
-              value={title}
-              onChangeText={setTitle}
-              style={{ minHeight: 40 }}
-            />
-            {slots.map((slot) => (
-              <Pressable key={slot.startsAt} onPress={() => book(slot)} style={styles.slotRow}>
-                <Text style={{ fontFamily: fonts.headingSemi, fontSize: 14, color: colors.text }}>
-                  {relativeDay(slot.startsAt)}
-                </Text>
-                <Text style={typography.small}>
-                  {clockTime(slot.startsAt)}–{clockTime(slot.endsAt)}
-                </Text>
-              </Pressable>
-            ))}
-            <Muted>Tap one to put it in both calendars.</Muted>
-          </View>
-        )
+      {silent.length > 0 ? (
+        <Muted>
+          {nameList(silent)} {silent.length === 1 && silent[0] !== 'You' ? 'has' : 'have'} not shared
+          a calendar, so for them only the plans in this project count. It is under Settings → Your
+          calendar.
+        </Muted>
       ) : null}
+
+      {slots === null ? null : slots.length === 0 ? (
+        <Text style={typography.small}>There is no time in the next three weeks when all of you are free.</Text>
+      ) : (
+        <View>
+          <Field
+            placeholder="What is it? (optional)"
+            value={title}
+            onChangeText={setTitle}
+            maxLength={TEXT_LIMITS.events.title}
+          />
+          {slots.map((slot) => (
+            <Pressable
+              key={slot.startsAt}
+              onPress={() => book(slot)}
+              style={styles.slotRow}
+              accessibilityRole="button"
+            >
+              <Text style={{ fontFamily: fonts.headingSemi, fontSize: 14, color: colors.text }}>
+                {relativeDay(slot.startsAt)}
+              </Text>
+              <Text style={typography.small}>
+                {clockTime(slot.startsAt)}–{clockTime(slot.endsAt)}
+              </Text>
+            </Pressable>
+          ))}
+          <Muted>Tap one to plan it.</Muted>
+        </View>
+      )}
     </Card>
   );
 }
@@ -458,12 +435,11 @@ const styles = {
     paddingBottom: 6,
   },
   eventRow: {
-    flexDirection: 'row' as const,
-    gap: spacing.md,
     paddingVertical: spacing.md,
     borderBottomWidth: rules.row,
     borderBottomColor: colors.dividerSoft,
   },
+  event: { flexDirection: 'row' as const, gap: spacing.md },
   timeStart: {
     fontFamily: fonts.headingSemi,
     fontSize: 13,

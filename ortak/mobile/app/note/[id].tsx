@@ -1,73 +1,51 @@
 /**
- * A single shared note, and the ways to get a copy of it into Apple Notes.
+ * A single note, and the ways to get a copy of it into Apple Notes.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { useStore, selectAll, memberName } from '../../src/store/useStore.js';
+import { isShared } from '../../../shared/src/projects.js';
+import { memberName, projects, usePlans, useRecords, useStore } from '../../src/store/useStore.js';
 import { copyNote, noteTextUrl, openNotesApp, shareNote } from '../../src/notes/appleNotes.js';
+import { SharedInput, useNoteEditor } from '../../src/notes/editing.js';
+import { askToDelete } from '../../src/util/askToDelete.js';
 import { newId } from '../../src/util/id.js';
+import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { parseTags, buildBacklinkIndex } from '../../../shared/src/tags.js';
-import type { EventItem, NoteItem } from '../../../shared/src/types.js';
-import { Button, Card, Tag, Field, Muted, Row } from '../../src/ui/components.js';
-import { clockTime, colors, fonts, relativeDay, shortDateTime, spacing, typography } from '../../src/ui/theme.js';
+import type { NoteItem } from '../../../shared/src/types.js';
+import { Button, Card, Tag, Muted, Row } from '../../src/ui/components.js';
+import {
+  clockTime,
+  colors,
+  fonts,
+  relativeDay,
+  relativeDayInText,
+  spacing,
+  typography,
+} from '../../src/ui/theme.js';
 
 export default function NoteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <OpenNote key={id} id={id} />;
+}
+
+function OpenNote({ id }: { id: string }) {
   const navigation = useNavigation();
   const router = useRouter();
   const store = useStore();
-  // Zustand actions keep a stable identity, so the debounce effect below is
-  // driven purely by what the user typed.
-  const upsert = useStore((s) => s.upsert);
+  const projectId = store.project.id;
 
-  const note = id ? (store.entities.notes[id] as unknown as NoteItem | undefined) : undefined;
+  const note = store.entities.notes[id] as unknown as NoteItem | undefined;
 
-  const [title, setTitle] = useState(note?.title ?? '');
-  const [body, setBody] = useState(note?.body ?? '');
+  const editor = useNoteEditor(projectId, note);
+  const title = editor.title.shown;
+  const body = editor.body.shown;
   const [exporting, setExporting] = useState(false);
   const [linking, setLinking] = useState(false);
 
-  /**
-   * The text the editor and the store last agreed on.
-   *
-   * The two `useState` calls above only run on the first render, which used to
-   * lose data twice over. Opening this screen before the note had synced seeded
-   * the editor with empty strings, and the moment the note arrived the debounce
-   * effect below saw a difference and pushed those empty strings over it. And
-   * while the screen sat open, an edit arriving from the other phone was pushed
-   * straight back out, reverting it.
-   *
-   * Holding the agreed text separately tells the two cases apart: an incoming
-   * change is adopted when the user has not typed since, and the user's own
-   * edits win when they have.
-   */
-  const agreed = useRef<{ title: string; body: string } | null>(null);
-
-  useEffect(() => {
-    if (!note) return;
-    const base = agreed.current;
-
-    if (base === null) {
-      agreed.current = { title: note.title, body: note.body };
-      setTitle(note.title);
-      setBody(note.body);
-      return;
-    }
-
-    if (note.title === base.title && note.body === base.body) return;
-
-    const untouched = title === base.title && body === base.body;
-    agreed.current = { title: note.title, body: note.body };
-    if (untouched) {
-      setTitle(note.title);
-      setBody(note.body);
-    }
-  }, [note, title, body]);
-
-  const allNotes = selectAll<NoteItem>(store, 'notes');
-  const events = selectAll<EventItem>(store, 'events');
+  const allNotes = useRecords<NoteItem>('notes');
+  const events = usePlans();
 
   /** Tags written in the text itself, Bear-style. */
   const tags = useMemo(() => parseTags(`${title}\n${body}`), [title, body]);
@@ -83,9 +61,9 @@ export default function NoteScreen() {
     );
     const byId = new Map(allNotes.map((n) => [n.id, n]));
     return {
-      incoming: (index.incoming[id ?? ''] ?? []).map((n) => byId.get(n)).filter(Boolean) as NoteItem[],
-      outgoing: (index.outgoing[id ?? ''] ?? []).map((n) => byId.get(n)).filter(Boolean) as NoteItem[],
-      unresolved: index.unresolved[id ?? ''] ?? [],
+      incoming: (index.incoming[id] ?? []).map((n) => byId.get(n)).filter(Boolean) as NoteItem[],
+      outgoing: (index.outgoing[id] ?? []).map((n) => byId.get(n)).filter(Boolean) as NoteItem[],
+      unresolved: index.unresolved[id] ?? [],
     };
   }, [allNotes, id]);
 
@@ -93,35 +71,19 @@ export default function NoteScreen() {
     ? events.find((e) => e.id === note.linkedEventId)
     : undefined;
 
-  /** Events worth offering to attach a note to — around now, soonest first. */
-  const linkableEvents = useMemo(
-    () =>
-      events
-        .filter((e) => e.endsAt >= Date.now() - 7 * 24 * 3600_000)
-        .sort((a, b) => a.startsAt - b.startsAt)
-        .slice(0, 12),
-    [events],
-  );
+  /** Events worth offering to attach a note to: what comes next, then what was on in the last week. */
+  const linkableEvents = useMemo(() => {
+    const now = Date.now();
+    const ahead = events.filter((e) => e.endsAt >= now).sort((a, b) => a.startsAt - b.startsAt);
+    const over = events
+      .filter((e) => e.endsAt < now && e.endsAt >= now - 7 * 24 * 3600_000)
+      .sort((a, b) => b.startsAt - a.startsAt);
+    return [...ahead, ...over].slice(0, 12);
+  }, [events]);
 
   useEffect(() => {
     navigation.setOptions({ title: title.trim() || 'Note' });
   }, [navigation, title]);
-
-  /**
-   * Push edits into the store as they're typed, with a short debounce.
-   *
-   * Every keystroke would be a sync push; a second of quiet is enough to keep
-   * the other phone feeling live without hammering the server.
-   */
-  useEffect(() => {
-    if (!note) return;
-    if (title === note.title && body === note.body) return;
-
-    const timer = setTimeout(() => {
-      upsert('notes', { ...note, id: note.id, title, body });
-    }, 800);
-    return () => clearTimeout(timer);
-  }, [title, body, note, upsert]);
 
   if (!note || note.deleted) {
     return (
@@ -137,7 +99,10 @@ export default function NoteScreen() {
     setExporting(false);
 
     if (outcome === 'shared') {
-      store.upsert('notes', { ...note!, id: note!.id, exportedAt: Date.now() });
+      // Nothing but this: the note may have changed, or gone, in the meantime.
+      if (projects.get(projectId)?.entities.notes[note!.id]) {
+        projects.edit(projectId, 'notes', [{ id: note!.id, exportedAt: Date.now() }]);
+      }
     } else if (outcome === 'failed') {
       Alert.alert('Could not open the share sheet', 'Try copying the note instead.');
     }
@@ -156,19 +121,24 @@ export default function NoteScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.bg }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
-        <Field placeholder="Title" value={title} onChangeText={setTitle} style={{ fontSize: 18, fontFamily: fonts.headingSemi }} />
-        <Field
-          placeholder="Write anything. #ev/tamirat files it, [[another note]] links it."
-          value={body}
-          onChangeText={setBody}
+        <SharedInput
+          field={editor.title}
+          onTyped={editor.onTyped}
+          placeholder="Title"
+          maxLength={TEXT_LIMITS.notes.title}
+          style={{ fontSize: 18, fontFamily: fonts.headingSemi }}
+        />
+        <SharedInput
+          field={editor.body}
+          onTyped={editor.onTyped}
+          placeholder="Write anything. #home/repairs files it, [[another note]] links it."
+          maxLength={TEXT_LIMITS.notes.body}
           multiline
           style={{ minHeight: 220 }}
         />
@@ -177,7 +147,7 @@ export default function NoteScreen() {
           <Tag
             label={note.pinned ? '📌 Pinned' : 'Pin'}
             selected={note.pinned}
-            onPress={() => store.upsert('notes', { ...note, id: note.id, pinned: !note.pinned })}
+            onPress={() => store.upsert('notes', { id: note.id, pinned: !note.pinned })}
           />
         </Row>
 
@@ -190,7 +160,8 @@ export default function NoteScreen() {
         ) : null}
 
         <Muted>
-          Last edited {shortDateTime(note.updatedAt)} · started by {memberName(store, note.createdBy)}
+          Last edited {relativeDayInText(note.updatedAt)}, {clockTime(note.updatedAt)}
+          {store.alone ? '' : ` · started by ${memberName(store, note.createdBy) || 'someone who left'}`}
         </Muted>
 
         {/* ---- Linked calendar entry (Agenda's idea) ---- */}
@@ -207,8 +178,9 @@ export default function NoteScreen() {
                 </Muted>
               </View>
               <Pressable
-                onPress={() => store.upsert('notes', { ...note, id: note.id, linkedEventId: null })}
+                onPress={() => store.upsert('notes', { id: note.id, linkedEventId: null })}
                 hitSlop={8}
+                accessibilityRole="button"
               >
                 <Text style={{ color: colors.textFaint, fontSize: 12 }}>Detach</Text>
               </Pressable>
@@ -222,9 +194,10 @@ export default function NoteScreen() {
                   <Pressable
                     key={event.id}
                     onPress={() => {
-                      store.upsert('notes', { ...note, id: note.id, linkedEventId: event.id });
+                      store.upsert('notes', { id: note.id, linkedEventId: event.id });
                       setLinking(false);
                     }}
+                    accessibilityRole="button"
                     style={{
                       padding: spacing.md,
                       borderRadius: 12,
@@ -242,11 +215,11 @@ export default function NoteScreen() {
           ) : (
             <>
               <Muted>
-                Tie this note to a calendar entry and it turns up with the day — prep before, and
-                what was decided after.
+                Attach this note to a plan and you will find it there in the calendar: what to
+                prepare before, and what was decided after.
               </Muted>
               <Button
-                label="Attach to a calendar entry"
+                label="Attach to a plan"
                 variant="secondary"
                 onPress={() => setLinking(true)}
                 style={{ marginTop: spacing.sm }}
@@ -264,7 +237,12 @@ export default function NoteScreen() {
               <View style={{ marginBottom: spacing.sm }}>
                 <Text style={typography.tiny}>Points at</Text>
                 {links.outgoing.map((target) => (
-                  <Pressable key={target.id} onPress={() => router.push(`/note/${target.id}`)} hitSlop={4}>
+                  <Pressable
+                    key={target.id}
+                    onPress={() => router.push(`/note/${target.id}`)}
+                    hitSlop={4}
+                    accessibilityRole="link"
+                  >
                     <Text style={{ color: colors.accent, fontSize: 14, paddingVertical: 2 }}>
                       → {target.title || 'Untitled'}
                     </Text>
@@ -277,7 +255,12 @@ export default function NoteScreen() {
               <View style={{ marginBottom: spacing.sm }}>
                 <Text style={typography.tiny}>Linked from</Text>
                 {links.incoming.map((source) => (
-                  <Pressable key={source.id} onPress={() => router.push(`/note/${source.id}`)} hitSlop={4}>
+                  <Pressable
+                    key={source.id}
+                    onPress={() => router.push(`/note/${source.id}`)}
+                    hitSlop={4}
+                    accessibilityRole="link"
+                  >
                     <Text style={{ color: colors.accent, fontSize: 14, paddingVertical: 2 }}>
                       ← {source.title || 'Untitled'}
                     </Text>
@@ -293,6 +276,7 @@ export default function NoteScreen() {
                   <Pressable
                     key={target}
                     hitSlop={4}
+                    accessibilityRole="button"
                     onPress={() => {
                       // Create the missing note with that exact title, so the
                       // link resolves the moment you come back.
@@ -320,10 +304,13 @@ export default function NoteScreen() {
         ) : null}
 
         <Card style={{ marginTop: spacing.lg }}>
-          <Text style={[typography.subheading, { marginBottom: spacing.sm }]}>Send to Apple Notes</Text>
+          <Text style={[typography.subheading, { marginBottom: spacing.sm }]}>
+            {Platform.OS === 'ios' ? 'Send to Apple Notes' : 'Send a copy'}
+          </Text>
           <Muted>
-            iOS doesn’t let any app write into Apple Notes directly — that’s an Apple restriction, not
-            something Hane can work around. These get a copy across in a couple of taps.
+            {Platform.OS === 'ios'
+              ? 'iOS doesn’t let any app write into Apple Notes directly — that’s an Apple restriction, not something Hane can work around. These get a copy across in a couple of taps.'
+              : 'To another notes app, or to somebody who is not in Hane.'}
           </Muted>
 
           <Button
@@ -334,10 +321,11 @@ export default function NoteScreen() {
           />
           <Button label="Copy to clipboard" variant="secondary" onPress={() => void copy()} style={{ marginTop: spacing.sm }} />
 
-          {store.serverUrl ? (
+          {/* Only a server of one's own hands out notes as plain text. */}
+          {isShared(store.project) && projects.archive(projectId).place === 'server' ? (
             <View style={{ marginTop: spacing.md }}>
               <Text style={typography.tiny} selectable>
-                For a Shortcut or the Mac script: {noteTextUrl(store.serverUrl, note.id)}
+                For a Shortcut or the Mac script: {noteTextUrl(store.project.share.serverUrl, note.id)}
               </Text>
             </View>
           ) : null}
@@ -348,20 +336,14 @@ export default function NoteScreen() {
           variant="ghost"
           style={{ marginTop: spacing.lg }}
           onPress={() =>
-            Alert.alert('Delete this note?', title || 'Untitled', [
-              { text: 'Cancel', style: 'cancel' },
-              {
-                text: 'Delete',
-                style: 'destructive',
-                onPress: () => {
-                  store.remove('notes', note.id);
-                  navigation.goBack();
-                },
-              },
-            ])
+            askToDelete('Delete this note?', title || 'Untitled', () => {
+              store.remove('notes', note.id);
+              // Unless something has been shared since, and is on top of this.
+              if (navigation.isFocused()) navigation.goBack();
+            })
           }
         />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }

@@ -20,14 +20,16 @@
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../context.js';
 import { newId } from '../db.js';
-import { parseWhatsAppExport, chatNameFromFilename } from '../../../shared/src/whatsapp.js';
+import {
+  KEPT_MESSAGES_CHAT,
+  NotAChatError,
+  describeImport,
+  readChatExport,
+  type ImportInput,
+} from '../../../shared/src/chatArchive.js';
+import { stableHash } from '../../../shared/src/whatsapp.js';
 
-interface ImportBody {
-  filename?: string;
-  chatName?: string;
-  content: string;
-  utcOffsetMinutes?: number;
-  dateOrder?: 'dmy' | 'mdy' | 'ymd';
+interface ImportBody extends ImportInput {
   /** Parse and report, but write nothing. Used by the import preview screen. */
   dryRun?: boolean;
 }
@@ -90,54 +92,39 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: Ctx): void {
       });
     }
 
-    const parsed = parseWhatsAppExport(body.content, {
-      utcOffsetMinutes: body.utcOffsetMinutes ?? 0,
-      dateOrder: body.dateOrder,
-      filename: body.filename,
-    });
-
-    const chatName =
-      body.chatName?.trim() ||
-      parsed.chatName ||
-      (body.filename ? chatNameFromFilename(body.filename) : null) ||
-      'Imported chat';
-
-    if (parsed.messages.length === 0) {
-      return reply.code(422).send({
-        error: 'no_messages',
-        message: parsed.warnings[0] ?? 'No messages could be read from this file.',
-        warnings: parsed.warnings,
-      });
+    let read: ReturnType<typeof readChatExport>;
+    try {
+      read = readChatExport(body);
+    } catch (error) {
+      if (!(error instanceof NotAChatError)) throw error;
+      return reply.code(422).send({ error: 'no_messages', message: error.message });
     }
+    const { chatName, parsed } = read;
 
     // The preview screen shows what would be imported before committing.
-    if (body.dryRun) {
-      return {
-        dryRun: true,
-        chatName,
-        messageCount: parsed.messages.length,
-        participants: parsed.participants,
-        firstAt: parsed.firstAt,
-        lastAt: parsed.lastAt,
-        dateOrder: parsed.dateOrder,
-        dateOrderAmbiguous: parsed.dateOrderAmbiguous,
-        warnings: parsed.warnings,
-        sample: parsed.messages.slice(0, 5).map((m) => ({
-          sentAt: m.sentAt,
-          author: m.author,
-          body: m.body.slice(0, 200),
-          kind: m.kind,
-        })),
-      };
-    }
+    if (body.dryRun) return { dryRun: true, ...describeImport(chatName, parsed) };
 
     const importId = newId();
     const now = Date.now();
 
-    // Message ids are deterministic per (chat, fingerprint), so re-importing an
-    // overlapping export updates those rows instead of duplicating them.
+    // Message ids are derived from the message, so re-importing an overlapping
+    // export updates those rows instead of duplicating them. The space is part
+    // of it: two projects on this server may well keep the same group chat, and
+    // sharing an id would have the second import take the first one's messages.
+    // Ids from before that was so are still recognised.
+    const owner = ctx.db.prepare('SELECT space_id FROM archive_messages WHERE id = ?');
+    const known = new Set<string>();
+    const idFor = (fingerprint: string): string => {
+      for (const id of [`wa-${fingerprint}`, `wa-${stableHash(`${spaceId}|${fingerprint}`)}`]) {
+        if (owner.get(id)?.space_id !== spaceId) continue;
+        known.add(id);
+        return id;
+      }
+      return `wa-${stableHash(`${spaceId}|${fingerprint}`)}`;
+    };
+
     const rows = parsed.messages.map((m) => ({
-      id: `wa-${m.fingerprint}`,
+      id: idFor(m.fingerprint),
       updatedAt: now,
       deleted: false,
       chatName,
@@ -152,16 +139,7 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: Ctx): void {
       tags: [],
     }));
 
-    const existingIds = new Set(
-      (
-        ctx.db
-          .prepare(
-            `SELECT id FROM archive_messages WHERE space_id = ? AND id IN (${rows.map(() => '?').join(',')})`,
-          )
-          .all(spaceId, ...rows.map((r) => r.id)) as { id: string }[]
-      ).map((r) => r.id),
-    );
-    const addedCount = rows.filter((r) => !existingIds.has(r.id)).length;
+    const addedCount = rows.filter((r) => !known.has(r.id)).length;
 
     const { rev } = ctx.sync.writeRows(spaceId, userId, 'archiveMessages', rows);
 
@@ -224,7 +202,7 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: Ctx): void {
         id: newId(),
         updatedAt: now,
         deleted: false,
-        chatName: body.chatName?.trim() || 'Saved messages',
+        chatName: body.chatName?.trim() || KEPT_MESSAGES_CHAT,
         author: body.author?.trim() || null,
         sentAt: body.sentAt ?? now,
         body: body.body,
@@ -302,25 +280,37 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: Ctx): void {
     }
     if (starred === 'true') where.push('starred = 1');
 
-    const rows = ctx.db
-      .prepare(
-        `SELECT id, chat_name, author, sent_at, body, kind, media_name, starred, tags
-         FROM archive_messages
-         WHERE ${where.join(' AND ')}
-         ORDER BY sent_at DESC
-         LIMIT ?`,
-      )
-      .all(...(params as never[]), take) as {
-      id: string;
-      chat_name: string;
-      author: string | null;
-      sent_at: number;
-      body: string;
-      kind: string;
-      media_name: string | null;
-      starred: number;
-      tags: string;
-    }[];
+    const page = (condition: string, extra: unknown[], ending: string) =>
+      ctx.db
+        .prepare(
+          `SELECT id, chat_name, author, sent_at, body, kind, media_name, starred, tags
+           FROM archive_messages
+           WHERE ${[...where, condition].filter(Boolean).join(' AND ')}
+           ORDER BY sent_at DESC, rowid DESC ${ending}`,
+        )
+        .all(...(params as never[]), ...(extra as never[])) as {
+        id: string;
+        chat_name: string;
+        author: string | null;
+        sent_at: number;
+        body: string;
+        kind: string;
+        media_name: string | null;
+        starred: number;
+        tags: string;
+      }[];
+
+    let rows = page('', [take + 1], 'LIMIT ?');
+    let hasMore = rows.length > take;
+    if (hasMore) {
+      // Exports are often only accurate to the minute. The next page asks for
+      // what came before this one, so a minute cut in half would lose its
+      // other half: it goes on this page whole.
+      const oldest = rows[take - 1]!.sent_at;
+      const minute = page('sent_at = ?', [oldest], '');
+      rows = [...rows.filter((r) => r.sent_at > oldest), ...minute];
+      hasMore = page('sent_at < ?', [oldest], 'LIMIT 1').length > 0;
+    }
 
     return {
       messages: rows
@@ -336,7 +326,7 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: Ctx): void {
           tags: JSON.parse(r.tags) as string[],
         }))
         .reverse(),
-      hasMore: rows.length === take,
+      hasMore,
     };
   });
 

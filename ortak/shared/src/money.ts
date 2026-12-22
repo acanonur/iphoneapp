@@ -61,7 +61,7 @@ export function parseAmountToCents(input: string, currency = 'EUR'): number | nu
 
   const padded = (fraction + '0'.repeat(exponent)).slice(0, exponent);
   const cents = Number(whole || '0') * 10 ** exponent + Number(padded || '0');
-  if (!Number.isFinite(cents)) return null;
+  if (!Number.isSafeInteger(cents)) return null;
   return negative ? -cents : cents;
 }
 
@@ -78,6 +78,12 @@ export function formatCents(cents: number, currency = 'EUR', locale = 'de-DE'): 
   } catch {
     return `${value.toFixed(exponent)} ${currency}`;
   }
+}
+
+/** The bare number, as somebody would type it into a field: 250 → "2,50". */
+export function amountText(cents: number, currency = 'EUR'): string {
+  const exponent = currencyExponent(currency);
+  return (cents / 10 ** exponent).toFixed(exponent).replace('.', ',');
 }
 
 /**

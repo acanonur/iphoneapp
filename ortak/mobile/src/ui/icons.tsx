@@ -110,6 +110,25 @@ export const ArrowRightIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const ChevronDownIcon = (p: IconProps) => (
+  <Icon strokeWidth={2.2} {...p}>
+    <Path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+
+export const ChevronRightIcon = (p: IconProps) => (
+  <Icon strokeWidth={2.2} {...p}>
+    <Path d="m9 18 6-6-6-6" />
+  </Icon>
+);
+
+export const CloseIcon = (p: IconProps) => (
+  <Icon strokeWidth={2.2} {...p}>
+    <Path d="M18 6 6 18" />
+    <Path d="m6 6 12 12" />
+  </Icon>
+);
+
 export const PlusIcon = (p: IconProps) => (
   <Icon strokeWidth={2.2} {...p}>
     <Path d="M5 12h14" />

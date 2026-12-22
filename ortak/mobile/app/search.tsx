@@ -1,104 +1,161 @@
 /**
  * Search across everything at once — the answer to "where did we write that
- * down?" when nobody remembers whether it was a note, a message or a link.
+ * down?" when nobody remembers whether it was a note, a message or a link, or
+ * which project it was in.
  */
 
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useStore } from '../src/store/useStore.js';
-import type { SearchHit } from '../src/api/client.js';
-import type { EntityKind } from '../../shared/src/types.js';
-import { Card, Tag, Field, Muted, Row, Screen } from '../src/ui/components.js';
-import { colors, relativeDay, spacing, typography } from '../src/ui/theme.js';
+import { planHere } from '../../shared/src/calendarWork.js';
+import type { ChatArchive } from '../../shared/src/chatArchive.js';
+import { listed } from '../../shared/src/listed.js';
+import { deviceOffset } from '../../shared/src/localTime.js';
+import { formatCents } from '../../shared/src/money.js';
+import { searchProjects, type ProjectHit } from '../../shared/src/search.js';
+import type { EntityKind, EventItem, NoteItem, ShoppingItem, TaskItem } from '../../shared/src/types.js';
+import { count, hoursOf, saidIn } from '../src/projects/words.js';
+import { memberName, projects, useStore } from '../src/store/useStore.js';
+import { Button, Card, Tag, Field, Muted, Row, Screen } from '../src/ui/components.js';
+import { FileTextIcon } from '../src/ui/icons.js';
+import { colors, dueHour, fullDate, relativeDay, spacing, typography } from '../src/ui/theme.js';
 
 const FILTERS: { label: string; kinds: EntityKind[] | undefined }[] = [
   { label: 'Everything', kinds: undefined },
-  { label: 'Messages', kinds: ['archiveMessages'] },
+  { label: 'Plans', kinds: ['events'] },
+  { label: 'To-dos', kinds: ['tasks', 'chores'] },
   { label: 'Notes', kinds: ['notes'] },
   { label: 'Links', kinds: ['links'] },
-  { label: 'Plans', kinds: ['events'] },
-  { label: 'To-dos', kinds: ['tasks'] },
+  { label: 'Messages', kinds: ['archiveMessages'] },
   { label: 'Money', kinds: ['expenses', 'trips'] },
 ];
 
-const KIND_LABELS: Record<string, string> = {
+const KIND_LABELS: Partial<Record<EntityKind, string>> = {
   events: '📅 Plan',
   notes: '📝 Note',
   tasks: '✅ To-do',
+  chores: '🧹 Chore',
   shoppingItems: '🛒 Shopping',
   links: '🔗 Link',
   archiveMessages: '💬 Message',
-  trips: '✈️ Trip',
+  trips: '💶 Ledger',
   expenses: '💶 Expense',
 };
 
+const SHOWN = 80;
+
+interface Results {
+  hits: ProjectHit[];
+  /** There is more than is shown. */
+  more: boolean;
+  /** An archive on a server could not be asked. */
+  incomplete: boolean;
+}
+
+/** Imported chats, which are kept apart from everything else. */
+async function searchChats(query: string): Promise<Results> {
+  // Most projects have the one on this phone in common.
+  const archives = new Map<ChatArchive, string>();
+  for (const { id } of projects.all) {
+    const archive = projects.archive(id);
+    if (!archives.has(archive)) archives.set(archive, id);
+  }
+
+  let incomplete = false;
+  const found = await Promise.all(
+    [...archives].map(async ([archive, projectId]) => {
+      try {
+        return (await archive.search(query, SHOWN)).map((hit) => ({ ...hit, projectId }));
+      } catch {
+        incomplete = true;
+        return [];
+      }
+    }),
+  );
+  const hits = found.flat().sort((a, b) => b.sortAt - a.sortAt);
+  return { hits, more: hits.length >= SHOWN, incomplete };
+}
+
+async function searchEverything(query: string, kinds: EntityKind[] | undefined): Promise<Results> {
+  const chats = !kinds || kinds.includes('archiveMessages');
+  const records = !kinds || kinds.some((kind) => kind !== 'archiveMessages');
+
+  const own = records ? searchProjects(projects.all, query, { kinds, limit: SHOWN }) : { hits: [], total: 0 };
+  const said = chats ? await searchChats(query) : { hits: [], more: false, incomplete: false };
+  return {
+    hits: [...own.hits, ...said.hits].slice(0, SHOWN),
+    more: said.more || own.total + said.hits.length > SHOWN,
+    incomplete: said.incomplete,
+  };
+}
+
+const recordOf = (hit: ProjectHit) => projects.get(hit.projectId)?.entities[hit.kind][hit.entityId];
+
+/** The list a result is on, if it still is on one. */
+const listOf = (hit: ProjectHit) =>
+  listed(hit.kind, recordOf(hit)!, { now: Date.now(), utcOffsetMinutes: deviceOffset });
+
 export default function SearchScreen() {
-  const api = useStore((s) => s.api());
+  const all = useStore((s) => s.projects);
   const router = useRouter();
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState(0);
-  const [hits, setHits] = useState<SearchHit[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [results, setResults] = useState<Results | null>(null);
 
-  // Debounced so typing doesn't fire a request per keystroke.
+  // Something may be deleted, here or by somebody else, while it is on screen.
+  const hits = results?.hits.filter((hit) => hit.kind === 'archiveMessages' || recordOf(hit)) ?? [];
+
+  // At the next pause in the typing, and only ever the latest question.
   useEffect(() => {
     if (!query.trim()) {
-      setHits([]);
-      setTotal(0);
-      setFailed(false);
+      setResults(null);
       return undefined;
     }
-
+    let current = true;
     const timer = setTimeout(async () => {
-      setLoading(true);
-      setFailed(false);
-      try {
-        const result = await api.search(query, {
-          kinds: FILTERS[filter]?.kinds,
-          limit: 80,
-        });
-        setHits(result.hits);
-        setTotal(result.total);
-      } catch {
-        setFailed(true);
-        setHits([]);
-      } finally {
-        setLoading(false);
-      }
-    }, 250);
+      const found = await searchEverything(query, FILTERS[filter]?.kinds);
+      if (current) setResults(found);
+    }, 200);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [query, filter]);
 
-    return () => clearTimeout(timer);
-  }, [query, filter, api]);
-
-  function open(hit: SearchHit) {
+  function open(hit: ProjectHit) {
+    projects.activate(hit.projectId);
     switch (hit.kind) {
       case 'notes':
-        router.push(`/note/${hit.entityId}`);
-        break;
+        return router.push(`/note/${hit.entityId}`);
       case 'archiveMessages':
-        router.push(`/chat/${encodeURIComponent(hit.title)}`);
-        break;
+        return router.push({
+          pathname: '/chat/[name]',
+          params: { name: hit.title, project: hit.projectId, found: hit.entityId, at: hit.sortAt },
+        });
       case 'trips':
-        router.push(`/trip/${hit.entityId}`);
-        break;
-      case 'events':
-        router.push('/(tabs)/calendar');
-        break;
-      case 'tasks':
-      case 'shoppingItems':
-        router.push('/(tabs)/lists');
-        break;
-      case 'links':
-        router.push('/(tabs)/notes');
-        break;
-      default:
-        break;
+        return router.push(`/trip/${hit.entityId}`);
+      case 'expenses':
+        return router.push({
+          pathname: '/trip/[id]',
+          params: { id: String(recordOf(hit)!.tripId), found: hit.entityId },
+        });
+      default: {
+        const { list, ...view } = listOf(hit)!;
+        const params = { ...view, found: hit.entityId };
+        return router.dismissTo(
+          list === 'calendar'
+            ? { pathname: '/(tabs)/calendar', params }
+            : { pathname: list === 'links' ? '/(tabs)/notes' : '/(tabs)/lists', params: { ...params, half: list } },
+        );
+      }
     }
   }
+
+  const projectName = (hit: ProjectHit) =>
+    all.length > 1 && hit.kind !== 'archiveMessages'
+      ? all.find((project) => project.id === hit.projectId)?.name
+      : undefined;
 
   return (
     <Screen scroll>
@@ -108,7 +165,7 @@ export default function SearchScreen() {
         onChangeText={setQuery}
         autoFocus
         autoCapitalize="none"
-        hint="Turkish and German spellings are interchangeable — “sut” finds “süt”."
+        hint="Accents do not matter — “sut” finds “süt”."
       />
 
       <Row style={{ flexWrap: 'wrap', marginBottom: spacing.md }} gap={spacing.xs}>
@@ -122,53 +179,176 @@ export default function SearchScreen() {
         ))}
       </Row>
 
-      {loading ? <ActivityIndicator color={colors.accent} /> : null}
+      {query.trim() && !results ? <ActivityIndicator color={colors.accent} /> : null}
 
-      {failed ? (
+      {results?.incomplete ? (
         <Card style={{ borderColor: colors.accent }}>
           <Muted>
-            Search runs on your server, so it needs a connection. Your own notes and lists are still
-            here offline.
+            Chats that are kept on a server could not be searched just now. Everything else is here.
           </Muted>
         </Card>
       ) : null}
 
-      {!loading && query.trim() && hits.length === 0 && !failed ? (
-        <Muted>Nothing matches “{query}”.</Muted>
-      ) : null}
+      {results && hits.length === 0 ? <Muted>Nothing matches “{query.trim()}”.</Muted> : null}
 
-      {hits.length > 0 ? (
+      {results && hits.length > 0 ? (
         <Text style={[typography.tiny, { marginBottom: spacing.sm }]}>
-          {total > hits.length ? `Showing ${hits.length} of ${total}` : `${total} result${total === 1 ? '' : 's'}`}
+          {results.more ? `The first ${hits.length} results` : count(hits.length, 'result')}
         </Text>
       ) : null}
 
       {hits.map((hit) => (
-        <Card key={`${hit.kind}-${hit.entityId}`} onPress={() => open(hit)}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <Text style={typography.tiny}>{KIND_LABELS[hit.kind] ?? hit.kind}</Text>
-            <Text style={typography.tiny}>{relativeDay(hit.sortAt)}</Text>
-          </Row>
-          <Text style={[typography.subheading, { marginTop: spacing.xs }]} numberOfLines={1}>
-            {hit.title || '(untitled)'}
-          </Text>
-          {hit.snippet ? (
-            <Text style={[typography.small, { marginTop: spacing.xs }]} numberOfLines={3}>
-              {hit.snippet.replace(/⟦|⟧/g, '')}
-            </Text>
-          ) : null}
-          {hit.context ? <Text style={typography.tiny}>{hit.context}</Text> : null}
-        </Card>
+        <Result
+          // Messages have the same id in two chats if the same thing was sent to both.
+          key={`${hit.projectId}-${hit.kind}-${hit.entityId}-${hit.title}`}
+          hit={hit}
+          projectName={projectName(hit)}
+          onOpen={() => open(hit)}
+        />
       ))}
 
-      {!query.trim() ? (
+      {query.trim() ? null : (
         <View style={{ marginTop: spacing.lg }}>
           <Muted>
             One box over every plan, note, to-do, shopping item, saved link and archived WhatsApp
-            message.
+            message{all.length > 1 ? ', in all your projects' : ''}.
           </Muted>
         </View>
-      ) : null}
+      )}
     </Screen>
   );
 }
+
+function Result({
+  hit,
+  projectName,
+  onOpen,
+}: {
+  hit: ProjectHit;
+  projectName: string | undefined;
+  onOpen: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const dueAt = hit.kind === 'tasks' ? (recordOf(hit) as unknown as TaskItem).dueAt : null;
+
+  const head = (
+    <>
+      <Row>
+        <Text style={[typography.tiny, { flex: 1 }]} numberOfLines={1}>
+          {[KIND_LABELS[hit.kind], projectName].filter(Boolean).join(' · ')}
+        </Text>
+        <Text style={typography.tiny}>
+          {[relativeDay(hit.sortAt), dueAt && dueHour(dueAt)].filter(Boolean).join(', ')}
+        </Text>
+      </Row>
+      <Text style={[typography.subheading, { marginTop: spacing.xs }]} numberOfLines={isOpen ? undefined : 1}>
+        {hit.kind === 'archiveMessages' ? saidIn(hit) : hit.title || '(untitled)'}
+      </Text>
+    </>
+  );
+  const preview = (
+    <>
+      {hit.snippet ? (
+        <Text style={[typography.small, { marginTop: spacing.xs }]} numberOfLines={3}>
+          {hit.snippet.replace(/⟦|⟧/g, '')}
+        </Text>
+      ) : null}
+      {hit.context && hit.kind !== 'archiveMessages' ? (
+        <Text style={typography.tiny}>{hit.context}</Text>
+      ) : null}
+    </>
+  );
+
+  // What is over is on no list any more, so it opens right here.
+  if ((hit.kind === 'events' || hit.kind === 'shoppingItems') && !listOf(hit)) {
+    return (
+      <Card>
+        <Pressable
+          onPress={() => setIsOpen(!isOpen)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: isOpen }}
+          style={styles.wholeCard}
+        >
+          {head}
+          {!isOpen ? preview : hit.kind === 'events' ? <PastPlan hit={hit} /> : <Bought hit={hit} />}
+        </Pressable>
+        {isOpen ? <AttachedNotes hit={hit} /> : null}
+      </Card>
+    );
+  }
+  return (
+    <Card onPress={onOpen}>
+      {head}
+      {preview}
+    </Card>
+  );
+}
+
+/** Who it was, where there are others and they are still there. */
+function nameIn(hit: ProjectHit, userId: string | null | undefined): string {
+  const { members } = projects.get(hit.projectId)!;
+  return members.length < 2 ? '' : memberName({ members }, userId);
+}
+
+function PastPlan({ hit }: { hit: ProjectHit }) {
+  const plan = planHere(recordOf(hit) as unknown as EventItem);
+  const by = nameIn(hit, plan.createdBy);
+
+  return (
+    <>
+      <Text style={typography.body}>{`${fullDate(plan.startsAt)}, ${hoursOf(plan)}`}</Text>
+      {plan.location ? <Text style={typography.body}>{plan.location}</Text> : null}
+      {plan.notes ? <Text style={typography.small}>{plan.notes}</Text> : null}
+      {by ? <Text style={typography.tiny}>added by {by}</Text> : null}
+    </>
+  );
+}
+
+function Bought({ hit }: { hit: ProjectHit }) {
+  const item = recordOf(hit) as unknown as ShoppingItem;
+  const by = nameIn(hit, item.checkedBy);
+  const price =
+    item.priceCents == null
+      ? null
+      : formatCents(item.priceCents, projects.get(hit.projectId)!.baseCurrency);
+  const about = [item.quantity, price, item.store, item.category].filter(Boolean).join(' · ');
+
+  return (
+    <>
+      <Text style={typography.body}>
+        {['Bought', by && `by ${by}`, item.checkedAt && `on ${fullDate(item.checkedAt)}`]
+          .filter(Boolean)
+          .join(' ')}
+      </Text>
+      {about ? <Text style={typography.small}>{about}</Text> : null}
+      {item.note ? <Text style={typography.small}>{item.note}</Text> : null}
+    </>
+  );
+}
+
+/** The notes that belong to a plan. */
+function AttachedNotes({ hit }: { hit: ProjectHit }) {
+  const router = useRouter();
+  const notes = Object.values(projects.get(hit.projectId)!.entities.notes) as unknown as NoteItem[];
+
+  return notes
+    .filter((note) => note.linkedEventId === hit.entityId)
+    .map((note) => (
+      <Button
+        key={note.id}
+        label={note.title || 'Untitled'}
+        variant="ghost"
+        onPress={() => {
+          projects.activate(hit.projectId);
+          router.push(`/note/${note.id}`);
+        }}
+        icon={<FileTextIcon size={13} color={colors.accent700} />}
+        style={{ minHeight: 32, alignSelf: 'flex-start' }}
+      />
+    ));
+}
+
+const styles = {
+  /** Reaches to the edges of its card. */
+  wholeCard: { margin: -spacing.lg, padding: spacing.lg, gap: spacing.sm - 2 },
+};

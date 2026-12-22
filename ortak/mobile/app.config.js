@@ -1,21 +1,24 @@
 /**
  * App config, as JavaScript so it can read the environment.
  *
- * The only reason this is not `app.json` is `ORTAK_SERVER_URL`: baking the
- * server address in at build time is what lets the first screen stop asking for
- * it. Set it when you build and nobody is ever asked:
+ * `ORTAK_SERVER_URL` is where shared projects are kept. It is settled here, when
+ * the app is built, because nobody who uses Hane should ever be asked for it.
+ * Put it in `ortak/mobile/.env`, where every way of building the app finds it:
  *
- *   ORTAK_SERVER_URL=http://192.168.2.56:8788 npx expo run:ios
+ *   ORTAK_SERVER_URL=https://hane.example.com
  *
- * Leave it unset and the app still works — it just asks the person starting the
- * project where their server is, once, under "Where this is stored". The person
- * *joining* is never asked either way, because the invite carries the address.
+ * Without it the app is complete for one person, and says so when somebody
+ * tries to invite others.
+ *
+ * `ORTAK_SIGNUP_SECRET` is only for a server that has been given one, so that
+ * no other app can start projects on it.
  */
 
 const config = require('./app.base.json').expo;
 
 module.exports = () => {
   const defaultServerUrl = (process.env.ORTAK_SERVER_URL ?? '').trim();
+  const signupSecret = (process.env.ORTAK_SIGNUP_SECRET ?? '').trim();
 
   return {
     ...config,
@@ -25,6 +28,7 @@ module.exports = () => {
       // here into an empty object, which is truthy and would read back as a
       // configured server that is not there.
       ...(defaultServerUrl ? { defaultServerUrl } : {}),
+      ...(signupSecret ? { signupSecret } : {}),
     },
   };
 };
