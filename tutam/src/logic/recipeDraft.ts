@@ -11,6 +11,7 @@ import type { Category, Kind } from '../model/types';
 import { dishFromTitle } from './caption/title';
 import { classifyRecipe } from './classifyRecipe';
 import { extractRecipe } from './extractRecipe';
+import { fold } from './search';
 import { inSteps } from './steps';
 
 export interface RecipeDraft {
@@ -36,8 +37,17 @@ export const isWhole = (draft: RecipeDraft): boolean => draft.ingredients.length
 const RECIPE_WORD = /\b(?:(?:grund|original)?rezepte?|recipes?|tarifi|tarif|tarifleri)\b/i;
 /** "… Tarifi", "… Rezept (mit Video)" at the end of a name. */
 const ENDS_IN_RECIPE = /(?:\s+(?:tar[iİ]f[iİ]|(?:grund|original)?rezept|recipe)(?:\s*\([^)]*\))?)+[\s,;:]*$/i;
-/** What is left of "Omas Rezept" names no dish. */
-const NO_DISH = /^(?:omas?|mamas?|mein|unser|das|annemin|benim|my|our|the|best|easy|einfaches|bestes)$/i;
+/** What is left of "Omas Rezept: …", "Günün Tarifi: …", "Healthy Recipe: …" or "Ayşe’nin Tarifi: …" names no dish. In folded text. */
+const NO_DISH = new RegExp(
+  `^(?:(?:${[
+    'omas?|mamas?|mein|unser|das|(?:aller)?best(?:es?)?|einfaches?|schnelles?|gesundes|leckeres|neues|original|ddr',
+    'vegan(?:es)?|vegetari(?:an|sches)|gluten(?:-| )?fr(?:ee|eies)|low[- ]carb|keto|thermomix|air ?fryer|weihnacht(?:en|s|liches)?',
+    'my|our|the|easy|quick|simple|healthy|secret|favou?rite|family|kids?|restaurant|instant pot|slow cooker|one[- ]pot',
+    'breakfast|lunch|dinner|dessert|snack|(?:mid)?week(?:end|night)?|summer|winter|christmas|thanksgiving|easter|holiday',
+    'annemin|anne|(?:anne|baba)anne(?:min)?|benim|sefin|gunun|haftanin|ayin|ramazan|iftar|sahur|bayram|kahvalti|diyet',
+    'pratik|kolay|nefis|enfes|efsane|orijinal',
+  ].join('|')})(?: |$))+$|'(?:n?[iu]n|s)$`,
+);
 /** "Sütlaç nasıl yapılır? İşte malzemeleri": a title that asks, and names the dish in front of the question. */
 const ASKED = /^(?!evde\s+nas|peki\s+nas)(.{3,}?)\s+nas[ıIi]l\s+(?:yap[ıIi]l|haz[ıIi]rlan|pi[şŞ])/i;
 /** "How to Make a Proper Mojito". */
@@ -74,7 +84,7 @@ export function dishName(title: string): string {
     .replace(ENDS_IN_RECIPE, '')
     .replace(/[\s,;:]+$/, '')
     .trim();
-  return short.length >= 3 && !NO_DISH.test(short) ? short : title;
+  return short.length >= 3 && !NO_DISH.test(fold(short)) ? short : title;
 }
 
 /** Words that stay small inside a name. */

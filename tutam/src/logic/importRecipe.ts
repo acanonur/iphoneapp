@@ -18,9 +18,10 @@
 import { classifyRecipe, wordsOf } from './classifyRecipe';
 import { decodeEntities, parseHtml, type El } from './page/html';
 import { markupRecipes } from './page/markup';
-import { isNotesHeading, minutesFromWords, pageTitle, textRecipes, type PageRecipe } from './page/text';
+import { COUNT, countOf, isForAPart, isNotesHeading, minutesFromWords, pageTitle, textRecipes } from './page/text';
+import type { PageRecipe } from './page/text';
 import { calmName, dishName, isTurkish, type RecipeDraft } from './recipeDraft';
-import { inSteps } from './steps';
+import { inSteps, minutesAt } from './steps';
 import { fold } from './search';
 
 type Json = Record<string, unknown>;
@@ -68,28 +69,45 @@ function firstPositiveInteger(value: unknown): number | null {
   return null;
 }
 
-/** "1 Kuchen (12 Stücke)", "4-6 servings": a number of helpings, not of cakes. */
-const HELPINGS =
-  /(\d{1,3})(?:\s*(?:-|–|bis|to|oder|or|ila|veya)\s*\d+)?\s*(?:portion|person|people|serving|slice|stuck|piece|kisi|porsiyon|dilim|muffin|cookie|kekse|platzchen|glas|glaser|glasses)/;
-/** "1 Blech", "2 loaves": how many people that feeds, nobody says. Twelve pancakes are twelve pieces. */
+/** "1 Kuchen (12 Stücke)", "4-6 servings", "vier Portionen": a number of helpings, not of cakes. */
+const HELPINGS = new RegExp(
+  `(?<![a-z\\d])${COUNT}(?:\\s*(?:-|–|bis|to|oder|or|ila|veya)\\s*\\d+)?\\s*(?:portion|person|people|serving|slice|stuck|piece|kisi|porsiyon|dilim|muffin|cookie|kekse|platzchen|glas|glaser|glasses)`,
+);
+const DOZENS = new RegExp(
+  `(?<![a-z\\d/.,–-])(?:${COUNT}(?:\\s*(?:-|–|to|bis|or|oder)\\s*\\d+)?|a|ein)\\s*(?:dozen|dutzend|duzine)`,
+);
+
+/** "2 dozen", "One dozen", "half a dozen" in pieces; 0 for anything else. */
+function dozens(text: string): number {
+  if (/\bhalf a dozen|\bhalbes dutzend|\byarim duzine/.test(text)) return 6;
+  const said = DOZENS.exec(text);
+  return said ? 12 * (said[1] ? countOf(said[1]) : 1) : 0;
+}
+
+/** "1 Blech", "2 loaves": how many people that feeds, nobody says. 24 mince pies are 24 pieces, like four pancakes. */
 const WHOLE_THING =
-  /^\D{0,20}\d{1,2}\s+(?:\S+\s+){0,3}?(?!pfannkuchen|eierkuchen|reibekuchen|kartoffelkuchen|pancakes?|cupcakes?|hotcakes?|cakepops?)\S*(?:kuchen|torten?|brote?|laibe?|blech(?:e|en)?|form(?:en)?|gugelhupf|zopf|zopfe|stollen|cakes?|loaf|loaves|pies?|tarts?|trays?|tins?|pans?|batch(?:es)?|tepsi|tepsilik|kalip|kaliplik|somun|kek|pasta|ekmek)\b/;
+  /^\D{0,20}[1-4]\s+(?:\S+\s+){0,3}?(?!pfannkuchen|eierkuchen|reibekuchen|kartoffelkuchen|pancakes?|cupcakes?|hotcakes?|cakepops?)\S*(?:kuchen|torten?|brote?|laibe?|blech(?:e|en)?|form(?:en)?|gugelhupf|zopf|zopfe|stollen|cakes?|loaf|loaves|pies?|tarts?|trays?|tins?|pans?|batch(?:es)?|tepsi|tepsilik|kalip|kaliplik|somun|kek|pasta|ekmek)\b/;
+/** The size of the tin, or a weight: "9-inch", "26er Springform", "9x13", "750 g". */
+const SIZE =
+  /\d+(?:[.,]\d+)?\s*[x×]\s*\d+(?:[.,]\d+)?(?:\s*(?:cm|inch(?:es)?|zoll))?|(\d+(?:[.,]\d+)?)\s*-?\s*(?:(?:cm|inch(?:es)?|zoll|er(?=[ -]?(?:\S*form|blech))|kg|g|gr|gramm?|ml|cl|l|liter|litre|oz|ounces?|lbs?|pounds?)(?![a-z])|["”″])/g;
 
 /**
  * How many servings a recipe yield means: "Serves 6" -> 6, "4-6 servings" -> 4;
  * null when it says nothing usable. One whole cake is not one serving.
  */
 export function parseYield(value: unknown): number | null {
-  const said = [value].flat().filter((one): one is string => typeof one === 'string');
-  for (const text of said) {
-    const dozens = /(?:^|[^\d/.,–-])(\d{1,2})(?:\s*(?:-|–|to|bis|or|oder)\s*\d+)?\s*(?:dozen|dutzend|duzine)/.exec(
-      fold(text),
-    );
-    if (dozens && Number(dozens[1]) > 0) return Number(dozens[1]) * 12;
-    const helpings = HELPINGS.exec(fold(text));
-    if (helpings && Number(helpings[1]) > 0) return Number(helpings[1]);
+  const said = [value].flat().map((one) => (typeof one === 'string' ? fold(one) : one));
+  const texts = said.filter((one) => typeof one === 'string');
+  for (const text of texts) {
+    const count = dozens(text) || countOf(HELPINGS.exec(text)?.[1]);
+    if (count > 0) return count;
   }
-  return said.some((text) => WHOLE_THING.test(fold(text))) ? null : firstPositiveInteger(value);
+  if (texts.some((text) => WHOLE_THING.test(text))) return null;
+  // Plugins write the number once more on its own: ["500", "500 g"].
+  const sizes = texts.flatMap((text) => [...text.matchAll(SIZE)].map((size) => size[1]));
+  return firstPositiveInteger(
+    said.map((one) => (typeof one !== 'string' ? one : sizes.includes(one.trim()) ? '' : one.replace(SIZE, ' '))),
+  );
 }
 
 function flattenJsonLd(value: unknown, into: unknown[]): void {
@@ -128,18 +146,25 @@ function parseJsonBlock(source: string): unknown {
   }
 }
 
-const SCRIPT = /<script\b([^<>]*)>([\s\S]*?)(?:<\/script\s*>|$)/gi;
+const SCRIPT = /<script\b([^<>]*)>/gi;
+/** Looked for on its own: one pattern for the whole element would search the rest of the page at every script. */
+const SCRIPT_END = /<\/script\s*>/gi;
 const TYPE_ATTRIBUTE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
 
 /** Every JSON-LD object on a page, with arrays and "@graph" containers opened up; broken blocks are skipped. */
 export function extractJsonLd(html: string): unknown[] {
   const nodes: unknown[] = [];
-  for (const [, attributes = '', body = ''] of html.matchAll(SCRIPT)) {
-    const type = TYPE_ATTRIBUTE.exec(attributes);
+  SCRIPT.lastIndex = 0;
+  for (let script = SCRIPT.exec(html); script; script = SCRIPT.exec(html)) {
+    const start = SCRIPT.lastIndex;
+    SCRIPT_END.lastIndex = start;
+    const end = SCRIPT_END.exec(html);
+    SCRIPT.lastIndex = end ? SCRIPT_END.lastIndex : html.length;
+    const type = TYPE_ATTRIBUTE.exec(script[1]!);
     // Some shops write the plus sign as "&#x2B;".
     const value = decodeEntities(type?.[1] ?? type?.[2] ?? type?.[3] ?? '');
     if (value.trim().toLowerCase() !== 'application/ld+json') continue;
-    const parsed = parseJsonBlock(body);
+    const parsed = parseJsonBlock(html.slice(start, end?.index));
     if (parsed !== undefined) flattenJsonLd(parsed, nodes);
   }
   return nodes;
@@ -173,6 +198,7 @@ export function cleanText(value: unknown): string {
   const stripTags = (text: string) => text.replace(BLOCK_TAG, ' ').replace(ANY_TAG, '');
   // Tags again after decoding, for sites that escape their HTML ("&lt;p&gt;").
   return stripTags(decodeEntities(stripTags(String(value))).replace(ENCODED_TWICE, (letter) => decodeEntities(letter)))
+    .replace(/\u00ad/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -314,10 +340,7 @@ function ingredientLines(node: Json): string[] {
 const isPartName = (line: string) =>
   line.length <= 60 &&
   !/\d|:\s*\S/.test(line) &&
-  (/:$/.test(line) ||
-    /^(?:zutaten|ingredients|malzemeler)\b/i.test(line) ||
-    /^(?:für (?:den|die|das)|for the)\b/i.test(line) ||
-    /\biçin$/i.test(line));
+  (/:$/.test(line) || /^(?:zutaten|ingredients|malzemeler)\b/i.test(line) || isForAPart(line));
 
 /** Hands-on and waiting time from whichever of the three times a page gives. */
 function times(prep: number, cook: number, total: number): { prepMinutes: number; cookMinutes: number } {
@@ -342,7 +365,14 @@ interface Parts {
   keywords: unknown;
 }
 
-const minutes = (value: unknown) => parseDuration(value) || (typeof value === 'string' ? minutesFromWords(value) : 0);
+/** "PT1H30M", but also "1 1/2 hours", a bare "90", and "PT1H30" without its last letter. */
+const minutes = (value: unknown) => {
+  if (typeof value !== 'string' && typeof value !== 'number') return 0;
+  const said = String(value).trim();
+  if (/^\d{1,3}$/.test(said)) return Number(said);
+  const words = said.replace(/^P\S*T/i, '');
+  return parseDuration(said) || minutesFromWords(words) || (minutesAt(words) ?? 0);
+};
 
 /** "Gnocchi-Auflauf von kochfee77": who wrote it is not part of the name. */
 function withoutAuthor(title: string, author: unknown): string {
@@ -444,8 +474,7 @@ export interface Sources {
 }
 
 /** A category page can carry recipe data without a recipe in it. That is no recipe, and not an empty form either. */
-const isUsable = (draft: RecipeDraft): boolean =>
-  draft.ingredients.length >= 2 || (draft.ingredients.length === 1 && draft.steps.length > 0);
+const isUsable = (draft: RecipeDraft): boolean => draft.ingredients.length >= 2 || draft.steps.length > 0;
 
 /**
  * The recipes in a page's data: the one the page is about, and others that

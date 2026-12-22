@@ -13,6 +13,7 @@ import { commaItems, FOOD_WORD } from '../caption/lines';
 import { commands, COMPONENT_WORD, DISH, leadingAmount, listenFor } from '../caption/words';
 import { parseIngredient, parseQuantity, UNIT_ALIASES } from '../parseIngredient';
 import { fold } from '../search';
+import { minutesAt, minutesIn } from '../steps';
 
 export interface PageRecipe {
   title: string;
@@ -150,10 +151,6 @@ const PART_OF_INGREDIENTS = new RegExp(
     '^(?:ic |dis |ust )?(?:kremasi|hamuru?|serbeti|sosu|uzeri|harci|dolgusu|tabani?|suslemesi|suslemek|keki|servisi?|marinesi) icin (?:gerekli )?malzemeler',
 );
 
-/** "Filling:", "Für die Creme", "Şerbeti için". */
-const PART_NAME =
-  /^(?:(?:fur|for|the|den|die|das)\s+)*\S*(?:teig|fullung|belag|streusel|guss|glasur|sosse|sauce|creme|topping|dressing|marinade|dough|filling|frosting|glaze|crust|icing|syrup)$|^(?:ic |ust )?(?:kremasi|hamuru?|serbeti|sosu|uzeri|harci|dolgusu|tabani?|keki)(?: icin)?$/;
-
 /** "How to prepare Espresso Martini", "So wird der Teig gemacht" say what follows even without heading tags. */
 const HOW_TO = /^(?:how to (?:make|prepare)|so (?:geht|wird|gelingt))\b/;
 /** "Klasik Limonata Tarifi", "Vişneli Limonata Yapımı", "Milkshake Nasıl Yapılır": the title of one dish among several. */
@@ -167,11 +164,36 @@ const isStepsHeading = (row: Row) =>
   (row.heading && FIRST_STEP.test(fold(row.text)));
 
 const FOR_A_PART = /^(?:fur (?:den|die|das|ein|eine)|for the|zum|zur)\b|\bicin$/;
+/** How the name of a part ends: "For the cream cheese frosting", "Für die helle Füllung". */
+const PART =
+  '\\S*(?:teig|fullung|belag|streusel|guss|glasur|sosse|sauce|creme|topping|dressing|marinade|dough|filling|frosting|glaze|crust|icing|syrup)$';
+const ENDS_IN_PART = new RegExp(PART);
+/** "Filling:", "Für die Creme", "Şerbeti için". */
+const PART_NAME = new RegExp(
+  `^(?:(?:fur|for|the|den|die|das)\\s+)*${PART}|^(?:ic |ust )?(?:kremasi|hamuru?|serbeti|sosu|uzeri|harci|dolgusu|tabani?|keki)(?: icin)?$`,
+);
+/** What an ingredient can be for: "un tezgah için", "yağ kızartmak için". */
+const PURPOSE = /^(?:\S+m[ae]k?|servis|sunum|garnitur|tezgah\S*|kali[bp]\S*|tepsi\S*|uzer\S*|ust\S*)$/;
+/** "kekin üzeri", "hamuru açmak": the word in front of a purpose belongs to it. */
+const BELONGS_TO_PURPOSE = /^(?:uzer|ust|ic|ara|hamur|kali[bp]|tepsi)|..[iu]n$/;
+
+/**
+ * "Für den Teig", "Kekin kreması için", "Zum Bestreuen": the name of a part. "Für die Form etwas Butter" and "Sıvı yağ,
+ * kızartmak için" are something to buy. When in doubt it is that: rather one line too many than one lost.
+ */
+export function isForAPart(text: string): boolean {
+  const key = fold(text).replace(/[\s:;.,]+$/, '');
+  if (!FOR_A_PART.test(key) || /[\d,:]/.test(key)) return false;
+  const words = key.split(' ');
+  if (/^zu[mr]$/.test(words[0]!)) return words.length === 2;
+  if (words.at(-1) !== 'icin') return words.length <= 3 || ENDS_IN_PART.test(key);
+  return words.length < 3 || (words.length === 3 && (!PURPOSE.test(words[1]!) || BELONGS_TO_PURPOSE.test(words[0]!)));
+}
 
 /** "Für den Teig", "Kreması için", "For the sauce", "Üzeri:", or any short heading. */
 function isGroup(row: Row): boolean {
   if (row.amount || row.key.length > 70 || !row.key) return false;
-  return row.heading || FOR_A_PART.test(row.key);
+  return row.heading || isForAPart(row.key);
 }
 
 const isSentence = (row: Row) => row.core.length >= 90 || (row.core.length >= 45 && /[.!?]["”’)]?$/.test(row.text));
@@ -301,7 +323,7 @@ function readIngredients(rows: readonly Row[], start: number, headed: boolean): 
       (list
         ? itemOf === list || itemOf.parent === list.parent || (itemOf.tag === 'table' && list.tag === 'table')
         : found.ingredients.length === 0);
-    const plainItem = itemOf !== null && itemOf === list && !/[:;]$/.test(row.text) && !/\bicin$/.test(row.key);
+    const plainItem = itemOf !== null && itemOf === list && !/[:;]$/.test(row.text) && !isForAPart(row.key);
     if (isGroup(row) && !plainItem) {
       // A heading belongs to the list only when more ingredients follow it.
       const next = rows.slice(i + 1, i + 6).filter((r) => !NOISE.test(r.key));
@@ -443,6 +465,23 @@ const levelOf = (row: Row) => (/^h[1-6]$/.test(row.tag) ? Number(row.tag[1]) : 9
 const isStepItem = (row: Row | undefined): row is Row =>
   row !== undefined && listOf(row.el) !== null && row.core.length >= 25 && !row.amount && commands(row.text) > 0;
 
+const isStepsStart = (row: Row) => isStepsHeading(row) && !DISH_TARIFI.test(row.key);
+const NEXT_STEP = new WeakMap<readonly Row[], number[]>();
+
+/** The next line that is a step or announces the steps. Looked up once a page, for a page may hold hundreds of lists. */
+function nextStep(rows: readonly Row[], from: number): number {
+  let next = NEXT_STEP.get(rows);
+  if (!next) {
+    next = new Array<number>(rows.length + 1).fill(rows.length);
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i]!;
+      next[i] = isStepsStart(row) || STEPS_INLINE.test(fold(row.text)) || isStepItem(row) ? i : next[i + 1]!;
+    }
+    NEXT_STEP.set(rows, next);
+  }
+  return next[from] ?? rows.length;
+}
+
 /**
  * "Zubereitung", the steps, and only then "Zutaten". What stands between the name of a dish and the name of the next one
  * belongs to it: when no steps follow the ingredients in there, those above them are its own, not the next dish's below.
@@ -456,17 +495,18 @@ function stepsAbove(
   let top = start - 1;
   while (top >= used && levelOf(rows[top]!) >= Math.min(levelOf(rows[start]!), 7)) top--;
   const dish = top >= used ? rows[top]! : null;
-  let next = end;
-  while (next < rows.length && !(dish && levelOf(rows[next]!) <= levelOf(dish) && !ONLY_STEPS.test(rows[next]!.key)))
-    next++;
-  const isSteps = (row: Row) => isStepsHeading(row) && !DISH_TARIFI.test(row.key);
-  if (rows.slice(end, next).some((row) => isSteps(row) || STEPS_INLINE.test(fold(row.text)) || isStepItem(row)))
-    return null;
+  const step = nextStep(rows, end);
+  const isAnother = (row: Row | undefined) =>
+    dish !== null && row !== undefined && levelOf(row) <= levelOf(dish) && !ONLY_STEPS.test(row.key);
+  let next = dish ? end : step;
+  while (next < step && !isAnother(rows[next])) next++;
+  // Its steps stand below, before another dish begins.
+  if (step < rows.length && next === step && !isAnother(rows[step])) return null;
 
   const part = rows.slice(Math.max(top + 1, used, start - 40), start);
   for (let at = 0; at < part.length; at++) {
     const isLast = at === part.length - 1;
-    if (!isSteps(part[at]!) && !(isStepItem(part[at]) && (isLast || isStepItem(part[at + 1])))) continue;
+    if (!isStepsStart(part[at]!) && !(isStepItem(part[at]) && (isLast || isStepItem(part[at + 1])))) continue;
     const { steps, notes } = readSteps(part, at);
     if (steps.some((step) => commands(step) > 0)) return { dish, steps, notes };
   }
@@ -668,28 +708,30 @@ function isRemark(row: Row): boolean {
   );
 }
 
-/** The whole line is a link: another article the site wants read, never a step. */
-function isLink(row: Row): boolean {
-  if (
-    ancestors(row.el)
-      .slice(0, 4)
-      .some((el) => el.tag === 'a')
-  )
-    return true;
-  let link = false;
-  walk(row.el, (el) => {
-    if (
-      el.tag === 'a' &&
-      textLines(el)
+const LONGEST_LINK = new WeakMap<El, number>();
+
+/** The length of the longest link in an element. Looked up once, for hundreds of lines may share one element. */
+function longestLink(el: El): number {
+  let longest = LONGEST_LINK.get(el);
+  if (longest === undefined) {
+    longest = 0;
+    walk(el, (inner) => {
+      if (inner.tag !== 'a') return;
+      const text = textLines(inner)
         .map((line) => line.text)
-        .join(' ').length >=
-        row.text.length - 2
-    )
-      link = true;
-    return !link;
-  });
-  return link;
+        .join(' ');
+      longest = Math.max(longest!, text.length);
+    });
+    LONGEST_LINK.set(el, longest);
+  }
+  return longest;
 }
+
+/** The whole line is a link: another article the site wants read, never a step. */
+const isLink = (row: Row): boolean =>
+  ancestors(row.el)
+    .slice(0, 4)
+    .some((el) => el.tag === 'a') || longestLink(row.el) >= Math.max(1, row.text.length - 2);
 
 /** At this row (or under the part's name in it) three or more short lines with amounts follow each other. */
 function isNextPart(rows: readonly Row[], i: number): boolean {
@@ -765,7 +807,9 @@ const COUNT_WORDS: Readonly<Record<string, number>> = {
   ten: 10,
   twelve: 12,
 };
-const COUNT = `(\\d{1,3}|${Object.keys(COUNT_WORDS).join('|')})`;
+/** A number of people or pieces, in folded text; countOf turns it into one. */
+export const COUNT = `(\\d{1,3}|(?:${Object.keys(COUNT_WORDS).join('|')})(?![a-z]))`;
+export const countOf = (said: string | undefined): number => (said ? (COUNT_WORDS[said] ?? Number(said)) : 0);
 /** "Kişilik: 4", "Serves: 3": a label and its number, which counts wherever it stands on the page. */
 const SERVINGS_LABEL = new RegExp(
   `^(?:kac kisilik|kisilik|kisi sayisi|porsiyon(?: sayisi)?|(?:anzahl )?(?:der )?portionen|personen|serves|servings?|yields?)\\s*:\\s*${COUNT}\\b`,
@@ -799,38 +843,26 @@ function readServings(rows: readonly Row[], patterns: readonly RegExp[] = SERVIN
   return null;
 }
 
-const SPAN =
-  '((?:ca\\.?|etwa|yaklasik|about)?\\s*[\\d½¼,. ]+\\s*(?:-|–|bis|to)?\\s*\\d*\\s*(?:saat|std\\.?|stunden?|hours?|hrs?|h|gun|dakika|dak\\.?|dk\\.?|minuten?|minutes?|mins?\\.?)(?:\\s*(?:und|ve|and)?\\s*\\d+\\s*(?:dakika|dk|minuten?|minutes?|mins?))?)';
-/** The name of a time and the time, with or without a colon between them. */
-const labelled = (names: string, colon: ':' | ':?') =>
-  new RegExp(`(?:${names})(?: sure| suresi| zamani| time)?\\s*${colon}\\s*${SPAN}`);
-const PREP = 'hazirlama|hazirlik|hazirlanma|vorbereitung(?:szeit)?|arbeitszeit|prep(?:aration)?';
+/** The name of a time in front of it, with or without a colon between them. */
+const label = (names: string, colon: ':' | ':?') =>
+  new RegExp(`(?:${names})(?: sure| suresi| zamani| time)?\\s*${colon}`, 'g');
+const PREP = 'hazirlama|hazirlik|hazirlanma|vorbereitung(?:szeit)?|arbeitszeit|prep(?:aration)?|active';
 const COOK = 'pisirme|pisme|kochzeit|backzeit|garzeit|koch-?/?backzeit|cook(?:ing)?|bak(?:e|ing)';
-const TOTAL = 'toplam|gesamtzeit|total|time|dauer|sure';
+const TOTAL = 'toplam|gesamtzeit|total';
+/** "Time: 30 min", but not "Resting time: 2 hours". */
+const ONLY_TIME = '(?<![a-z] )(?:time|dauer|sure)';
 /** Beside a "Backzeit" the working time, and alone all of it. */
 const WORK = 'zubereitungszeit|zubereitung';
 
-/** "1 saat 20 dk", "ca. 45 Min.", "1½ hours" in minutes. */
+/** "1 saat 20 dk", "ca. 45 Min.", "1½ hours", "2 Tage" in minutes. */
 export function minutesFromWords(text: string): number {
-  const t = fold(text)
-    .replace(/½/g, '.5')
-    .replace(/¼/g, '.25')
-    .replace(/(\d) \.(\d)/g, '$1.$2')
-    .replace(/,/g, '.');
-  const of = (unit: string) => {
-    const m = new RegExp(`(\\d*\\.?\\d+)(?:\\s*(?:-|–|bis|to)\\s*\\d*\\.?\\d+)?\\s*(?:${unit})\\b`).exec(t);
-    return m ? Number(m[1]) : 0;
-  };
-  const minutes =
-    of('gun|tage?n?|days?') * 1440 +
-    of('saat|std|stunden?|hours?|hrs?|h') * 60 +
-    of('dakika|dak|dk|minuten?|minutes?|mins?|m');
-  return Number.isFinite(minutes) ? Math.round(minutes) : 0;
+  const t = fold(text).replace(/(\d)\s*m\b/g, '$1 min');
+  const days = /(\d+)\s*(?:gun|tage?n?|days?)\b/.exec(t);
+  return Number(days?.[1] ?? 0) * 1440 + (minutesIn(t) ?? 0);
 }
 
 const AMOUNT_OF_TIME = '(\\d+\\s*(?:saat|std\\.?|dk\\.?|dakika|min\\.?|minuten|minutes))';
-const PREP_BEFORE = new RegExp(`${AMOUNT_OF_TIME}\\s*(?:hazirlik|hazirlama|vorbereitung|prep)`);
-const COOK_BEFORE = new RegExp(`${AMOUNT_OF_TIME}\\s*(?:pisirme|pisme|kochen|backen|cook|bake)`);
+const before = (names: string) => new RegExp(`${AMOUNT_OF_TIME}\\s*(?:${names})`, 'g');
 
 /** "Lesedauer: 4 Min.", "5 min read": how long the article takes, not the dish. */
 const READING_TIME =
@@ -841,20 +873,23 @@ function readTimes(rows: readonly Row[]): { prepMinutes: number; cookMinutes: nu
     for (const pattern of patterns)
       for (const row of rows) {
         if (row.text.length > 160) continue;
-        const m = pattern.exec(fold(row.text).replace(READING_TIME, ' '));
-        if (m) return minutesFromWords(m[1]!);
+        const said = fold(row.text).replace(READING_TIME, ' ');
+        for (const match of said.matchAll(pattern)) {
+          const minutes = match[1] ? minutesIn(match[1]) : minutesAt(said.slice(match.index + match[0].length));
+          if (minutes) return minutes;
+        }
       }
     return 0;
   };
   // "Hazırlama: 10 dk Pişirme: 40 dk" with colons, "10 dk hazırlık 40 dk pişirme" without.
-  const prep = find(labelled(PREP, ':'), PREP_BEFORE, labelled(PREP, ':?'));
-  const cook = find(labelled(COOK, ':'), COOK_BEFORE, labelled(COOK, ':?'));
-  const work = find(labelled(WORK, ':?'));
+  const prep = find(label(PREP, ':'), before('hazirlik|hazirlama|vorbereitung|prep'), label(PREP, ':?'));
+  const cook = find(label(COOK, ':'), before('pisirme|pisme|kochen|backen|cook|bake'), label(COOK, ':?'));
+  const work = find(label(WORK, ':?'));
   const beside = prep === 0 && work > 0 && work < cook;
   return {
     prepMinutes: beside ? work : prep,
     cookMinutes: cook,
-    totalMinutes: find(labelled(TOTAL, ':?')) || (beside ? 0 : work),
+    totalMinutes: find(label(TOTAL, ':?'), label(ONLY_TIME, ':?')) || (beside ? 0 : work),
   };
 }
 

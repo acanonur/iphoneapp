@@ -1,7 +1,7 @@
 import type { Ingredient, Lang } from '../model/types';
 import { scaledNote } from './noteAmounts';
-import { parseIngredient, parseQuantity } from './parseIngredient';
-import { displayQuantity, formatNumber, usesFractions, type UnitSystem } from './quantity';
+import { parseIngredient, parseQuantity, readUnit } from './parseIngredient';
+import { baseFactor, displayQuantity, formatNumber, unitFamily, usesFractions, type UnitSystem } from './quantity';
 import { localise } from './text';
 import { unitLabel } from './units';
 
@@ -36,6 +36,28 @@ export function ingredientLine(
 /** A recipe as plain text, for sharing into a message. */
 export function ingredientText(line: IngredientLine): string {
   return [line.amount, line.name].filter(Boolean).join(' ') + (line.note ? `, ${line.note}` : '');
+}
+
+/** "+ 2 tbsp", "plus 50 g for dusting": more of the same, and not a note about cooking. */
+const MORE = /^(?:\+|plus)\s*(?=[\d½⅓⅔¼¾⅛⅜⅝⅞])(.+)$/iu;
+/** What it is for may stand behind the amount. Anything else there is another thing to buy. */
+const WHAT_FOR = /^(?:$|(?:for|to|zum|zur|für)\s|.*\siçin$)/iu;
+
+/** What a line of a recipe puts on the shopping list: its note stays behind, but for what the cook needs more of. */
+export function toBuy({ name, note, qty, unit }: IngredientLine): Pick<IngredientLine, 'name' | 'qty' | 'unit'> {
+  let sum = qty;
+  let words = name;
+  for (const part of note.split(', ')) {
+    const more = MORE.exec(part)?.[1];
+    const amount = more && parseQuantity(more);
+    if (!amount) continue;
+    const { unit: other, rest } = readUnit(amount.rest);
+    const [one, two] = [unit && baseFactor(unit), other && baseFactor(other)];
+    if (sum !== null && one && two && unitFamily(unit!) === unitFamily(other!) && WHAT_FOR.test(rest)) {
+      sum += ((amount.upTo ?? amount.qty) * two) / one;
+    } else words += ` + ${more}`;
+  }
+  return { name: words, qty: sum, unit };
 }
 
 const POURED =

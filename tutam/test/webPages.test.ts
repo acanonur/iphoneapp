@@ -81,8 +81,45 @@ describe('recipe data written badly', () => {
   });
 
   it('leaves the names of parts out of the list', () => {
-    const recipeIngredient = ['Für den Teig:', '500 g Mehl', 'Keki için:', '3 yumurta'];
-    expect(read(ld({ recipeIngredient })).ingredients).toEqual(['500 g Mehl', '3 yumurta']);
+    const recipeIngredient = [
+      'Für den Teig:',
+      '500 g Mehl',
+      'Keki için:',
+      '3 yumurta',
+      'For the cream cheese frosting',
+      '200 g cream cheese',
+      'Zum Bestreichen',
+      '1 Eigelb',
+    ];
+    expect(read(ld({ recipeIngredient })).ingredients).toEqual([
+      '500 g Mehl',
+      '3 yumurta',
+      '200 g cream cheese',
+      '1 Eigelb',
+    ]);
+  });
+
+  it('keeps what has no amount and says what it is for', () => {
+    const recipeIngredient = [
+      '500 g un',
+      'Un, tezgah için',
+      'Kızartmak için sıvı yağ',
+      'Yağ kızartmak için',
+      'Für die Form etwas Butter',
+      'Butter für die Form',
+      'Zum Bestreuen etwas Puderzucker',
+      'For the pan, a little oil',
+      'Salt for the water',
+    ];
+    expect(read(ld({ recipeIngredient })).ingredients).toEqual(recipeIngredient);
+  });
+
+  it('takes a method without a list of ingredients', () => {
+    const recipeInstructions = ['Das Wasser aufkochen.', 'Den Tee 5 Minuten ziehen lassen.'];
+    expect(read(ld({ recipeIngredient: [], recipeInstructions }))).toMatchObject({
+      ingredients: [],
+      steps: recipeInstructions,
+    });
   });
 
   it('opens a section whose steps are one piece of HTML', () => {
@@ -128,9 +165,90 @@ describe('times', () => {
     ['in Turkish words', { prepTime: '30 dk', cookTime: '1 saat' }, [30, 60]],
     ['with years and months of zero', { prepTime: 'P0Y0M0DT0H4M0S', cookTime: 'P0Y0M0DT0H5M0.000S' }, [4, 5]],
     ['with the preparation missing but the total given', { cookTime: 'PT15M', totalTime: 'PT35M' }, [20, 15]],
+    ['with broken numbers', { prepTime: '1/2 hour', cookTime: '1-1/2 hours' }, [30, 90]],
+    ['as on a clock', { prepTime: '0:20', cookTime: '1:30' }, [20, 90]],
+    ['as bare minutes', { prepTime: '20', cookTime: 90 }, [20, 90]],
+    ['with the last letter missing', { prepTime: 'PT20M', cookTime: 'PT1H30' }, [20, 90]],
   ])('reads them %s', (_, fields, expected) => {
     const draft = read(ld(fields));
     expect([draft.prepMinutes, draft.cookMinutes]).toEqual(expected);
+  });
+
+  it.each([
+    ['Vorbereitungszeit: 20 Min.<br>Garzeit: 1:15 Std.', [20, 75]],
+    ['Prep: 10 min. Bake: 1-1/2 hours', [10, 90]],
+    ['Prep time: 15 minutes minutes<br>Cook time: 1 hour hour 30 minutes minutes', [15, 90]],
+    ['Prep time: 0:15<br>Cook time: an hour', [15, 60]],
+    ['Vorbereitung: eine halbe Stunde<br>Backzeit: eine Stunde', [30, 60]],
+    ['Hazırlama: 10 dk Pişirme: 40 dk', [10, 40]],
+    ['10 dk hazırlık 40 dk pişirme', [10, 40]],
+    ['Hazırlık süresi: yarım saat<br>Pişirme süresi: 1 buçuk saat', [30, 90]],
+    ['Active Time 25 minutes<br>Total Time 2 1/2 hours', [25, 125]],
+  ])('reads them from the page: %s', (times, expected) => {
+    const draft = read(
+      `<h1>Dish</h1><p>${times}</p><h2>Ingredients</h2><ul><li>500 g flour</li><li>2 eggs</li><li>1 l milk</li></ul>
+       <h2>Method</h2><p>Mix everything, pour it into a tin and bake it until it is golden.</p>`,
+    );
+    expect([draft.prepMinutes, draft.cookMinutes]).toEqual(expected);
+  });
+});
+
+describe('pages with mistakes in their HTML', () => {
+  const list = (items: string) =>
+    `<h1>Kuchen</h1><h2>Zutaten</h2><ul>${items}</ul><h2>Zubereitung</h2><p>Alles verrühren und 40 Minuten backen.</p>`;
+  const given = '<li>200 g Mehl</li><li>2 Eier</li><li>100 g Zucker</li>';
+  const lines = ['200 g Mehl', '2 Eier', '100 g Zucker'];
+
+  it('skips comments, whatever is in them', () => {
+    const html = list(
+      `<!-- <li>5 kg Salz</li> --><li>200 g Mehl</li><!--> <li>2 Eier</li><!-- a > b --><li>100 g Zucker</li>`,
+    );
+    expect(read(html).ingredients).toEqual(lines);
+    // One without an end hides the rest of the page, as it does in a browser.
+    expect(read(`${list(given)}<!-- <h2>Zutaten</h2>`).ingredients).toEqual(lines);
+  });
+
+  it('closes a tag with a stray quote in it', () => {
+    expect(read(list(given.replace('<li>', '<li class="first"">').replace('<li>', "<li don't>"))).ingredients).toEqual(
+      lines,
+    );
+    expect(read(list(given.replace('<li>', '<li title="a > b" data-x=\'"\'>'))).ingredients).toEqual(lines);
+  });
+
+  it('breaks the line at </br>, and joins what a soft hyphen may part', () => {
+    const html =
+      '<h1>Apfel&shy;kuchen</h1><h2>Zu&shy;taten</h2><p>200 g Mehl</br>2 Eier</br>100 g Zucker</p><h2>Zubereitung</h2><p>Alles verrühren und 40 Mi\u00ADnuten backen.</p>';
+    expect(read(html)).toMatchObject({
+      title: 'Apfelkuchen',
+      ingredients: lines,
+      steps: ['Alles verrühren und 40 Minuten backen.'],
+    });
+  });
+
+  it('finds the page behind a head that is never closed', () => {
+    expect(read(`<html><head><title>Kuchen</title><meta charset="utf-8">${list(given)}`).ingredients).toEqual(lines);
+  });
+
+  it('reads the fractions and spaces that have names', () => {
+    const html = list('<li>&frac34; TL&nbsp;Salz</li><li>&frac38;&thinsp;l Milch</li><li>1&ensp;Ei</li>');
+    expect(read(html).ingredients).toEqual(['¾ TL Salz', '⅜ l Milch', '1 Ei']);
+  });
+
+  it('gets through any page in no time', () => {
+    const many = (piece: string, times = 20_000) => `<h1>x</h1>${piece.repeat(times)}`;
+    for (const html of [
+      many('<div>'),
+      many('<ul><li>'),
+      many('<div class="a" '),
+      many('<p x=" '),
+      many('<!-- x '),
+      many('<'),
+      many('<script type="application/ld+json">{'),
+    ]) {
+      const start = Date.now();
+      expect(importAllFromHtml(html), html.slice(0, 40)).toEqual([]);
+      expect(Date.now() - start, html.slice(0, 40)).toBeLessThan(2000);
+    }
   });
 });
 

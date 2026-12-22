@@ -5,6 +5,7 @@ import {
   ingredientsFromText,
   ingredientSource,
   ingredientText,
+  toBuy,
 } from '../src/logic/ingredientLine';
 import { parseIngredient } from '../src/logic/parseIngredient';
 import { localise } from '../src/logic/text';
@@ -61,6 +62,35 @@ describe('ingredientLine', () => {
     expect(inBar('2 oz gin', 'us')).toBe('2 fl oz gin');
     expect(inBar('4 oz strawberries', 'us')).toBe('4 oz strawberries');
     expect(inBar('1 oz strawberry syrup', 'metric')).toBe('30 ml strawberry syrup');
+  });
+});
+
+describe('toBuy', () => {
+  const buy = (line: string, options: { factor?: number; system?: 'metric' | 'us' } = {}) =>
+    toBuy(ingredientLine(parseIngredient(line), { ...metric, ...options }));
+
+  it('leaves the note behind, which is about cooking', () => {
+    expect(buy('200 g butter, at room temperature')).toEqual({ name: 'butter', qty: 200, unit: 'g' });
+    expect(buy('2 cans tomatoes, 400 g each')).toEqual({ name: 'tomatoes', qty: 2, unit: 'can' });
+    expect(buy('2 tbsp parsley, plus more to serve')).toEqual({ name: 'parsley', qty: 2, unit: 'tbsp' });
+  });
+
+  it('adds what the note asks for on top', () => {
+    expect(buy('¼ cup + 2 tbsp sugar', { system: 'us' })).toEqual({ name: 'sugar', qty: 0.375, unit: 'cup' });
+    expect(buy('¼ cup + 2 tbsp sugar', { factor: 2 })).toEqual({ name: 'sugar', qty: 180, unit: 'ml' });
+    expect(buy('500 g flour, plus 50 g for dusting')).toEqual({ name: 'flour', qty: 550, unit: 'g' });
+    // Counted already.
+    expect(buy('100 g + 50 g sugar')).toEqual({ name: 'sugar', qty: 150, unit: 'g' });
+  });
+
+  it('writes down what it cannot add', () => {
+    expect(buy('200 g butter, plus 1 tbsp for the pan')).toEqual({
+      name: 'butter + 1 tbsp for the pan',
+      qty: 200,
+      unit: 'g',
+    });
+    expect(buy('3 eggs, plus 1 yolk')).toEqual({ name: 'eggs + 1 yolk', qty: 3, unit: null });
+    expect(buy('1 cup butter, plus 2 tbsp olive oil').name).toBe('butter + 2 tbsp olive oil');
   });
 });
 

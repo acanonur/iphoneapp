@@ -54,6 +54,14 @@ describe('parseQuantity', () => {
     expect(parseQuantity('1,250 kg un')).toEqual({ qty: 1.25, rest: 'kg un' });
     expect(parseQuantity('0,125 g Safran')).toEqual({ qty: 0.125, rest: 'g Safran' });
     expect(parseQuantity('.75 oz syrup')).toEqual({ qty: 0.75, rest: 'oz syrup' });
+    expect(parseQuantity('1,000 grams flour')).toEqual({ qty: 1000, rest: 'grams flour' });
+  });
+
+  it('reads thousands at either end of a range', () => {
+    expect(parseQuantity('1.000-1.200 g Braten')).toEqual({ qty: 1000, upTo: 1200, rest: 'g Braten' });
+    expect(parseQuantity('1.000 bis 1.200 g Braten')).toEqual({ qty: 1000, upTo: 1200, rest: 'g Braten' });
+    expect(parseQuantity('800–1.000 g Braten')).toEqual({ qty: 800, upTo: 1000, rest: 'g Braten' });
+    expect(parseQuantity('1,000-1,200 g beef')).toEqual({ qty: 1000, upTo: 1200, rest: 'g beef' });
   });
 
   it('reads numbers written as words', () => {
@@ -179,6 +187,49 @@ describe('parseIngredient in English', () => {
     expect(parseIngredient('Eggs – 4 medium')).toEqual({ qty: 4, unit: null, name: 'Eggs', note: 'medium' });
     expect(parseIngredient('Butter (soft) – 50 g')).toEqual({ qty: 50, unit: 'g', name: 'Butter', note: 'soft' });
     expect(parseIngredient('Vanilla (2 tsp)')).toEqual({ qty: 2, unit: 'tsp', name: 'Vanilla' });
+  });
+
+  it('finds any kind of amount there', () => {
+    const amount = (line: string) => {
+      const { qty, upTo, unit, name } = parseIngredient(line);
+      return [name, qty, upTo ?? qty, unit];
+    };
+    expect(amount('Flour: 1-1/2 cups')).toEqual(['Flour', 1.5, 1.5, 'cup']);
+    expect(amount('Milk: 1 and 1/2 cups')).toEqual(['Milk', 1.5, 1.5, 'cup']);
+    expect(amount('Parmesan – 1 to 2 cups')).toEqual(['Parmesan', 1, 2, 'cup']);
+    expect(amount('Knoblauch: 2 bis 3 Zehen')).toEqual(['Knoblauch', 2, 3, 'clove']);
+    expect(amount('Un: 1 buçuk su bardağı')).toEqual(['Un', 1.5, 1.5, 'glass']);
+    expect(amount('Tuz: yarım çay kaşığı')).toEqual(['Tuz', 0.5, 0.5, 'tsp']);
+  });
+
+  it('knows what the amount is for from what it is', () => {
+    expect(parseIngredient('Topping: 200 g feta')).toEqual({ qty: 200, unit: 'g', name: 'feta', note: 'Topping' });
+    expect(parseIngredient('Boden: 200 g Kekse')).toEqual({ qty: 200, unit: 'g', name: 'Kekse', note: 'Boden' });
+    expect(parseIngredient('Sos için: 2 yemek kaşığı yoğurt')).toMatchObject({ qty: 2, unit: 'tbsp', name: 'yoğurt' });
+  });
+
+  it('leaves a number alone that says something else', () => {
+    for (const name of [
+      'Whole chicken, cut into 8 pieces',
+      'Kaffee für 2 Tassen',
+      'Ice for 2 glasses',
+      'Vitamin D 3',
+      'Yarım yağlı süt',
+      'Five spice powder',
+      'Four cheese ravioli',
+    ]) {
+      expect(parseIngredient(name), name).toEqual({ qty: null, unit: null, name });
+    }
+  });
+
+  it('reads the unit in front of a stray comma', () => {
+    expect(parseIngredient('2 tbsp, hot espresso')).toEqual({ qty: 2, unit: 'tbsp', name: 'hot espresso' });
+    expect(parseIngredient('1 TL, gestr. Zimt')).toEqual({ qty: 1, unit: 'tsp', name: 'Zimt', note: 'gestr.' });
+  });
+
+  it('knows a city from a piece', () => {
+    expect(parseIngredient('2 St. Louis ribs')).toEqual({ qty: 2, unit: null, name: 'St. Louis ribs' });
+    expect(parseIngredient('2 St. Eier')).toEqual({ qty: 2, unit: 'piece', name: 'Eier' });
   });
 
   it('leaves digits alone that belong to a name', () => {

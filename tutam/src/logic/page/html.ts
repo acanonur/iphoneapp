@@ -13,7 +13,12 @@ export interface El {
   raw: string;
   children: (El | string)[];
   parent: El | null;
+  /** How many elements it stands in. */
+  depth: number;
 }
+
+/** Real pages nest some 45 deep. Browsers stop at 512, and so does this, or a broken page would use up the stack. */
+const DEEPEST = 512;
 
 const VOID = new Set([
   'area',
@@ -149,7 +154,11 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   quot: '"',
   apos: "'",
   nbsp: ' ',
+  ensp: ' ',
+  emsp: ' ',
+  thinsp: ' ',
   shy: '',
+  zwnj: '',
   ndash: '–',
   mdash: '—',
   hellip: '…',
@@ -164,14 +173,25 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   laquo: '«',
   raquo: '»',
   deg: '°',
+  // Meant as a degree sign: "180 &ordm;C".
+  ordm: '°',
   times: '×',
+  plus: '+',
+  minus: '−',
+  plusmn: '±',
+  prime: '′',
+  rarr: '→',
   frac12: '½',
+  half: '½',
   frac14: '¼',
   frac34: '¾',
   frac13: '⅓',
   frac23: '⅔',
   frac15: '⅕',
   frac18: '⅛',
+  frac38: '⅜',
+  frac58: '⅝',
+  frac78: '⅞',
   frasl: '⁄',
   euro: '€',
   copy: '©',
@@ -196,6 +216,15 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   oacute: 'ó',
   iacute: 'í',
   uacute: 'ú',
+  igrave: 'ì',
+  ograve: 'ò',
+  ugrave: 'ù',
+  atilde: 'ã',
+  otilde: 'õ',
+  aring: 'å',
+  oslash: 'ø',
+  aelig: 'æ',
+  oelig: 'œ',
   scedil: 'ş',
   gbreve: 'ğ',
   inodot: 'ı',
@@ -210,6 +239,7 @@ const NAMED_UPPER: Readonly<Record<string, string>> = {
   Scedil: 'Ş',
   Gbreve: 'Ğ',
   Idot: 'İ',
+  Prime: '″',
 };
 
 /** Character references as characters, in one pass so "&amp;lt;" becomes "&lt;" and not "<". */
@@ -224,22 +254,33 @@ export function decodeEntities(text: string): string {
   });
 }
 
-/** A comment may lack its end. Without "<" among the attributes, a page full of unclosed tags is read in one go. */
-const TAG = /<(\/?)([a-z][a-z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'"<>])*)>|<!--[\s\S]*?(?:-->|$)|<![^>]*>|<\?[^>]*>/gi;
+/**
+ * Quotes count only behind "=", as in a browser: `<li class="a"">` is closed all the same. Without "<" among the
+ * attributes, a page full of unclosed tags is read in one go. Of a comment only the start: its end is looked up with
+ * indexOf, for the phone's engine searches a pattern like "<!--[\s\S]*?-->" to the end of the page at every comment.
+ */
+const TAG = /<(\/?)([a-z][a-z0-9:-]*)((?:=\s*(?:"[^"]*"|'[^']*')|=(?!\s*["'])|[^<>=])*)>|<!--|<![^>]*>|<\?[^>]*>/gi;
 
 /** The page as a tree under a made-up root element. Never throws: anything can come from the web. */
 export function parseHtml(html: string): El {
-  const root: El = { tag: '#root', raw: '', children: [], parent: null };
+  const root: El = { tag: '#root', raw: '', children: [], parent: null, depth: 0 };
   let open = root;
   let at = 0;
   TAG.lastIndex = 0;
   for (let m = TAG.exec(html); m; m = TAG.exec(html)) {
     if (m.index > at) open.children.push(html.slice(at, m.index));
     at = TAG.lastIndex;
-    if (m[2] === undefined) continue; // a comment, doctype or processing instruction
+    if (m[0] === '<!--') {
+      // "<!-->" is a whole comment, and one may lack its end.
+      const end = html.indexOf('-->', m.index + 2);
+      at = TAG.lastIndex = end < 0 ? html.length : end + 3;
+      continue;
+    }
+    if (m[2] === undefined) continue; // a doctype or processing instruction
     const tag = m[2].toLowerCase();
 
-    if (m[1] === '/') {
+    // "</br>" breaks the line like "<br>".
+    if (m[1] === '/' && tag !== 'br') {
       // Close up to the matching open tag; a stray closing tag is ignored.
       let up: El | null = open;
       while (up && up.tag !== tag) up = up.parent;
@@ -274,11 +315,11 @@ export function parseHtml(html: string): El {
       }
     }
 
-    const el: El = { tag, raw, children: [], parent: open };
+    const el: El = { tag, raw, children: [], parent: open, depth: open.depth + 1 };
     open.children.push(el);
-    if (!VOID.has(tag) && !raw.endsWith('/')) open = el;
     // "<div/>" is an open tag in HTML; only void elements may close themselves.
-    else if (!VOID.has(tag) && BLOCK.has(tag)) open = el;
+    const holds = !VOID.has(tag) && (!raw.endsWith('/') || BLOCK.has(tag));
+    if (holds && el.depth < DEEPEST) open = el;
   }
   if (at < html.length) open.children.push(html.slice(at));
   return root;
@@ -354,6 +395,8 @@ export function textLines(root: El, options?: { skip?: (el: El) => boolean; join
 
   const flush = (el: El) => {
     const clean = decodeEntities(text)
+      // Soft hyphens inside the words: "Zu\u00adta\u00adten".
+      .replace(/\u00ad/g, '')
       .replace(/[\s\u00a0\u200b\u200e\u200f\ufeff]+/g, ' ')
       .trim();
     if (clean) {
@@ -374,7 +417,7 @@ export function textLines(root: El, options?: { skip?: (el: El) => boolean; join
       const { tag } = child;
       if (tag === 'br') {
         flush(line);
-      } else if (tag === 'head' || options?.skip?.(child)) {
+      } else if (tag === 'title' || options?.skip?.(child)) {
         continue;
       } else if (inRow) {
         text += ' ';

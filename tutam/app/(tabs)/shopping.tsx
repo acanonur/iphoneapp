@@ -48,9 +48,9 @@ export default function ShoppingScreen() {
   function add() {
     const text = draft.trim();
     if (!text) return;
-    const { name, qty, upTo, unit } = parseIngredient(text);
-    // "2–3 lemons": buy enough.
-    addShopping([{ name, qty: upTo ?? qty, unit, recipes: [] }]);
+    const { name, note, qty, upTo, unit } = parseIngredient(text);
+    // "2–3 lemons": buy enough. And whoever types "2 l milk, semi-skimmed" wants to read both in the shop.
+    addShopping([{ name: note ? `${name}, ${note}` : name, qty: upTo ?? qty, unit, recipes: [] }]);
     setDraft('');
   }
 

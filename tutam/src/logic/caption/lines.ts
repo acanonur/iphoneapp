@@ -33,6 +33,7 @@ import {
   UNIT,
   wordCount,
 } from './words';
+import { minutesIn } from '../steps';
 
 // ---------------------------------------------------------------- lines
 
@@ -195,7 +196,7 @@ const NEXT_COUNT =
 const NEXT_PINCH =
   /[a-z)]\s+(?:und|and|ve|plus)\s+(?=(?:an?|eine?|einen|1|bir)\s+(?:(?:good|small|big|generous|kleine|grose|guter|guten)\s+)?(?:pinch|handful|splash|dash|drizzle|squeeze|knob|prise|handvoll|schuss|spritzer|tutam|avuc|cimdik|fiske)(?![a-z]))/g;
 const NOT_NEXT =
-  /(?:^|[^a-z])(?:in|into|to|of|with|for|from|per|each|about|von|vom|mit|aus|fur|je|auf|ca|etwa|type?|tip|nr|no|x)\s+(?:und |and |ve )?$/;
+  /(?:^|[^a-z])(?:in|into|to|of|with|for|from|per|each|about|von|vom|mit|aus|fur|je|auf|ca|etwa|type?|tip|nr|no|x|plus|minus|arti|eksi)\s+(?:und |and |ve )?$/;
 /** "2 adet yumurta 1 su bardağı un": two ingredients with nothing between them. */
 function twoAmounts(text: string): string[] | null {
   const f = fold(text).replace(/\([^)]*\)/g, (x) => '('.repeat(x.length));
@@ -223,6 +224,15 @@ function twoAmounts(text: string): string[] | null {
 
 const ENDS_WITH_TWO =
   /^(.+?)\s+(?:and|und|ve|&)\s+((?:(?:some|etwas|biraz|black|freshly ground|schwarzer|frischer|a (?:good |small )?(?:pinch|splash|dash) of|eine prise|bir tutam)\s+)*(?:salt|pepper|salz|pfeffer|tuz|karabiber|(?:olive )?oil|öl|olivenöl|yağ|zeytinyağı|water|wasser|su|parsley|petersilie|maydanoz|basil|basilikum|cilantro|koriander|dill|dereotu|oregano|chives|schnittlauch|herbs|kräuter|ice|eis|sugar|zucker|şeker|butter))$/iu;
+const SAYS_MORE =
+  /^(?:(?:each|apiece|(?:in )?total|per|pro|je|jeweils|insgesamt|davon|for|fur|zum|zur|aus|abtropfgewicht)(?![a-z])|[a-z]+ed$)/;
+/** "4 salmon fillets, 6 oz each", "1 cup mashed bananas, about 3 bananas": the second amount says more about the first. */
+function isSameThing(first: string, second: string): boolean {
+  const f = fold(second);
+  const thing = f.slice(leadingAmount(f)?.end ?? 0).trim();
+  const isAbout = /^(?:about|approx|around|roughly|ca|circa|etwa|yaklasik)(?![a-z])/.test(f);
+  return SAYS_MORE.test(thing) || (isAbout && fold(first).endsWith(thing.split(' ').pop()!));
+}
 /** "400g Mehl, 250-280ml, Salz, 10g Hefe" -> its items; null when the commas do something else. */
 export function commaItems(text: string, afterHeading: boolean): string[] | null {
   const items: string[] = [];
@@ -241,6 +251,7 @@ export function commaItems(text: string, afterHeading: boolean): string[] | null
   const real = items.map((x) => x.replace(/^(?:and|und|ve)\s+/i, '').replace(/[.\s]+$/, '')).filter(Boolean);
   if (
     real.length === 2 &&
+    !isSameThing(real[0]!, real[1]!) &&
     real.every((x) => {
       const a = leadingAmount(fold(x));
       return a && /[a-z]{2}/.test(fold(x).slice(a.end));
@@ -412,7 +423,7 @@ export function classify(l: Line): Kind {
     l.text = l.text.slice(label[0].length);
     l.f = fold(l.text);
   }
-  if (l.noise || !p || WISH.test(p) || repeatsItself(l.f)) return 'noise';
+  if (l.noise || !p || WISH.test(p) || (repeatsItself(l.f) && commands(l.text) < 2)) return 'noise';
   if (CUP_SIZE.test(l.f) || PAN.test(l.f)) return 'size';
   const lead = leadingAmount(l.f);
   if (lead) {
@@ -504,21 +515,19 @@ const MIN = '(?:min(?:ute[sn]?|uten)?|mins?|dk|dakika(?:da)?|std|stunden?|h|hour
 const TOTAL = '(?:total(?: time)?|gesamtzeit|gesamt|toplam(?: sure)?)';
 const PARTIAL =
   '(?:prep(?:aration)?(?: time)?|hazirlama(?: suresi)?|hazirlik(?: suresi)?|hazirlanma(?: suresi)?|vorbereitung(?:szeit)?|zubereitungszeit|arbeitszeit|cook(?:ing)?(?: time)?|bak(?:e|ing) time|pisirme(?: suresi)?|pisme(?: suresi)?|backzeit|kochzeit|garzeit)';
-const LABELLED = `\\s*[:=~-]?\\s*(?:ca\\.?|etwa|about|approx\\.?|yaklasik|~|\\s)*(\\d+(?:[.,]\\d+)?)(?:\\s*(?:-|to|bis)\\s*\\d+)?\\s*(${MIN})`;
+/** "45 Min.", "1½ hours", "1 Std. 30 Min.", "2 hours 15" */
+const TIME = `(?:\\d+(?:[.,]\\d+|\\s*½|\\s+1/2)?|½|1/2)(?:\\s*(?:-|to|bis)\\s*\\d+)?\\s*${MIN}(?:\\.?(?: (?:hours?|hrs?|h|stunden?|stdn?|saat))?\\.?,? ?(?:und |and |ve )?\\d{1,2}(?: ?(?:min|dk|dakika)|(?![\\d.,:/%]| ?[a-z])))?`;
+const LABELLED = `\\s*[:=~-]?\\s*(?:ca\\.?|etwa|about|approx\\.?|yaklasik|~|\\s)*(${TIME})`;
 const TIME_LINE = new RegExp(`^(?:${TOTAL}|${PARTIAL})${LABELLED}`);
 const TOTAL_TIME = new RegExp(`(?:^|[^a-z])${TOTAL}${LABELLED}`);
 const PARTIAL_TIMES = new RegExp(`(?:^|[^a-z])${PARTIAL}${LABELLED}`, 'g');
 const TIMES_AFTER = new RegExp(
-  `(\\d+)\\s*(${MIN})\\s*(?:arbeit|vorbereitung|zubereitung|backzeit|backen|kochzeit|prep|hazirlik|pisirme)(?![a-z])`,
+  `(\\d+\\s*${MIN})\\s*(?:arbeit|vorbereitung|zubereitung|backzeit|backen|kochzeit|prep|hazirlik|pisirme)(?![a-z])`,
   'g',
 );
 const READY = new RegExp(
-  `(?:in|fertig in)\\s+(?:nur|only|just|under|unter|weniger als|less than|\\s)*(\\d+)\\s*(${MIN})(?:.{0,20}(?:fertig|bereit|ready|table))|(?:ready|done|on the table|comes together|come together|made) in\\s+(?:only|just|under|less than|about|\\s)*(\\d+)\\s*(${MIN})|(\\d+)\\s*(${MIN})\\s*(?:hazir|fertig|.{4,50}(?:yapabilir|hazirlayabilir))`,
+  `(?:in|fertig in)\\s+(?:nur|only|just|under|unter|weniger als|less than|\\s)*(\\d+\\s*${MIN})(?:.{0,20}(?:fertig|bereit|ready|table))|(?:ready|done|on the table|comes together|come together|made) in\\s+(?:only|just|under|less than|about|\\s)*(\\d+\\s*${MIN})|(\\d+\\s*${MIN})\\s*(?:hazir|fertig|.{4,50}(?:yapabilir|hazirlayabilir))`,
 );
-const toMinutes = (n: string, unit: string) => {
-  const v = Number(n.replace(',', '.'));
-  return Math.round(/^(?:std|stund|h|saat)/.test(unit) ? v * 60 : v);
-};
 
 /** Which part of the time belongs to the stove; the rest is preparation. */
 const AT_THE_STOVE = /cook|bak|back|pis|koch|gar/;
@@ -532,7 +541,7 @@ export function readTime(labels: string, talk: string): { minutes: number; prep:
     const once = m[0].replace(/[^a-z0-9]+/g, '');
     if (!said.has(once)) {
       said.add(once);
-      const minutes = toMinutes(m[1]!, m[2]!);
+      const minutes = minutesIn(m[1]!) ?? 0;
       sum += minutes;
       if (!AT_THE_STOVE.test(m[0])) prep += minutes;
     }
@@ -542,10 +551,11 @@ export function readTime(labels: string, talk: string): { minutes: number; prep:
   // Only one of the two is named: then nothing is known about the other.
   if (prep === sum) prep = 0;
   const total = TOTAL_TIME.exec(labels);
-  if (total) sum = toMinutes(total[1]!, total[2]!);
+  if (total) sum = minutesIn(total[1]!) ?? 0;
   if (sum) return { minutes: sum, prep: prep < sum ? prep : 0 };
   const r = READY.exec(talk);
-  return r ? { minutes: toMinutes((r[1] ?? r[3] ?? r[5])!, (r[2] ?? r[4] ?? r[6])!), prep: 0 } : null;
+  const ready = r && minutesIn((r[1] ?? r[2] ?? r[3])!);
+  return ready ? { minutes: ready, prep: 0 } : null;
 }
 export function readServings(lines: readonly Line[]): number | null {
   for (const p of PEOPLE)

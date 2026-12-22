@@ -13,7 +13,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { siteOf } from '../../src/import/links';
-import { ingredientLine, ingredientText } from '../../src/logic/ingredientLine';
+import { ingredientLine, ingredientText, toBuy } from '../../src/logic/ingredientLine';
 import { formatMinutes, scaleFactor } from '../../src/logic/quantity';
 import { totalMinutes } from '../../src/logic/search';
 import { recipeText } from '../../src/logic/recipeText';
@@ -151,7 +151,7 @@ function RecipePage({ recipe }: { recipe: Recipe | undefined }) {
       lines
         // What you have ticked off is what you already have.
         .filter((_, index) => !ticked.has(index))
-        .map((line) => ({ name: line.name, qty: line.qty, unit: line.unit, recipes: [title] })),
+        .map((line) => ({ ...toBuy(line), recipes: [title] })),
     );
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setAdded(true);

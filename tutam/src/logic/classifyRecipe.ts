@@ -12,14 +12,17 @@ import type { Category, Kind } from '../model/types';
 import { parseIngredient } from './parseIngredient';
 import { fold } from './search';
 
-/** The folded words of the given values (strings or arrays of strings): "Mercimek ÇORBASI" and "corbasi" are alike. */
-export function wordsOf(...values: unknown[]): string[] {
-  return fold(
+const textOf = (values: readonly unknown[]): string =>
+  fold(
     values
       .flat()
       .filter((v): v is string => typeof v === 'string')
       .join(' '),
-  )
+  );
+
+/** The folded words of the given values (strings or arrays of strings): "Mercimek ÇORBASI" and "corbasi" are alike. */
+export function wordsOf(...values: unknown[]): string[] {
+  return textOf(values)
     .split(/[^\p{L}]+/u)
     .filter(Boolean);
 }
@@ -75,12 +78,13 @@ const COCKTAILS = list(
    boulevardier, aperol sour`,
 );
 
-/** Names that are a drink wherever they stand in a title. */
+/** Names of drinks. */
 const DRINK_NAMES = list(
   `bowle, limonade, limonata, lemonade, milkshake, milchshake, latte, cappuccino, espresso, frappe, frappé, macchiato,
    salep, ayran, şerbet, boza, glühwein, mulled wine, hot wine, sıcak şarap, hot toddy, grog, eggnog, egg nog, punsch,
    eierlikör, liqueur, likör, kakao, schorle, kombucha, mocktail, hot chocolate, heiße schokolade, sıcak çikolata, =punch,
-   golden milk, goldene milch, altın süt, shirley temple`,
+   golden milk, goldene milch, altın süt, shirley temple, glögg, limoncello, irish cream, cider, cidre, cold brew, =chai,
+   lassi, horchata, root beer, ginger beer, butterbeer, shake, =float, =shot, =shots, =juice, saft, radler`,
 );
 
 const POURED_NAMES: readonly string[] = [...DRINK_NAMES, ...COCKTAILS];
@@ -99,28 +103,48 @@ const ALCOHOL: ReadonlySet<string> = new Set([
     `rom, wine, wein, şarap, şarabı, şampanya, şampanyası, cider, cidre, beer, bier, bira, birası, lager,
      stout, guinness, liqueur, liquor, likör, likörü, cointreau, curaçao, curacao, kahlua, kahlúa, baileys, amaretto,
      calvados, armagnac, metaxa, rakı, rakısı, ouzo, sherry, port, absinthe, absinth, limoncello, grappa, schnaps,
-     schnapps, korn, obstler, kirschwasser, himbeergeist, kokosrum, chartreuse, lillet, sake, soju, jägermeister, bitters,
-     angostura, martini, bacardi, malibu, smirnoff, tanqueray, marnier, disaronno, frangelico, galliano, drambuie,
-     riesling, chardonnay, sauvignon, merlot, burgunder, pinot, moscato, lambrusco, chianti, bordeaux, sangria, eggnog`,
+     schnapps, korn, doppelkorn, obstler, kirschwasser, himbeergeist, kokosrum, chartreuse, lillet, sake, soju,
+     jägermeister, bitters, angostura, martini, bacardi, malibu, smirnoff, tanqueray, marnier, disaronno, frangelico,
+     galliano, drambuie, strega, sambuca, aquavit, akvavit, fernet, averna, ramazzotti, chambord, midori, cynar, jameson,
+     hennessy, pimm, pils, pilsner, pilsener, kölsch, ale, riesling, chardonnay, sauvignon, merlot, burgunder,
+     pinot, moscato, lambrusco, chianti, bordeaux, sangria, eggnog, alcohol, alkohol, alkol, weingeist, everclear`,
   ),
 ]);
 /** German writes them as one word: "Rotwein", "Kaffeelikör", "Weizenbier" — but not "Schwein". */
 const ALCOHOL_COMPOUND = /(?:(?<!sch)wein|likor|schnaps|bier|burgunder|(?<!in)sekt)$/;
 
+/** Names of two words, which mean something else in part: "triple sec", "crème de cassis". */
+const ALCOHOL_PAIR =
+  /\btriple sec\b|\bmaraschino\b(?!.{0,3}(?:cherr|kirsch|kiraz))|\bcreme de (?:cassis|menthe|cacao|mure|violette|peche|framboise)\b/;
+
 /** Named like alcohol and without any: "ginger beer", "white wine vinegar", "0,0 % Bier". */
 const SOBER_LINE =
-  /alcohol[- ]?free|non[- ]?alcoholic|alkoholfrei|alkolsüz|\b0[.,]0\s*%|(?:ginger|root) (?:beer|ale)|malzbier|ingwerbier|zencefil birası|(?<!hard )apple cider|vinegar|essig|sirke/i;
-/** The name of a drink says that there is none in it. Only its ingredients can prove it wrong. */
-const SOBER_NAME = /alcohol[- ]?free|non[- ]?alcoholic|alkoholfrei|alkolsüz|\bvirgin\b|mocktail|\bkinder|\b0[.,]0\s*%/i;
+  /alcohol[- ]?free|non[- ]?alcoholic|alkoholfrei|alkolsuz|(?:ohne|without|no|kein) al[ck]ohol|\b0[.,]0\s*%|(?:ginger|root) (?:beer|ale)|malzbier|ingwerbier|zencefil birasi|(?<!hard )apple cider|vinegar|essig|sirke/;
+/** The name of a drink, or its place on the site, says that there is none in it. Only its ingredients can prove it wrong. */
+const CALLED_SOBER =
+  /alcohol[- ]?free|non[- ]?alcoholic|alkoholfrei|alkolsuz|(?:ohne|without|no|kein) al[ck]ohol|mocktail|\b0[.,]0\s*%/;
+const SOBER_NAME = /\bvirgin\b|\bkinder/;
+/** "Rotwein oder alkoholfreier Glühwein": of two things to choose from each counts on its own. */
+const OR = /[\s(](?:oder|or|veya|ya da|bzw\.?|alternativ\w*|wahlweise)\s/;
+
+/**
+ * Bourbon vanilla is no whiskey, "cin mısır" is popcorn, "bira mayası" yeast, a "Käseplatte" no latte, and "1 çay
+ * bardağı" a measure.
+ */
+const MISLEADING =
+  /bourbon(?=[\s-]{0,3}vanill)|(?<=vanill[a-z]{0,12}\s?[,(]\s?)bourbon|\bcin (?=misir|biber)|\bbira (?=mayas)|platten?\b|\b(?:cay|kahve) (?=bardag|kasig|fincan)|cocktail(?=[ -]?(?:tomate|wurst|kirsche|spiess|gurke|cherr))|\btatli (?=patates|eksi|biber)|\b(?:peanut|almond|cashew|nut) butter\b|\byagl?[iı] (?=sut)/g;
+const plainly = (...values: unknown[]) => textOf(values).replace(MISLEADING, ' ');
+/** "rum extract", "Rum-Aroma", "champagne vinegar": nobody mixes a drink with it. */
+const NOT_POURED = /aroma|extra[kc]t|essen[cz]|esans|flavou?r|vinegar|essig|sirke/;
 
 const DRINK_CATEGORY: readonly (readonly [Category, readonly string[]])[] = [
   ['cocktail', [...list('cocktail, kokteyl'), ...COCKTAILS]],
-  ['coffee', list('coffee, kaffee, kahve, latte, cappuccino, espresso, frappe, frappé, macchiato')],
-  ['tea', list('tea, tee, çay')],
+  ['coffee', list('coffee, kaffee, kahve, latte, cappuccino, espresso, frappe, frappé, macchiato, cold brew')],
+  ['tea', list('tea, tee, çay, =chai')],
   [
     'hot',
     list(
-      `salep, glühwein, mulled wine, hot wine, hot toddy, grog, punsch, kakao, sıcak, hot chocolate, heiße schokolade,
+      `salep, glühwein, glögg, mulled wine, hot wine, hot toddy, grog, punsch, kakao, sıcak, hot chocolate, heiße schokolade,
        golden milk, goldene milch, altın süt`,
     ),
   ],
@@ -158,19 +182,29 @@ const FOOD_CATEGORY: readonly (readonly [Category, readonly string[]])[] = [
 /** Food whatever stands beside it: a "Pizza Margarita" is not to be drunk. */
 const FOOD_NAMES = list(
   `pizza, burger, sandwich, toast, tost, lasagne, lasagna, spaghetti, nudeln, makarna, risotto, curry, köfte, kebap, kebab,
-   pilav, steak, chicken, hähnchen, tavuk, salmon, lachs, somon, schnitzel, braten, gulasch, eintopf, auflauf, marinade`,
+   pilav, steak, chicken, hähnchen, tavuk, salmon, lachs, somon, shrimp, prawn, garnelen, krabben, karides, schnitzel,
+   braten, gulasch, eintopf, auflauf, marinade`,
 );
-/** Food when it stands last: "Kakao Kremalı Pasta", "Kahve Sosu". */
+/** Food when it stands last: "Kakao Kremalı Pasta", "Kahve Sosu", "Eggnog Fudge". */
 const FOOD_LAST = list(
-  'pasta, sauce, soße, sosu, sos, glaze, glasur, jam, marmelade, reçel, reçeli, dip, creme, kreması, =eier, =eggs, =bowl',
+  `pasta, sauce, soße, sosu, sos, glaze, glasur, jam, marmelade, reçel, reçeli, konfitüre, jelly, gelee, dip, creme, =cream,
+   kreması, =eier, =eggs, =bowl, dressing, vinaigrette, chowder, =oats, =balls, kugeln, =bites, =bars, fudge, trifle,
+   pralinen, krapfen, popcorn, rosinen, cherries`,
 );
 
 /** Nobody shakes these with ice: a splash of tequila on chicken makes no cocktail. */
 const SOLID = list(
   `=butter, tereyağı, mehl, flour, =un, backpulver, baking powder, kabartma, hefe, yeast, =öl, olivenöl, oil, yağ, yağı,
    zwiebel, zwiebeln, onion, onions, soğan, knoblauch, garlic, sarımsak, chicken, hähnchen, tavuk, beef, rind, kıyma,
-   shrimp, garnelen, karides, salmon, lachs, somon, nudeln, pasta, makarna, spaghetti`,
+   shrimp, garnelen, scampi, karides, salmon, lachs, somon, bacon, speck, pork, schwein, sausage, nudeln, pasta, makarna, spaghetti, bread, brot, ekmek, =reis, =rice, pirinç, potato, potatoes, kartoffeln, patates,
+   gelierzucker, gelatine, gelatin, jelatin, löffelbiskuits, biskuit, wafers, raisins, rosinen, oats, haferflocken, yulaf`,
 );
+/** The way of cooking in the name of a dish: "Mulled Wine Poached Pears". */
+const COOKED = list('poached, pochiert, pochierte, baked, roasted, glazed, stuffed, fried, grilled, braised, gebraten, gefüllte');
+
+/** The site's own label for a dish, and for a bite between meals. */
+const MAIN_DISH = /haupt(?:gericht|speise)|main (?:course|dish)|ana yemek/;
+const SNACK = /snack|vorspeise|appeti[sz]er|starter|atistirmalik/;
 
 /**
  * In German and English the dish stands in front: "Milchshake mit Keks", "Pancakes with coffee cream".
@@ -192,10 +226,12 @@ export function classifyRecipe(
   lines: readonly string[],
   site: { category?: unknown; keywords?: unknown } = {},
 ): RecipeClass {
-  // Sweet potatoes are no dessert.
-  const plain = title.replace(/tatlı (?=patates|ekşi|biber)/gi, '');
-  const names = wordsOf(plain);
-  const own = [...names, ...wordsOf(site.category)];
+  const names = wordsOf(plainly(title));
+  /** The dish itself, without what stands beside it or in brackets: "Avocado Smoothie (Dairy-Free)". */
+  const head = wordsOf(plainly(title.replace(/\s*\([^)]*\)/g, '').replace(AND_WITH, '')));
+  const label = plainly(site.category);
+  const siteWords = wordsOf(label);
+  const own = [...names, ...siteWords];
   const ingredients = lines.map(parseIngredient);
 
   /** The food named last among the words, and where. */
@@ -210,51 +246,67 @@ export function classifyRecipe(
   // Whole names only, with a Turkish or plural ending: "şerbeti" is a drink, "şerbetli" a cake soaked in syrup.
   const drinkNameIn = (words: readonly string[]) =>
     Math.max(
-      lastMention(words, POURED_NAMES.filter((name) => /^=|\s/.test(name))),
+      lastMention(words, POURED_NAMES.filter((one) => /^=|\s/.test(one))),
       lastIndex(words, (word) =>
         POURED_NAMES.some(
-          (name) =>
-            word.endsWith(name) ||
-            (word.startsWith(name) && /^(?:s|es|n|en|[iu]|s[iu]|n[iu]n)$/.test(word.slice(name.length))),
+          (one) =>
+            word.endsWith(one) ||
+            (word.startsWith(one) && /^(?:s|es|n|en|[iu]|s[iu]|n[iu]n)$/.test(word.slice(one.length))),
         ),
       ),
     );
-  const drinkIn = (words: readonly string[]) => mentions(words, DRINK_WORDS) || drinkNameIn(words) >= 0;
-  const named = (terms: readonly string[]) => ingredients.some((i) => mentions(wordsOf(i.name), terms));
-  const poured = ingredients.some((i) => wordsOf(i.name).some((word) => SPIRITS.includes(word)));
+  const drinkIn = (words: readonly string[]) => Math.max(drinkNameIn(words), lastMention(words, DRINK_WORDS));
+  const named = (terms: readonly string[]) => ingredients.some((i) => mentions(wordsOf(plainly(i.name)), terms));
+  const poured = ingredients.some(
+    (i, n) => !NOT_POURED.test(fold(lines[n]!)) && wordsOf(plainly(i.name)).some((word) => SPIRITS.includes(word)),
+  );
   const weighed = ingredients.some((i) => i.unit === 'g' || i.unit === 'kg' || i.unit === 'lb');
-  const mixed = poured && !weighed && ingredients.length <= 9 && !named(SOLID);
+  const isCooked = named(SOLID);
+  const siteFood = foodIn(siteWords);
+  const isMeal = siteFood !== null || MAIN_DISH.test(label);
+  const mixed = poured && !weighed && ingredients.length <= 9 && !isCooked && !isMeal && !SNACK.test(label);
 
+  /** In a dish the drink only gives the taste: "Eierlikör-Gugelhupf", "Manhattan Clam Chowder". */
+  const isDish = isCooked || (isMeal && siteFood?.category !== 'breakfast') || mentions(head, COOKED);
+  const isTaste = (words: readonly string[]) => isDish && drinkIn(words) < words.length - 1;
   /** Of two things in a name the last one is the dish: a "Latte Macchiato Torte" is a cake, a "Brownie Milkshake" a drink. */
   const byName = (words: readonly string[]): Kind | null => {
     if (mentions(words, FOOD_NAMES)) return 'food';
     const food = Math.max(foodIn(words)?.at ?? -1, lastMention(words, FOOD_LAST));
     const drink = drinkNameIn(words);
-    return food > drink ? 'food' : drink >= 0 ? 'drink' : null;
+    return food > drink || (drink >= 0 && isTaste(words)) ? 'food' : drink >= 0 ? 'drink' : null;
   };
+  /** The place of a drink in the site's own label, unless a food stands behind it: "Kaffee & Kuchen". */
+  const siteDrink = drinkIn(siteWords) > (isCooked ? Infinity : (siteFood?.at ?? -1)) || (drinkIn(siteWords) >= 0 && !siteFood);
+  const isDrink =
+    mixed ||
+    siteDrink ||
+    (drinkIn(head) >= 0 && !isTaste(head)) ||
+    // "Birnen in Glühwein" is a dessert, "Muntermacher mit Kaffee" is not.
+    (drinkIn(names) >= 0 && !isDish && !weighed);
   const kind: Kind =
-    byName(wordsOf(plain.replace(AND_WITH, ''))) ??
-    byName(names) ??
-    (drinkIn(own) || mixed
-      ? 'drink'
-      : foodIn(own)
-        ? 'food'
-        : mentions(wordsOf(site.keywords), DRINK_WORDS)
-          ? 'drink'
-          : 'food');
+    byName(head) ??
+    (byName(names) === 'food' ? 'food' : null) ??
+    (isDrink ? 'drink' : null) ??
+    (!foodIn(own) && !isDish && mentions(wordsOf(plainly(site.keywords)), DRINK_WORDS) ? 'drink' : 'food');
 
-  const words = [...own, ...wordsOf(site.keywords)];
+  const words = [...own, ...wordsOf(plainly(site.keywords))];
   if (kind === 'food') {
-    const found = foodIn(wordsOf(plain.replace(AND_WITH, ''))) ?? foodIn(names) ?? foodIn(own) ?? foodIn(words);
+    const found = foodIn(head) ?? foodIn(names) ?? foodIn(own) ?? foodIn(words);
     return { kind, category: found?.category ?? 'main', alcoholic: null };
   }
   const drinkOf = (from: readonly string[]) => DRINK_CATEGORY.find(([, terms]) => mentions(from, terms))?.[0];
   const category = drinkOf(own) ?? (mixed ? 'cocktail' : undefined) ?? drinkOf(words) ?? 'cold';
-  const strong = (line: string) =>
-    !SOBER_LINE.test(line) &&
-    (/\btriple sec\b|\bmaraschino\b(?!.{0,3}(?:cherr|kirsch|kiraz))/i.test(line) ||
-      wordsOf(line).some((word) => ALCOHOL.has(word) || ALCOHOL_COMPOUND.test(word)));
-  const isSober = SOBER_NAME.test(title);
+  const strong = (text: string) =>
+    plainly(text)
+      .split(OR)
+      .some(
+        (part) =>
+          !SOBER_LINE.test(part) &&
+          (ALCOHOL_PAIR.test(part) ||
+            wordsOf(part).some((word) => ALCOHOL.has(word) || ALCOHOL_COMPOUND.test(word))),
+      );
+  const isSober = CALLED_SOBER.test(textOf([title, site.category, site.keywords])) || SOBER_NAME.test(fold(title));
   const isStrong = lines.some(strong) || (!isSober && (category === 'cocktail' || strong(title)));
   return { kind, category, alcoholic: isStrong || (isSober ? false : null) };
 }

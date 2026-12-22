@@ -265,6 +265,29 @@ describe('parseYield', () => {
     expect(parseYield({ '@type': 'QuantitativeValue', value: 12 })).toBe(12);
   });
 
+  it('counts in dozens and in words', () => {
+    expect(parseYield('One dozen')).toBe(12);
+    expect(parseYield('about 2 dozen cookies')).toBe(24);
+    expect(parseYield('half a dozen')).toBe(6);
+    expect(parseYield('2 Dutzend')).toBe(24);
+    expect(parseYield('Yarım düzine')).toBe(6);
+    expect(parseYield('Four servings')).toBe(4);
+    expect(parseYield('vier Portionen')).toBe(4);
+    expect(parseYield('dört kişilik')).toBe(4);
+  });
+
+  it('counts the people or the pieces, and not the cakes or the size of the tin', () => {
+    expect(parseYield('1 Blech (20 Stück)')).toBe(20);
+    expect(parseYield('1 loaf, 12 slices')).toBe(12);
+    expect(parseYield('12 muffins')).toBe(12);
+    for (const value of ['1 cake', '2 loaves', '1 Kuchen (26er Springform)', '9-inch pie', '9x13 inch pan', '750 g']) {
+      expect(parseYield(value), value).toBeNull();
+    }
+    // Some plugins repeat the number on its own.
+    expect(parseYield(['500', '500 g'])).toBeNull();
+    expect(parseYield(['6', '6 servings (500 g)'])).toBe(6);
+  });
+
   it('is null when nothing is said', () => {
     for (const value of [undefined, null, '', 'a loaf', 0, -3, NaN, [], ['some']]) {
       expect(parseYield(value)).toBeNull();

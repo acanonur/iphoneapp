@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inSteps, minutesIn, stepsFromText, stepsToText } from '../src/logic/steps';
+import { inSteps, minutesAt, minutesIn, stepsFromText, stepsToText } from '../src/logic/steps';
 import type { Step } from '../src/model/types';
 
 describe('minutesIn', () => {
@@ -28,7 +28,20 @@ describe('minutesIn', () => {
       '1 Stunde und 20 Minuten': 80,
       '1:30 Std.': 90,
       '1h30': 90,
+      '1 hour 30': 90,
+      '1 hour, 30 minutes': 90,
       '1 hour 2 eggs': 60,
+      'Bake for 1 hour, 350°F': 60,
+      'Bake for 1 hour. 30 minutes before the end, add the cream.': 60,
+    });
+  });
+
+  it('reads the cards that say every unit twice, once for screen readers', () => {
+    all({
+      '1 hour hr 30 minutes mins': 90,
+      '1 hour hour 30 minutes minutes': 90,
+      '1 Stunde Std. 30 Minuten Min.': 90,
+      '2 saat sa 15 dakika dk': 135,
     });
   });
 
@@ -46,6 +59,8 @@ describe('minutesIn', () => {
       'one and a half hours': 90,
       '1 1/2 hours': 90,
       '1½ hours': 90,
+      '1-1/2 hours': 90,
+      '1-1/4 hours + cooling': 75,
       'a quarter of an hour': 15,
       'twenty-five minutes': 25,
       'for a minute': 1,
@@ -87,6 +102,39 @@ describe('minutesIn', () => {
       '12 saat': 720,
       '48 saat': undefined,
     });
+  });
+});
+
+describe('minutesAt', () => {
+  it('reads the time right behind a label, where a clock needs no unit', () => {
+    const behind = (text: string) => [text, minutesAt(text)];
+    expect(
+      [
+        ': 1:30',
+        ' 0:20',
+        ': 1:15 Std.',
+        ': ca. 20 Min.',
+        ' about 2 hours',
+        ': eine Stunde',
+        ': an hour',
+        ' 2-2 1/2 Std.',
+      ].map(behind),
+    ).toEqual([
+      [': 1:30', 90],
+      [' 0:20', 20],
+      [': 1:15 Std.', 75],
+      [': ca. 20 Min.', 20],
+      [' about 2 hours', 120],
+      [': eine Stunde', 60],
+      [': an hour', 60],
+      [' 2-2 1/2 Std.', 120],
+    ]);
+  });
+
+  it('takes nothing that stands further on, no time of day and no bare number', () => {
+    for (const text of [' the cake for 20 minutes', ': 8:30 am', ': 12:00 Uhr', ': 45', '', ': 4 servings']) {
+      expect(minutesAt(text), text).toBeUndefined();
+    }
   });
 });
 
@@ -136,6 +184,12 @@ describe('inSteps', () => {
     const block =
       '1. İrmiği orta ateşte tereyağıyla birlikte rengi güzelce dönene kadar sürekli karıştırarak kavurun. 2. Şekeri ve ılık sütü azar azar ekleyip suyunu tamamen çekene kadar kısık ateşte pişirin. 3. Ilık olarak kâselere paylaştırın, üzerine tarçın serpip servis edin.';
     expect(inSteps([block]).map((step) => step.slice(0, 9))).toEqual(['1. İrmiği', '2. Şekeri', '3. Ilık o']);
+  });
+
+  it('does not end a sentence at a shortened measure', () => {
+    const block =
+      'Whisk the eggs with 2 tbsp. Sugar goes in last, a spoon at a time, until the mixture is thick and pale and leaves a ribbon. Fold in approx. 200 g of the flour and rest the dough. Bake the cake until a skewer comes out clean.';
+    expect(inSteps([block]).filter((step) => /(?:tbsp|approx)\.$/.test(step))).toEqual([]);
   });
 
   it('cuts a paragraph that fills the screen, also between other steps', () => {

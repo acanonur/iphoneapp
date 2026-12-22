@@ -248,6 +248,15 @@ describe('displayQuantity', () => {
     expect(displayQuantity({ qty: 360, unit: 'ml' }, { ...metric, system: 'us' })).toEqual({ text: '1½', qty: 1.5, unit: 'cup' });
   });
 
+  it('measures small amounts in US units with what a cook has: a scale in grams, or spoons', () => {
+    const us = { ...metric, system: 'us' } as const;
+    expect(displayQuantity({ qty: 2, unit: 'g' }, us)).toEqual({ text: '2', qty: 2, unit: 'g' });
+    expect(displayQuantity({ qty: 10, unit: 'ml' }, us)).toEqual({ text: '2', qty: 2, unit: 'tsp' });
+    expect(displayQuantity({ qty: 15, unit: 'ml' }, us)).toEqual({ text: '1', qty: 1, unit: 'tbsp' });
+    // Behind a bar there are ounces for that.
+    expect(displayQuantity({ qty: 2, unit: 'cl' }, us).unit).toBe('floz');
+  });
+
   it('grows grams into kilograms when scaled far enough', () => {
     expect(displayQuantity({ qty: 400, unit: 'g' }, { ...metric, factor: 3, lang: 'tr' })).toEqual({ text: '1,2', qty: 1.2, unit: 'kg' });
   });

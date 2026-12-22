@@ -71,6 +71,8 @@ export function convertAmount(amount: Amount, system: UnitSystem): Amount {
   if (grams !== undefined) {
     const total = qty * grams;
     if (system === 'metric') return total >= 1000 ? { qty: total / 1000, unit: 'kg' } : { qty: total, unit: 'g' };
+    // No kitchen scale shows 2 g of salt in quarters of an ounce.
+    if (total < 14) return { qty: total, unit: 'g' };
     const ounces = total / 28.3495;
     return ounces >= 16 ? { qty: ounces / 16, unit: 'lb' } : { qty: ounces, unit: 'oz' };
   }
@@ -84,6 +86,7 @@ export function convertAmount(amount: Amount, system: UnitSystem): Amount {
     }
     // Two ounces of gin are not a quarter of a cup.
     const isBar = unit === 'cl' || unit === 'floz';
+    if (!isBar && total < 30) return total < 15 ? { qty: total / 5, unit: 'tsp' } : { qty: total / 15, unit: 'tbsp' };
     return total < (isBar ? 240 : 60) ? { qty: total / 30, unit: 'floz' } : { qty: total / 240, unit: 'cup' };
   }
 

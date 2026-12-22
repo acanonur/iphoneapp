@@ -64,6 +64,11 @@ describe('fold', () => {
     expect(fold('Jalapeño\tpiña')).toBe('jalapeno pina');
   });
 
+  it('reads a straight and a curly apostrophe alike, for phones type the curly one', () => {
+    expect(fold('Grandma’s Soup')).toBe("grandma's soup");
+    expect(fold('Elif‘in Tarhanası')).toBe("elif'in tarhanasi");
+  });
+
   it('folds blank text to nothing', () => {
     expect(fold('')).toBe('');
     expect(fold('   ')).toBe('');

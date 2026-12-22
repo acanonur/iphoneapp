@@ -30,11 +30,14 @@ function withDigits(text: string): string {
       .replace(/\b(?:eine[rn]?\s+)?(drei)?viertelstunden?\b/g, (_, three?: string) => (three ? '45 min' : '15 min'))
       .replace(/\b(?:a\s+)?(half|quarter)\s+(?:of\s+)?(?:an?\s+)?(?=hour|minute)/g, (_, part: string) => `${WORDS[part]} `)
       .replace(/\b(\d+)\s*h\s*(\d\d)\b/g, '$1 h $2')
+      // "1 hour hr 30 minutes mins", "1 Stunde Std. 30 Minuten Min.": some recipe cards say it once more for screen readers.
+      .replace(/\b(hours?|stunden?|saat)\s+(?:hours?|hrs?|h|stdn?|stunden?|saat|sa)\b\.?/g, '$1')
       .replace(/\beine[rn]?\s+(?=(?:halbe[nr]?|viertel|dreiviertel)\b)/g, '')
       .replace(TENS, (_, tens: string, ones: string) => String(WORDS[tens]! + WORDS[ones]!))
       .replace(WORD, (word) => String(WORDS[word]))
-      .replace(/(\d+)?\s*([½¼¾⅓⅔])/g, (_, whole: string | undefined, part: string) => ` ${Number(whole ?? 0) + FRACTIONS[part]!}`)
-      .replace(/\b(?:(\d+)\s+)?([1-9])\/([2-9])\b/g, (_, whole: string | undefined, top: string, bottom: string) =>
+      // American magazines put a hyphen in between: "1-1/2 hours".
+      .replace(/(\d+)?\s*-?\s*([½¼¾⅓⅔])/g, (_, whole: string | undefined, part: string) => ` ${Number(whole ?? 0) + FRACTIONS[part]!}`)
+      .replace(/\b(?:(\d+)(?:\s+|-))?([1-9])\/([2-9])\b/g, (_, whole: string | undefined, top: string, bottom: string) =>
         String(Number(whole ?? 0) + Number(top) / Number(bottom)),
       )
       // "1 buçuk", "1 and a half", "2 und eine halbe": by now "1 bucuk", "1 and 1 0.5".
@@ -45,27 +48,42 @@ function withDigits(text: string): string {
 const NUMBER = '\\d+(?:[.,]\\d+)?';
 const HOUR = 'hours?|hrs?|h|stunden?|stdn?|saat\\w*|sa';
 const MINUTE = 'minut\\w*|mins?|dakk?i?ka\\w*|dk|dak';
+/** The 30 of "1 saat 30 dakika" and "1 hour 30", but not of "1 hour, 350°F" or "1 hour. 30 minutes before …"; "on a rack" is "10 1 rack" by now. */
+const AND_MINUTES = `(?<!(?:hours?|stunden?|saat)\\.)\\s*(?:,|and|und|ve)?\\s*(\\d+)(?:\\s*(?:${MINUTE})\\b|(?<=\\D[1-5]?\\d)(?![\\d/%'’–—-]|[.,]\\d|\\s*(?:[\\d°º%–—-]|\\p{L})))`;
 const DURATION = new RegExp(
   // "every 5 minutes" says how often and "within an hour" how soon, not how long.
   `(\\b(?:every|each|alle|her|within|innerhalb|binnen)\\s+)?(?<![\\d.,/])(?:(\\d+):(\\d\\d)|(${NUMBER}))` +
     `(?:\\s*(?:-|–|—|to|bis|ila|or|oder|veya|ya da)\\s*${NUMBER})?\\s*-?\\s*(?:(${HOUR})|(?:${MINUTE}))\\b(?!-?milch)\\.?` +
-    `(\\s+(?:and|und)\\s+(?:1\\s+)?0\\.5\\b)?(?:\\s*(?:,|and|und|ve)?\\s*(\\d+)\\s*(?:(?:${MINUTE})\\b|(?![\\d.,]|\\s*\\p{L})))?(\\s+(?:1|arayla|icinde)\\b)?`,
+    `(\\s+(?:and|und)\\s+(?:1\\s+)?0\\.5\\b)?(?:${AND_MINUTES})?(\\s+(?:1|arayla|icinde)\\b)?`,
   'gu',
 );
 const DAY = 24 * 60;
 
-/** The first length of time a step mentions, in whole minutes: "1 saat 30 dakika" -> 90. The lower end of a range. */
-export function minutesIn(text: string): number | undefined {
-  for (const match of withDigits(text).matchAll(DURATION)) {
+/** Every length of time in a text with digits, and where it stands. */
+function* durationsIn(digits: string): Generator<{ at: number; minutes: number }> {
+  for (const match of digits.matchAll(DURATION)) {
     const [all, other, clockHours, clockMinutes, amount, hours, half, extra, after] = match;
     // Turkish says the same behind it: "5 dakikada bir", "10 dakika arayla", "1 saat içinde".
     if (other || (after && (!/1$/.test(after) || /(?:dakikada|saatte)\s+1$/.test(all)))) continue;
     let minutes = clockHours ? Number(clockHours) * 60 + Number(clockMinutes) : Number(amount!.replace(',', '.'));
     if (!clockHours && hours) minutes = (minutes + (half ? 0.5 : 0)) * 60;
     if (hours && extra) minutes += Number(extra);
-    if (minutes >= 1 && minutes <= DAY) return Math.round(minutes);
+    if (minutes >= 1 && minutes <= DAY) yield { at: match.index, minutes: Math.round(minutes) };
   }
+}
+
+/** The first length of time a step mentions, in whole minutes: "1 saat 30 dakika" -> 90. The lower end of a range. */
+export function minutesIn(text: string): number | undefined {
+  for (const { minutes } of durationsIn(withDigits(text))) return minutes;
   return undefined;
+}
+
+/** The time a text begins with, as behind "Cook time:", where "1:30" needs no unit. */
+export function minutesAt(text: string): number | undefined {
+  const digits = withDigits(text).replace(/^(?:(?:ca|circa|approx)\b\.?|(?:etwa|ungefahr|about|around|yaklasik)\b|[\s:~=–-])+/, '');
+  for (const { at, minutes } of durationsIn(digits)) if (at === 0) return minutes;
+  const clock = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?(?![\d:]|\s*(?:[ap]\.?m\b|uhr))/.exec(digits);
+  return clock ? Number(clock[1]) * 60 + Number(clock[2]) || undefined : undefined;
 }
 
 /** "1. Peel the onion", "• Peel the onion" — but not "1.5 cups" or "-18 °C". */
@@ -92,7 +110,7 @@ export function stepsFromText(text: string, previous: readonly Step[], lang: Lan
 
 /** "ca.", "z. B.", "2.": a full stop that ends no sentence. */
 const ABBREVIATED =
-  /(?:^|[\s(])(?:ca|min|std|stdn|sek|sec|ggf|evtl|evt|bzw|etc|usw|vb|vs|max|mind|inkl|nr|no|approx|hrs?|tbsp|tsp|oz|lb|gr|kg|ml|el|tl|msp|pck|yk|tk|çk|sb|dk|sn|örn|yakl|yaklaşık|dr|\p{L}|\d{1,2})\.$/iu;
+  /(?:^|[\s(])(?:ca|min|std|stdn|sek|sec|ggf|evtl|evt|bzw|etc|usw|vb|vs|max|mind|inkl|nr|no|approx|hrs?|tbsp|tsp|oz|lbs?|gr|kg|ml|el|tl|msp|pck|pkg|pkt|stk|bd|gestr|geh|gem|ger|getr|ital|mittl|yk|tk|çk|sb|dk|sn|örn|yakl|yaklaşık|dr|\p{L}|\d{1,2})\.$/iu;
 /** A single step shorter than this is one thing to do: "Shake with ice. Strain. Garnish." */
 const SHORT = 200;
 /** Longer than this, a step does not fit on the screen in cook mode, however its author meant it. */

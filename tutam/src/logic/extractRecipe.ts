@@ -118,6 +118,18 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
     }
     return false;
   };
+  /** "Salt and freshly ground black pepper to taste": a long line without an amount, in the middle of the list or at its end. */
+  const isInside = (i: number) =>
+    !lines[i]!.blankBefore &&
+    !/[.!:]$/.test(lines[i]!.text) &&
+    wordCount(lines[i]!.text) <= 16 &&
+    (foodAhead(i + 1, 1) || closed(i + 1));
+  /** Under a heading: does the list, or the method, go on behind this line? */
+  const goesOn = (i: number) => {
+    const next = kinds.slice(i + 1).find((k) => k !== 'chat' && !(k === 'name' && state === 'steps'));
+    if (state === 'steps') return stepsHeaded && next === 'do';
+    return state === 'food' && headed && (next === 'food' || next === 'name');
+  };
   /** Bare names from here on: how many before something else comes? */
   const namesFrom = (from: number) => {
     let n = 0;
@@ -263,12 +275,20 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
         break;
       case 'size':
         break;
-      case 'noise':
+      case 'noise': {
+        // "(Der Teig ist recht fest.)" is a remark, not the end of the list or the method.
+        const last = state === 'steps' ? steps.length - 1 : ingredients.length - 1;
+        if (/^\(.*\)[.!]?$/.test(l.text) && last >= 0 && !over && goesOn(i)) {
+          if (state === 'steps') steps[last]!.text += ` ${l.text}`;
+          else ingredients[last] += ` ${l.text}`;
+          break;
+        }
         if ((state === 'food' && ingredients.length >= 3) || (state === 'steps' && steps.length && !stepsHeaded))
           state = 'between';
         if (steps.length) over = true;
         if (ingredients.length >= 2 && LINK.test(l.text)) gap = true;
         break;
+      }
       case 'component':
         if (
           state === 'steps' &&
@@ -455,7 +475,7 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
           !/\?$/.test(l.text) &&
           ((headed && describes(l.text)) ||
             (headed &&
-              (l.bullet || leadingAmount(l.f)) &&
+              (l.bullet || leadingAmount(l.f) || isInside(i)) &&
               !CHATTY.test(l.f) &&
               !/(?:^|[^a-z])(?:du|dich|dir|euch|you|your|siz)(?![a-z])/.test(l.f)) ||
             (kinds[i - 1] === 'component' && !commands(l.text) && l.text.split(',').length >= 3))

@@ -18,6 +18,8 @@ export function fold(text: string): string {
     text
       // Turkish i's first: 'İ'.toLowerCase() is "i" plus a combining dot, and 'I' must not become 'ı'.
       .replace(/[İIı]/g, 'i')
+      // An iPhone types "Grandma’s" where a web page has "Grandma's".
+      .replace(/[’‘ʼ´`]/g, "'")
       .toLowerCase()
       .replace(/ß/g, 'ss')
       .replace(/æ/g, 'ae')

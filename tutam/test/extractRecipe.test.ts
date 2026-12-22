@@ -154,6 +154,87 @@ Link zum Topf in der Bio`)?.steps,
     ]);
   });
 
+  it('goes on behind a remark in brackets, and keeps it with the line above', () => {
+    expect(
+      extractRecipe(`Semolina cake
+
+Ingredients
+1 cup butter
+(2 sticks, soft)
+2 cups semolina
+(fine, not coarse)
+1 cup milk
+Vanilla
+
+Method
+Beat the butter until it is pale.
+Stir in the semolina and the milk.
+(The batter will be quite thin.)
+Pour it into a tin.
+Bake for 35 minutes.`),
+    ).toMatchObject({
+      ingredients: ['1 cup butter (2 sticks, soft)', '2 cups semolina (fine, not coarse)', '1 cup milk', 'Vanilla'],
+      steps: [
+        'Beat the butter until it is pale.',
+        'Stir in the semolina and the milk. (The batter will be quite thin.)',
+        'Pour it into a tin.',
+        'Bake for 35 minutes.',
+      ],
+    });
+  });
+
+  it('keeps long lines without an amount in the list', () => {
+    expect(
+      extractRecipe(`Mercimekli börek
+
+Malzemeler
+2 yumurta
+1 su bardağı yeşil mercimek
+Aldığı kadar un (yaklaşık 4 su bardağı kadar un gerekir)
+Tuz ve isteğe göre taze çekilmiş karabiber
+
+Yapılışı
+Mercimeği haşlayıp süzün.
+Hamuru yoğurup açın.
+Mercimeği yayıp sarın ve 40 dakika pişirin.`)?.ingredients,
+    ).toEqual([
+      '2 yumurta',
+      '1 su bardağı yeşil mercimek',
+      'Aldığı kadar un (yaklaşık 4 su bardağı kadar un gerekir)',
+      'Tuz ve isteğe göre taze çekilmiş karabiber',
+    ]);
+  });
+
+  it('keeps a step that says a thing twice, or sounds like an advertisement', () => {
+    const steps = [
+      'Zwiebeln schälen und würfeln, Möhren schälen und würfeln, Lauch waschen und würfeln.',
+      'Alles 5 Minuten andünsten.',
+      'Turn on the broiler for the last 2 minutes.',
+      'Hamuru 4 eşit parçaya paylaştırın.',
+      'Kalıbı önceden ısıtılmış fırına gönderin.',
+      'Pişerken fırınınızı takip edin.',
+      'Die Oberfläche mit einem Messer markieren.',
+      'Danach folgt die Sauce mit 100 ml Sahne.',
+      'Cover with a cloth (see below).',
+      'Mit Salz und Pfeffer würzen und servieren.',
+    ];
+    const recipe = extractRecipe(
+      `Gemüsepfanne\n\nZutaten\n2 Zwiebeln\n3 Möhren\n1 Stange Lauch\n2 EL Öl\n\nZubereitung\n${steps.join('\n')}`,
+    );
+    expect(recipe?.steps).toEqual(steps);
+  });
+
+  it.each([
+    ['Prep: 20 mins\nCook: 1 hr 30 mins', 110, 20],
+    ['Cook Time: 1 hour hour 15 minutes minutes', 75, 0],
+    ['Vorbereitungszeit: 20 Min.\nKochzeit: 1 Std. 30 Min.', 110, 20],
+    ['Hazırlık: 15 dk\nPişirme: 1 saat 20 dakika', 95, 15],
+    ['Total time: 1 hour 45', 105, 0],
+  ])('reads the times of a copied card: %s', (times, minutes, prepMinutes) => {
+    const text = `Stew\n${times}\n\nIngredients\n500 g beef\n2 onions\n1 l stock\n\nMethod\nBrown the beef.\nAdd the rest and simmer.`;
+    expect(extractRecipe(text)).toMatchObject({ minutes, prepMinutes });
+  });
+
   it('gives the list when the method is only in the video', () => {
     const recipe = extractRecipe(`Cevizli havuçlu kek 🥕
 

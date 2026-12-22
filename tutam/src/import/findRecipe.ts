@@ -224,6 +224,16 @@ function origin(text: string): string | null {
 
 /** Never throws: what goes wrong comes back as a problem to show. */
 export async function findRecipe(brought: Brought, load: LoadPage): Promise<Found> {
+  try {
+    return await find(brought, load);
+  } catch {
+    // Nothing is known to end here. Should some page manage it, its link is still worth keeping.
+    const { title = '', text = '' } = brought;
+    return { draft: null, title, source: sourceOf(brought), platform: 'web', text, problems: ['nothing'] };
+  }
+}
+
+async function find(brought: Brought, load: LoadPage): Promise<Found> {
   const text = brought.text?.trim() ?? '';
   const title = brought.title?.trim() ?? '';
   const link = linkOf(brought);

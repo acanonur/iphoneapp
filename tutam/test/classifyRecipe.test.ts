@@ -7,8 +7,9 @@ const of = (title: string, site: { category?: unknown; keywords?: unknown } = {}
 
 describe('food or drink', () => {
   it('finds drinks from keywords, as a string or a list', () => {
-    expect(of('Flat white', { keywords: 'Kaffee, Frühstück' })).toMatchObject({ kind: 'drink', category: 'coffee' });
-    expect(of('Pfefferminz', { keywords: ['Getränke', 'Eistee'] })).toMatchObject({ kind: 'drink', category: 'tea' });
+    const milk = ['1 Espresso', '150 ml Milch'];
+    expect(of('Flat white', { keywords: 'Kaffee, Frühstück' }, milk)).toMatchObject({ kind: 'drink', category: 'coffee' });
+    expect(of('Pfefferminz', { keywords: ['Getränke', 'Eistee'] }, ['1 l Wasser'])).toMatchObject({ kind: 'drink', category: 'tea' });
     expect(of('Green', { category: ['Smoothie'] })).toMatchObject({ kind: 'drink', category: 'cold' });
   });
 
@@ -38,6 +39,31 @@ describe('food or drink', () => {
     // A cake soaked in syrup is not a drink, and rum in a dough does not make one.
     expect(of('Şerbetli Kek', {}, ['3 yumurta', '500 g un']).kind).toBe('food');
     expect(of('Topf', {}, ['500 g Mehl', '2 EL Rum']).kind).toBe('food');
+  });
+});
+
+describe('a dish that tastes of a drink', () => {
+  const DOUGH = ['250 g Mehl', '3 Eier'];
+  it.each([
+    ['Rotweinkuchen', [...DOUGH, '125 ml Rotwein'], 'baking'],
+    ['Latte Macchiato Torte', [...DOUGH, '200 ml Espresso'], 'baking'],
+    ['Tea Loaf Cake', ['250 g flour', '200 ml strong tea'], 'baking'],
+    ['Matcha Cookies', ['250 g flour', '2 tbsp matcha'], 'baking'],
+    ['Bira Mayalı Ekmek', ['500 g un', '1 paket bira mayası'], 'baking'],
+    ['Ayran Çorbası', ['2 su bardağı ayran', '1 çay bardağı buğday'], 'soup'],
+    ['Kahve Soslu Muhallebi', ['1 litre süt', '2 yemek kaşığı kahve'], 'dessert'],
+    ['Old Fashioned Caramel Frosting', ['1 stick butter', '2 cups sugar', '1 cup milk'], undefined],
+    ['Penne alla Vodka', ['400 g penne', '100 ml vodka'], 'main'],
+    ['Beer Can Chicken', ['1 chicken', '1 can beer'], 'main'],
+    ['Schweinebraten mit Biersauce', ['1 kg Schweinebraten', '500 ml Bier'], 'main'],
+    ['Lachs mit Sekt-Senf-Soße', ['4 Lachsfilets', '100 ml Sekt'], 'main'],
+  ])('%s', (title, lines, category) => {
+    const found = of(title, {}, lines);
+    expect(found).toMatchObject({ kind: 'food', alcoholic: null, ...(category ? { category } : {}) });
+  });
+
+  it('believes the site that calls it food', () => {
+    expect(of('Espresso Affogato', { category: 'Dessert' }, ['1 Espresso', '2 Kugeln Vanilleeis']).kind).toBe('food');
   });
 });
 
@@ -81,6 +107,22 @@ describe('alcohol', () => {
     expect(drink('Alkolsüz kokteyl', 'nar suyu', 'soda')).toBe(false);
     // The name is not believed over the list.
     expect(drink('Virgin Mojito', '4 cl white rum', 'soda')).toBe(true);
+  });
+
+  it('is found under more names', () => {
+    for (const line of ['2 cl Maraschino', '30 ml crème de cassis', '1 Flasche Weißwein', '1 shot of rum', '4 cl Limoncello', '1 bardak kırmızı şarap']) {
+      expect(drink('Getränk', line, '200 ml Soda'), line).toBe(true);
+    }
+  });
+
+  it('is there when only the other choice has none', () => {
+    expect(drink('Punsch', '500 ml Rotwein oder alkoholfreier Rotwein', '2 Orangen')).toBe(true);
+    expect(drink('Punsch', '500 ml alkoholfreier Rotwein', '2 Orangen')).not.toBe(true);
+  });
+
+  it('is not seen in what is only called like a drink', () => {
+    expect(drink('Vanillemilch', '1 TL Vanille (Bourbon)', '250 ml Milch')).toBeNull();
+    expect(drink('Limonata', '1 su bardağı su', '2 limon', 'cin biberi')).toBeNull();
   });
 
   it('is never said about food', () => {
