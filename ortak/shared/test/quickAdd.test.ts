@@ -68,8 +68,8 @@ describe('what stays a to-do, with every word', () => {
       'Fotos 20.08.2019 sortieren', 'Oma 2.10.45', 'renew passport 2025', 'yesterday', 'dentist yesterday 3pm', 'Zahnarzt gestern 15 Uhr',
       'dün 15:00 dişçi', 'dün akşam yemek', 'dinner last night 8pm', 'call last monday 10am', 'letzten Freitag 20 Uhr Essen',
       'geçen cuma 20:00 yemek', 'two days ago 3pm', 'vor 2 Tagen um 15 Uhr', 'iki gün önce 15:00', 'concert 20.12.2026 20:00',
-      'photo 2019-12-24 18:30', 'dentist 15-Dec-2026 3pm', 'concert december 20, 2026 8pm', 'dentist monday 21/12/2026 3pm', 'Ihr Termin: Montag, 14.12.2026, 9 Uhr',
-      'Randevunuz: 14.12.2026 Pazartesi 09:00', 'Mon 21 Dec dentist 3pm', 'Monday December 21 dentist 3pm',
+      'photo 2019-12-24 18:30', 'dentist 15-Dec-2026 3pm', 'concert december 20, 2026 8pm', 'dentist monday 21/12/2026 3pm',
+      'Ihr Termin: Montag, 14.12.2026, 9 Uhr', 'Randevunuz: 14.12.2026 Pazartesi 09:00', 'Mon 21 Dec dentist 3pm', 'Monday December 21 dentist 3pm',
       'fridge broken since friday', 'krank seit Montag 8 Uhr', 'no internet since 3pm', 'geschlossen seit 1.12.',
       'Quittung von letztem Freitag', 'vorigen Montag Zahnarzt',
     ],
@@ -158,7 +158,7 @@ describe('times', () => {
       'every day 8am pills': 'every day pills | Wed 23 Dec 08:00-09:00',
       'Wochenendeinkauf 10 Uhr': 'Wochenendeinkauf | Tue 22 Dec 10:00-11:00',
       'Dünger kaufen 10 Uhr': 'Dünger kaufen | Tue 22 Dec 10:00-11:00',
-      'Fr. Müller um 10': 'Fr. Müller | Tue 22 Dec 10:00-11:00',
+      'Fr. Deniz um 10': 'Fr. Deniz | Tue 22 Dec 10:00-11:00',
       'Do homework 18:00': 'Do homework | Tue 22 Dec 18:00-19:00',
       'doğum günü 15:00': 'doğum günü | Tue 22 Dec 15:00-16:00',
     });
@@ -451,11 +451,11 @@ describe('days', () => {
       'Urlaub von 3.01 bis 10.01': 'Urlaub von 3.01 bis 10.01 | Sun 03 Jan 2027',
       'Urlaub vom 3. bis zum 10. Januar': 'Urlaub vom 3. bis zum 10. Januar | Sun 03 Jan 2027',
       '3 ile 10 ocak arası tatil': '3 ile 10 ocak arası tatil | Sun 03 Jan 2027',
+      'course dec 23 to 3rd of january': 'course dec 23 to 3rd of january | Wed 23 Dec',
       // It begins in December, which is not what it says.
       'trip from 28 to 2 january': 'to-do',
       'Urlaub 28.-2.1.': 'to-do',
       // Here the month has a day of its own.
-      'course dec 23 to 3rd of january': 'course dec 23 to 3rd of january | Wed 23 Dec',
       'work from 9 to 5 dec 28': 'work | Mon 28 Dec 09:00-17:00',
       'Handwerker von 8 bis 12 am 4. Januar': 'Handwerker | Mon 04 Jan 2027 08:00-12:00',
       'um 8 bis 10 Uhr Mai anrufen': 'Mai anrufen | Wed 23 Dec 08:00-10:00',
