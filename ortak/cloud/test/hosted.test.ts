@@ -110,14 +110,18 @@ describe('a project that has gone to sleep', () => {
   it('is brought up to date when an older version made it', async () => {
     const ada = await start();
     await write(ada.token, 'Boiler');
+    await write(ada.token, 'Secret');
     const sql = await storage(ada.id);
     await sql.exec('ALTER TABLE notes DROP COLUMN linked_event_id');
+    await sql.exec('ALTER TABLE users DROP COLUMN attempt_hash');
+    // Deleted records used to keep what they said.
+    await sql.exec("UPDATE notes SET deleted = 1 WHERE id = 'Secret'");
     await sql.exec("UPDATE meta SET value = '1' WHERE key = 'schema_version'");
     await sleep(ada.id);
 
     expect((await write(ada.token, 'Radiators')).status).toBe(200);
     const { body } = await request('GET', '/api/sync', { token: ada.token });
-    expect(body.changes.notes.map((note: any) => note.title)).toEqual(['Boiler', 'Radiators']);
+    expect(body.changes.notes.map((note: any) => note.title)).toEqual(['Boiler', '', 'Radiators']);
     expect(await sql.exec("SELECT value FROM meta WHERE key = 'schema_version'")).toEqual([{ value: String(SCHEMA_VERSION) }]);
   });
 });
@@ -154,6 +158,25 @@ describe('leaving nothing behind', () => {
       expect((await request('POST', '/api/spaces/join', { body: { inviteCode: ada.code, userName: 'X' } })).status).toBe(404);
     }
     expect(await tables(ada.id)).toEqual([]);
+  });
+
+  it('has one project, not two, for a phone that never got the first answer', async () => {
+    const before = await projects();
+    const body = { spaceName: 'Home', userName: 'Ada', attempt: `try-${before.length}` };
+    const lost = await request('POST', '/api/spaces', { body });
+    await sleep(lost.body.space.id);
+    const { body: ada } = await request('POST', '/api/spaces', { body });
+    expect(ada.space.id).toBe(lost.body.space.id);
+    expect(await projects()).toHaveLength(before.length + 1);
+
+    expect((await write(ada.token, 'Boiler')).status).toBe(200);
+    // Now that Ada is in it, the same request leads nowhere.
+    const again = await request('POST', '/api/spaces', { body });
+    expect([again.status, again.body.error]).toEqual([409, 'conflict']);
+    expect((await write(ada.token, 'Radiators')).status).toBe(200);
+
+    await request('DELETE', '/api/me', { token: ada.token });
+    expect(await tables(ada.space.id)).toEqual([]);
   });
 
   it('does not begin a project that is then refused', async () => {

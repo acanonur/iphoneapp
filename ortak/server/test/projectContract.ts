@@ -112,6 +112,47 @@ export function projectContract(host: HostUnderTest): void {
       const extra = await host.request('POST', '/api/spaces/join', { body: { inviteCode: code, userName: 'One more' } });
       expect([extra.status, extra.body.error]).toEqual([409, 'project_full']);
     });
+
+    it('lets a phone try again without making two people of its owner', async () => {
+      const ada = await start();
+      const attempt = `try-${ada.id}`;
+      const enter = (userName: string) =>
+        host.request('POST', '/api/spaces/join', { body: { inviteCode: ada.code, userName, attempt } });
+
+      // The first two answers never arrive.
+      const [first, , third] = [await enter('Deniz'), await enter('Deniz'), await enter('Deniz K.')];
+      expect(third.status).toBe(201);
+      expect(third.body.user).toMatchObject({ id: first.body.user.id, name: 'Deniz K.', color: first.body.user.color });
+      expect(names(await pull(ada))).toEqual(['Ada', 'Deniz K.']);
+      expect((await host.request('GET', '/api/me', { token: first.body.token })).status).toBe(401);
+
+      // Once their phone has shown up, that attempt opens nothing any more.
+      expect((await host.request('GET', '/api/me', { token: third.body.token })).status).toBe(200);
+      const later = await enter('Somebody');
+      expect(later.body.user.id).not.toBe(first.body.user.id);
+      expect((await host.request('GET', '/api/me', { token: third.body.token })).status).toBe(200);
+    });
+
+    it('lets them try again even if they were the last to fit in', async () => {
+      const { code } = await start();
+      for (let i = 0; i < 18; i++) await join(code, `Person ${i}`);
+      const body = { inviteCode: code, userName: 'Last', attempt: `try-${code}` };
+      expect((await host.request('POST', '/api/spaces/join', { body })).status).toBe(201);
+      expect((await host.request('POST', '/api/spaces/join', { body })).status).toBe(201);
+      const other = await host.request('POST', '/api/spaces/join', { body: { ...body, attempt: `other-${code}` } });
+      expect(other.status).toBe(409);
+    });
+
+    it('starts one project for a phone that has to ask twice', async () => {
+      const body = { spaceName: 'Home', userName: 'Ada', attempt: `try-${(await start()).id}` };
+      const lost = await host.request('POST', '/api/spaces', { body });
+      const { status, body: ada } = await host.request('POST', '/api/spaces', { body });
+      expect(status).toBe(201);
+      expect(ada.space).toEqual(lost.body.space);
+      expect(names(await pull(ada))).toEqual(['Ada']);
+      await join(ada.space.inviteCode);
+      expect((await host.request('POST', '/api/spaces', { body: { ...body, attempt: 'a b' } })).status).toBe(400);
+    });
   });
 
   describe('keeping in step', () => {
@@ -274,6 +315,34 @@ export function projectContract(host: HostUnderTest): void {
       expect(news.changes.notes).toMatchObject([{ id: 'from-deniz', deleted: true, title: '' }]);
       expect(news.changes.tasks).toMatchObject([{ id: 't1', deleted: true }]);
       expect((await pull(ada)).changes.notes.find((n: { id: string }) => n.id === 'from-ada').title).toBe('Mine');
+    });
+
+    it('leaves the others a ledger they have entered something in', async () => {
+      const ada = await start();
+      const deniz = await join(ada.code);
+      const row = (id: string, fields: object) => ({ id, updatedAt: tick(), deleted: false, ...fields });
+      const pot = (id: string) => ({
+        trips: [row(id, { name: id, currency: 'EUR' })],
+        tripMembers: ['Ada', 'Deniz'].map((name) => row(`${id}-${name}`, { tripId: id, name })),
+      });
+      const paid = (id: string, tripId: string, name: string) =>
+        row(id, { tripId, description: id, amountCents: 100, currency: 'EUR', paidBy: `${tripId}-${name}`, spentAt: 1, splits: [] });
+
+      for (const id of ['together', 'settled', 'own']) await push(ada, pot(id));
+      await push(ada, { expenses: [paid('a', 'together', 'Ada'), paid('b', 'settled', 'Ada'), paid('c', 'own', 'Ada')] });
+      await push(deniz, {
+        expenses: [paid('d', 'together', 'Deniz')],
+        settlements: [row('s', { tripId: 'settled', fromMemberId: 'settled-Deniz', toMemberId: 'settled-Ada', amountCents: 50, currency: 'EUR', settledAt: 1 })],
+      });
+
+      await host.request('DELETE', '/api/me?content=remove', { token: ada.token });
+      const { changes } = await pull(deniz);
+      const left = (kind: string) =>
+        changes[kind].filter((r: { deleted: boolean }) => !r.deleted).map((r: { id: string }) => r.id).sort();
+      expect(left('trips')).toEqual(['settled', 'together']);
+      expect(left('tripMembers')).toEqual(['settled-Ada', 'settled-Deniz', 'together-Ada', 'together-Deniz']);
+      expect(left('expenses')).toEqual(['d']);
+      expect(left('settlements')).toEqual(['s']);
     });
 
     it('outlives a phone whose clock runs ahead', async () => {

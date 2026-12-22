@@ -1,4 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
@@ -152,16 +154,58 @@ describe('what only the Node server does', () => {
         body: { changes: { notes: [{ id, updatedAt: 1, deleted: false, title: id, linkedEventId: 'e1' }] } },
       });
     await write('before');
-    app.ctx.db.exec("ALTER TABLE notes DROP COLUMN linked_event_id; UPDATE meta SET value = '1' WHERE key = 'schema_version'");
+    await write('deleted');
+    app.ctx.db.exec(`
+      ALTER TABLE notes DROP COLUMN linked_event_id;
+      ALTER TABLE users DROP COLUMN attempt_hash;
+      -- Deleted records used to keep what they said.
+      UPDATE notes SET deleted = 1, body = 'The safe code is 1234' WHERE id = 'deleted';
+      UPDATE meta SET value = '1' WHERE key = 'schema_version';
+    `);
 
     await restart();
     expect((await write('after')).body.applied).toEqual({ notes: ['after'] });
     const { body } = await host.request('GET', '/api/sync', { token });
     expect(body.changes.notes.map((note: { id: string; linkedEventId: string | null }) => [note.id, note.linkedEventId])).toEqual([
       ['before', null],
+      ['deleted', null],
       ['after', 'e1'],
     ]);
+    expect(body.changes.notes[1]).toMatchObject({ deleted: true, title: '', body: '' });
+    expect(app.ctx.db.prepare("SELECT title, body FROM notes WHERE id = 'deleted'").get()).toEqual({ title: '', body: '' });
     expect(schemaVersion(app.ctx.db)).toBe(SCHEMA_VERSION);
+  });
+
+  it('knows its own routes however their address is written', async () => {
+    const { token } = await start('Home');
+    const addresses = ['/%61pi/me', '/%61pi/sync', '/%61pi/search?q=x', '/%61pi/notes/n1.txt', '/%61pi/archive/chats', '/api%2Fme', '//api/me', '/API/me'];
+    for (const address of addresses) {
+      expect([address, (await host.request('GET', address)).status]).toEqual([address, expect.toBeOneOf([401, 404])]);
+    }
+    for (const address of ['/api/links/preview', '/%61pi/links/preview']) {
+      expect((await host.request('POST', address, { body: { url: 'https://example.com' } })).status).toBe(401);
+    }
+    expect((await host.request('GET', '/api/me', { token })).status).toBe(200);
+  });
+
+  it('takes nothing more from somebody who is taken out while they are sending', async () => {
+    const ada = await start('Home');
+    const { body: deniz } = await host.request('POST', '/api/spaces/join', { body: { inviteCode: ada.code, userName: 'Deniz' } });
+    await app.fastify.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = app.fastify.server.address() as AddressInfo;
+
+    const body = JSON.stringify({ changes: { notes: [{ id: 'late', updatedAt: 1, deleted: false, title: 'Still here' }] } });
+    const headers = { authorization: `Bearer ${deniz.token}`, 'content-type': 'application/json', 'content-length': body.length };
+    const sending = request({ port, host: '127.0.0.1', path: '/api/sync', method: 'POST', headers });
+    const answered = new Promise<number | undefined>((resolve) => sending.on('response', (response) => resolve(response.statusCode)));
+    const arrived = new Promise((resolve) => app.fastify.server.once('request', resolve));
+    sending.write(body.slice(0, 20));
+    await arrived;
+
+    await host.request('DELETE', `/api/members/${deniz.user.id}`, { token: ada.token });
+    sending.end(body.slice(20));
+    expect(await answered).toBe(401);
+    expect((await host.request('GET', '/api/sync', { token: ada.token })).body.changes).toEqual({});
   });
 
   it('has pages for help and for privacy', async () => {

@@ -115,9 +115,9 @@ export async function fetchLinkPreview(rawUrl: string): Promise<LinkPreview> {
         redirect: 'manual',
         signal: controller.signal,
         headers: {
-          // Some sites serve a stub to unknown agents; a plain bot UA with a
-          // contact-shaped name gets the real Open Graph tags more often.
-          'user-agent': 'Mozilla/5.0 (compatible; OrtakBot/0.1; +https://github.com/ortak)',
+          // Many sites have nothing to say to an app they do not know, and a
+          // proper description for whatever makes previews.
+          'user-agent': 'Mozilla/5.0 (compatible; LinkPreview/1.0)',
           accept: 'text/html,application/xhtml+xml',
           'accept-language': 'en,de;q=0.8,tr;q=0.6',
         },

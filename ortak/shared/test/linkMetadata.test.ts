@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TEXT_LIMITS } from '../src/limits.js';
 import { extractMetadata, siteNameOf } from '../src/linkMetadata.js';
 
 describe('extractMetadata', () => {
@@ -17,6 +18,26 @@ describe('extractMetadata', () => {
       imageUrl: 'https://example.com/cover.png',
       siteName: 'Example',
     });
+  });
+
+  it('takes no more than there is room for', () => {
+    const meta = extractMetadata(
+      `<title>${'t'.repeat(5000)}</title>
+       <meta property="og:description" content="${'d'.repeat(5000)}">
+       <meta property="og:site_name" content="${'s'.repeat(5000)}">`,
+      'https://example.com',
+    );
+    const { title, description, siteName } = TEXT_LIMITS.links;
+    expect([meta.title, meta.description, meta.siteName].map((text) => text?.length)).toEqual([title, description, siteName]);
+  });
+
+  it('leaves out a picture that is not at an address', () => {
+    const pictureOf = (address: string) =>
+      extractMetadata(`<meta property="og:image" content="${address}">`, 'https://example.com/a').imageUrl;
+    expect(pictureOf('//cdn.example.com/x.png')).toBe('https://cdn.example.com/x.png');
+    for (const address of ['data:image/png;base64,AAAA', 'javascript:alert(1)', 'http://', `/${'x'.repeat(5000)}`]) {
+      expect(pictureOf(address)).toBeNull();
+    }
   });
 
   it('survives a character reference that is not a character', () => {

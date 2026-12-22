@@ -104,6 +104,16 @@ describe('invite pages', () => {
     expect(parseJoinInput(link).serverUrl).toBe('https://example.com/ortak');
   });
 
+  it('tells nobody to type a code that would lead them to another server', () => {
+    for (const page of [true, false]) {
+      const typed = buildInviteMessage({ ...invite, page });
+      const linked = buildInviteMessage({ ...invite, page, byHand: false });
+      expect(typed).toMatch(/type (the code by hand: )?ABCD-2345/);
+      expect(linked).not.toContain('type');
+      expect(parseJoinInput(linked)).toEqual(parseJoinInput(typed));
+    }
+  });
+
   it('falls back to the app link for a server without the page', () => {
     const message = buildInviteMessage({ ...invite, page: false });
     expect(message).toContain('ortak://join?code=ABCD-2345');

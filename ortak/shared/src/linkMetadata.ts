@@ -5,6 +5,8 @@
  * that safely.
  */
 
+import { TEXT_LIMITS, withinLimits } from './limits.js';
+
 export interface LinkPreview {
   url: string;
   title: string | null;
@@ -76,21 +78,24 @@ export function extractMetadata(html: string, url: string): LinkPreview {
     return null;
   };
 
-  const image = pick('og:image', 'twitter:image', 'twitter:image:src');
-  let imageUrl: string | null = null;
-  if (image) {
-    try {
-      imageUrl = new URL(image, url).toString();
-    } catch {
-      imageUrl = null;
-    }
-  }
-
-  return {
+  // Pages can say what they like here, so only as much is taken as there is
+  // room for.
+  return withinLimits('links', {
     url,
     title: pick('og:title', 'twitter:title') ?? (titleTag ? decodeEntities(titleTag).trim() : null),
     description: pick('og:description', 'twitter:description', 'description'),
-    imageUrl,
+    imageUrl: pictureAt(pick('og:image', 'twitter:image', 'twitter:image:src'), url),
     siteName: pick('og:site_name') ?? siteNameOf(url),
-  };
+  });
+}
+
+/** The address of a page's picture. Some pages put the whole picture there instead. */
+function pictureAt(address: string | null, page: string): string | null {
+  if (!address) return null;
+  try {
+    const { protocol, href } = new URL(address, page);
+    return /^https?:$/.test(protocol) && href.length <= TEXT_LIMITS.links.imageUrl ? href : null;
+  } catch {
+    return null;
+  }
 }

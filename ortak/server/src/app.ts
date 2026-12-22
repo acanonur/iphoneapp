@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import type { Config } from './config.js';
@@ -121,15 +121,21 @@ export function buildApp(config: Config): App {
   });
 
   // Bearer-token auth for every /api route that isn't how you get a token.
-  fastify.addHook('onRequest', async (request, reply) => {
-    const path = request.url.split('?')[0] ?? '';
-    if (!path.startsWith('/api') || OPEN_ROUTES.has(`${request.method} ${path}`)) return;
-    if (path === '/api/ws') return; // the socket route authenticates itself
+  const signIn = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    // The route it leads to and not the address, which can be written in other
+    // ways: "/%61pi/me" is "/api/me" as well.
+    const route = request.routeOptions.url ?? request.url;
+    if (!route.startsWith('/api') || OPEN_ROUTES.has(`${request.method} ${route}`)) return;
+    if (route === '/api/ws') return; // the socket route authenticates itself
 
     const user = store.authenticate(bearerToken(request.headers.authorization));
     if (!user) return reply.code(UNAUTHORIZED.status).send(UNAUTHORIZED.body);
     request.user = user;
-  });
+  };
+  // Before anything is read from somebody nobody knows, and again once all of it
+  // is here: until then, its sender may have been taken out of the project.
+  fastify.addHook('onRequest', signIn);
+  fastify.addHook('preHandler', signIn);
 
   registerProjectRoutes(fastify, projects);
   registerCoreRoutes(fastify, ctx, projects);

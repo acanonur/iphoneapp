@@ -13,6 +13,7 @@
  * the phone's own calendar.
  */
 
+import { withinLimits } from './limits.js';
 import type {
   Chore,
   EntityKind,
@@ -97,15 +98,20 @@ export interface MoveIdentity {
 type CarriedRow = Row & Pick<SyncFields, 'createdBy'>;
 export type CarriedRows = Partial<Record<EntityKind, CarriedRow[]>>;
 
+function plansIn({ events = [] }: Rows): (id: string) => boolean {
+  const ids = new Set(events.map((row) => row.id));
+  return (id) => ids.has(id);
+}
+
 /**
  * Rewrite records for their new project.
  *
  * Everything that pointed at the person in the old project points at the same
  * person in the new one, so an assigned to-do stays theirs and a ledger still
- * knows which participant is them.
+ * knows which participant is them. `isThere` says whether the new project has
+ * a certain plan.
  */
-function carryOver(selected: Rows, { from, to }: MoveIdentity): CarriedRows {
-  const plans = new Set((selected.events ?? []).map((row) => row.id));
+function carryOver(selected: Rows, { from, to }: MoveIdentity, isThere = plansIn(selected)): CarriedRows {
   const person = (id: unknown): unknown => (id === from.userId ? to.userId : id);
 
   const translate = (kind: EntityKind, row: Row): Row => {
@@ -128,7 +134,7 @@ function carryOver(selected: Rows, { from, to }: MoveIdentity): CarriedRows {
         const note = row as unknown as NoteItem;
         // A note attached to a plan that is not coming along would point at
         // something the other project has never heard of.
-        const attached = note.linkedEventId && plans.has(note.linkedEventId);
+        const attached = note.linkedEventId && isThere(note.linkedEventId);
         return { ...row, linkedEventId: attached ? note.linkedEventId : null };
       }
       case 'tripMembers': {
@@ -145,7 +151,7 @@ function carryOver(selected: Rows, { from, to }: MoveIdentity): CarriedRows {
     out[kind] = rows.map((row) => {
       // Where it was in the old project's history means nothing in the new one.
       const { rev: _rev, spaceId: _spaceId, ...kept } = translate(kind, row);
-      return { ...kept, createdBy: to.userId } as CarriedRow;
+      return withinLimits(kind, { ...kept, createdBy: to.userId } as CarriedRow);
     });
   }
   return out;
@@ -168,12 +174,27 @@ export function recordsToMove(
   return carryOver(select(entities, groups, now), identity);
 }
 
-/** Everything there is, for a project that is about to be shared as a whole. */
+/**
+ * Everything there is, for a project that is about to be shared as a whole.
+ *
+ * Except for busy times. Those are not part of a project but about the people
+ * in it, and each phone publishes its own person's.
+ */
 export function recordsToShare(entities: MovableEntities, identity: MoveIdentity): CarriedRows {
+  return carryOver(everythingIn(entities), identity);
+}
+
+/** The same for edits that never reached a project its owner is back in. */
+export function recordsToResend(pending: MovableEntities, identity: MoveIdentity): CarriedRows {
+  return carryOver(everythingIn(pending), identity, () => true);
+}
+
+function everythingIn(entities: MovableEntities): Rows {
   const everything: Rows = {};
   for (const [kind, rows] of Object.entries(entities) as [EntityKind, Record<string, Row>][]) {
+    if (kind === 'busyBlocks') continue;
     const live = Object.values(rows).filter((row) => !row.deleted);
     if (live.length > 0) everything[kind] = live;
   }
-  return carryOver(everything, identity);
+  return everything;
 }

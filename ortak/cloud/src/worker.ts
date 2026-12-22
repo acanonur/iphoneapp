@@ -11,6 +11,7 @@ import { privacyPage } from '../../server/src/privacy.js';
 import {
   NO_SUCH_INVITE,
   UNAUTHORIZED,
+  attemptIn,
   bearerToken,
   property,
   signupRefused,
@@ -60,7 +61,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     case 'GET /health':
       return answer({ status: 200, body: { ok: true, service: 'ortak', time: Date.now() } });
     case 'POST /api/spaces':
-      return (await isRushing(request, env)) ? answer(TOO_MANY_TRIES) : newProject(env).fetch(request);
+      return (await isRushing(request, env)) ? answer(TOO_MANY_TRIES) : start(request, env);
     case 'POST /api/spaces/join':
       return (await isRushing(request, env)) ? answer(TOO_MANY_TRIES) : join(request, env);
   }
@@ -78,9 +79,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
   return project ? project.fetch(request) : answer(UNAUTHORIZED);
 }
 
-function newProject(env: Env): DurableObjectStub {
-  const projects = env.REGION ? env.PROJECTS.jurisdiction(env.REGION) : env.PROJECTS;
-  return projects.get(projects.newUniqueId());
+function start(request: Request, env: Env): Promise<Response> {
+  return respond(async () => {
+    const body = await readJson(request);
+    // A phone that tries again because it never got an answer has to end up at
+    // the same project. Otherwise the first one would be left with nobody who
+    // knows of it, and so nobody who can delete it.
+    const attempt = attemptIn(body);
+    const projects = env.REGION ? env.PROJECTS.jurisdiction(env.REGION) : env.PROJECTS;
+    const project = projects.get(attempt ? projects.idFromName(attempt) : projects.newUniqueId());
+    return project.fetch(request.url, { method: 'POST', body: JSON.stringify(body) });
+  });
 }
 
 /** Null for an id that was never given out, so that made-up ones stop here. */

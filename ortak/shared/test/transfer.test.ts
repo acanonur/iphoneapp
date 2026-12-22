@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { MOVE_GROUPS, countMovable, recordsToMove, type MovableEntities } from '../src/transfer.js';
+import {
+  MOVE_GROUPS,
+  countMovable,
+  recordsToMove,
+  recordsToResend,
+  recordsToShare,
+  type MovableEntities,
+} from '../src/transfer.js';
 
 const NOW = Date.UTC(2026, 11, 21, 12);
 const HOUR = 3600_000;
@@ -126,5 +133,28 @@ describe('recordsToMove', () => {
     const before = JSON.stringify(entities);
     recordsToMove(entities, MOVE_GROUPS, identity, NOW);
     expect(JSON.stringify(entities)).toBe(before);
+  });
+});
+
+describe('sharing a whole project', () => {
+  it('takes everything along, except for when somebody is busy', () => {
+    const shared = recordsToShare(entities, identity);
+    expect(shared.tasks?.map((row) => row.id)).toEqual(['open', 'finished']);
+    expect(shared.events?.map((row) => row.id)).toEqual(['trip', 'now', 'past']);
+    expect(shared).not.toHaveProperty('busyBlocks');
+    for (const rows of Object.values(shared)) for (const row of rows) expect(row.createdBy).toBe('member-1');
+  });
+
+  it('cuts what is longer than the others can receive', () => {
+    const [note] = recordsToShare({ ...entities, notes: table([{ id: 'n', title: 'x'.repeat(600) }]) }, identity).notes!;
+    expect(note).toMatchObject({ title: 'x'.repeat(500) });
+  });
+});
+
+describe('sending again what never arrived', () => {
+  it('keeps a note at a plan that is there already', () => {
+    const notes = table([{ id: 'n', title: 'Packing', linkedEventId: 'there already' }]);
+    expect(recordsToShare({ notes }, identity).notes![0]).toMatchObject({ linkedEventId: null });
+    expect(recordsToResend({ notes }, identity).notes![0]).toMatchObject({ linkedEventId: 'there already' });
   });
 });

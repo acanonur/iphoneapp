@@ -5,7 +5,8 @@
  * whenever it wakes a project that an older version has written.
  */
 
-import type { Db } from './database.js';
+import type { Db, SqlValue } from './database.js';
+import { ENTITY_SPECS, toColumns } from './entities.js';
 import { SCHEMA_VERSION } from './schema.js';
 
 /**
@@ -23,6 +24,7 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   { table: 'events', column: 'calendar_set', definition: 'TEXT' },
   { table: 'notes', column: 'linked_event_id', definition: 'TEXT' },
   { table: 'tasks', column: 'defer_at', definition: 'INTEGER' },
+  { table: 'users', column: 'attempt_hash', definition: 'TEXT' },
 ];
 
 function addColumns(db: Db): void {
@@ -30,6 +32,17 @@ function addColumns(db: Db): void {
     const existing = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
     if (existing.some((c) => c.name === column)) continue;
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+/** Up to version 2, a deleted record could still say what it used to say. */
+function blankDeleted(db: Db): void {
+  for (const spec of Object.values(ENTITY_SPECS)) {
+    const { values } = toColumns(spec, { id: 'any', updatedAt: 0, deleted: true });
+    const changes = Object.keys(values).map((column) => `${column} = ?`);
+    db.prepare(`UPDATE ${spec.table} SET ${changes.join(', ')} WHERE deleted = 1`).run(
+      ...(Object.values(values) as SqlValue[]),
+    );
   }
 }
 
@@ -43,7 +56,9 @@ export function schemaVersion(db: Db): number {
 
 /** Create the tables that are missing and add what the others lack. */
 export function bringUpToDate(db: Db, schemaSql: string): void {
+  const before = schemaVersion(db);
   db.exec(schemaSql);
   addColumns(db);
+  if (before === 1 || before === 2) blankDeleted(db);
   db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)").run(String(SCHEMA_VERSION));
 }

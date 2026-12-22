@@ -18,7 +18,7 @@
  * why the Turkish dotless ı forces that.
  */
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Columns shared by every syncable entity. */
 export const SYNC_COLUMNS = `
@@ -64,7 +64,9 @@ CREATE TABLE IF NOT EXISTS users (
   color      TEXT NOT NULL DEFAULT '#6C8AE4',
   -- SHA-256 of the bearer token; the plaintext is shown once, at join time.
   token_hash TEXT NOT NULL UNIQUE,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  -- SHA-256 of what their phone called its attempt to get in, until it has.
+  attempt_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS users_space ON users(space_id);
 

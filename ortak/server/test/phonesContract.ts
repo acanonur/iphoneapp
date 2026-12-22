@@ -7,7 +7,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, ProjectClient, type PullAnswer, type PushAnswer } from '../../shared/src/client.js';
+import { ApiError, ProjectClient, type PullAnswer, type PushAnswer, type Session } from '../../shared/src/client.js';
 import { Documents } from '../../shared/src/documents.js';
 import { LiveProjects } from '../../shared/src/live.js';
 import { Projects, pendingCount, type Project } from '../../shared/src/projects.js';
@@ -25,22 +25,31 @@ class Reception {
   beforePullArrives: () => void | Promise<void> = () => undefined;
   /** Answer like a server from before pulls carried the project along. */
   oldServer = false;
+  /** Everything gets there, and nothing comes back. */
+  losesAnswers = false;
+  /** What let this phone into projects, answered or not. */
+  readonly tokens: string[] = [];
 
   client(serverUrl: string, token: string | null): ProjectClient {
     const reception = this;
     const check = (): void => {
       if (reception.offline) throw new ApiError('No reception', 0);
     };
+    const back = (session: Session): Session => {
+      reception.tokens.push(session.token);
+      if (reception.losesAnswers) throw new ApiError('No reception', 0);
+      return session;
+    };
     return new (class extends ProjectClient {
       override async createSpace(input: Parameters<ProjectClient['createSpace']>[0]) {
         check();
         reception.sent.push(JSON.stringify(input));
-        return super.createSpace(input);
+        return back(await super.createSpace(input));
       }
       override async joinSpace(input: Parameters<ProjectClient['joinSpace']>[0]) {
         check();
         reception.sent.push(JSON.stringify(input));
-        return super.joinSpace(input);
+        return back(await super.joinSpace(input));
       }
       override async leave(removeMine: boolean) {
         check();
@@ -72,6 +81,15 @@ class Phone {
 
   static async bought(): Promise<Phone> {
     const phone = new Phone();
+    await phone.restart();
+    return phone;
+  }
+
+  /** Another phone, set up from this one's backup. */
+  async copy(): Promise<Phone> {
+    this.projects.flush();
+    const phone = new Phone();
+    for (const [name, text] of this.folder.contents) phone.folder.write(name, text);
     await phone.restart();
     return phone;
   }
@@ -263,6 +281,42 @@ export function phonesContract(server: { url: () => string }): void {
       expect(deniz.titles('notes')).toEqual(['Just in time']);
     });
 
+    it('makes one project, and one person of everybody, if an answer gets lost', async () => {
+      const ada = await buy();
+      ada.projects.start('Home');
+      ada.reception.losesAnswers = true;
+      await expect(share(ada)).rejects.toThrow('No reception');
+      ada.reception.losesAnswers = false;
+      await share(ada);
+      await ada.sync();
+      expect(ada.link).toMatchObject({ shutOut: false, problem: null });
+      expect(ada.people).toEqual(['Ada']);
+
+      const deniz = await buy();
+      const { inviteCode } = ada.active.share!;
+      deniz.reception.losesAnswers = true;
+      for (let i = 0; i < 2; i++) await expect(join(deniz, inviteCode)).rejects.toThrow('No reception');
+      expect(deniz.projects.all).toHaveLength(1);
+      // Tried again another day.
+      await deniz.restart();
+      deniz.reception.losesAnswers = false;
+      await join(deniz, inviteCode);
+      await ada.sync();
+      expect(ada.people).toEqual(['Ada', 'Deniz']);
+      expect(deniz.link.shutOut).toBe(false);
+    });
+
+    it('leaves nothing at the server of a project that was deleted meanwhile', async () => {
+      const ada = await buy();
+      ada.projects.start('Home');
+      const sharing = share(ada);
+      ada.projects.forget(ada.active.id);
+      await sharing;
+      expect(ada.projects.all.map((project) => project.name)).toEqual(['Personal']);
+      const [token] = ada.reception.tokens;
+      await expect(ada.reception.client(server.url(), token!).me()).rejects.toMatchObject({ status: 401 });
+    });
+
     it('moves a project with thousands of records', async () => {
       const ada = await buy();
       ada.projects.start('Archive');
@@ -366,14 +420,36 @@ export function phonesContract(server: { url: () => string }): void {
 
     it('reports a change nobody else can have, and gets on with the rest', async () => {
       const { ada, deniz } = await together();
-      ada.edit('notes', { id: 'huge', title: 'x'.repeat(600) });
+      ada.edit('notes', { id: 'an id with spaces', title: 'Boiler' });
       ada.edit('notes', { id: 'fine', title: 'Fine' });
       await ada.sync();
-      expect(ada.link.problem).toContain('One change could not be shared');
+      expect(ada.active.share!.refused).toContain('The others will not see “Boiler”.');
       expect(pendingCount(ada.active)).toBe(0);
-      expect(ada.active.entities.notes.huge).toBeDefined();
+      expect(ada.titles('notes')).toEqual(['Boiler', 'Fine']);
       await deniz.sync();
       expect(deniz.titles('notes')).toEqual(['Fine']);
+
+      // It is said until somebody has read it, even if the app is closed first.
+      ada.edit('notes', { id: 'another one', title: 'Radiators' });
+      await ada.sync();
+      await ada.restart();
+      await ada.sync();
+      expect(ada.active.share!.refused).toMatch(/“Boiler”.*“Radiators”/s);
+      ada.projects.noted(ada.active.id);
+      await ada.sync();
+      expect(ada.active.share!.refused).toBeNull();
+    });
+
+    it('has the same text on both phones, however long it is', async () => {
+      const { ada, deniz } = await together();
+      // An emoji is two characters, and must not be cut in half.
+      ada.edit('notes', { id: 'n1', title: `${'x'.repeat(499)}😀 and more`, body: 'y'.repeat(200_000) });
+      ada.edit('links', { id: 'l1', url: 'https://example.com', title: 'z'.repeat(600), siteName: 's'.repeat(300) });
+      await settle(ada, deniz);
+      expect(ada.active.share!.refused).toBeUndefined();
+      expect(deniz.titles('notes')).toEqual(['x'.repeat(499)]);
+      expect(String(deniz.active.entities.notes.n1!.body)).toHaveLength(100_000);
+      expect(deniz.contents).toEqual(ada.contents);
     });
 
     it('passes on new names for the project and the people in it', async () => {
@@ -464,6 +540,31 @@ export function phonesContract(server: { url: () => string }): void {
       await vi.waitFor(() => expect(deniz.active.name).toBe('Our home'));
     });
 
+    it('hears of what its owner changes on another phone', async () => {
+      const { ada } = await together();
+      const old = await ada.copy();
+      phones.push(old);
+      old.watch();
+      await old.sync();
+      ada.edit('notes', { id: 'n1', title: 'Boiler' });
+      await ada.sync();
+      await vi.waitFor(() => expect(old.titles('notes')).toEqual(['Boiler']));
+      await ada.projects.rename(ada.active.id, 'Our home');
+      await vi.waitFor(() => expect(old.active.name).toBe('Our home'));
+    });
+
+    it('asks nothing about its own changes', async () => {
+      const { ada } = await together();
+      let pulls = 0;
+      ada.watch();
+      await ada.sync();
+      ada.reception.beforePullArrives = () => void pulls++;
+      ada.edit('notes', { id: 'n1', title: 'Boiler' });
+      await ada.sync();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(pulls).toBe(1);
+    });
+
     it('shows who is shopping, for as long as they are', async () => {
       const { ada, deniz } = await together();
       ada.watch();
@@ -534,10 +635,23 @@ export function phonesContract(server: { url: () => string }): void {
     });
 
     it('stays in the project if leaving did not work', async () => {
-      const { deniz } = await together();
+      const { ada, deniz } = await together();
       deniz.reception.offline = true;
       await expect(deniz.projects.leave(deniz.active.id, false)).rejects.toThrow('No reception');
       expect(deniz.active.name).toBe('Home');
+
+      // Nor does anybody leave without what they meant to leave behind.
+      deniz.reception.offline = false;
+      deniz.edit('notes', { id: 'n1', title: 'Where the key is' });
+      deniz.reception.beforePushArrives = () => {
+        throw new ApiError('Busy', 503);
+      };
+      await expect(deniz.projects.leave(deniz.active.id, false)).rejects.toMatchObject({ status: 0 });
+      expect(deniz.people).toEqual(['Ada', 'Deniz']);
+      deniz.reception.beforePushArrives = () => undefined;
+      await deniz.projects.leave(deniz.active.id, false);
+      await ada.sync();
+      expect(ada.titles('notes')).toEqual(['Where the key is']);
     });
 
     it('notices having been taken out, and can keep a copy', async () => {
@@ -571,11 +685,46 @@ export function phonesContract(server: { url: () => string }): void {
       expect(ada.people).toEqual(['Ada']);
     });
 
+    it('passes on nobody’s busy times to people they were not meant for', async () => {
+      const { ada, deniz } = await together();
+      const therapy = (id: string, who: Phone) => ({
+        id, ownerId: who.active.user.id, startsAt: 1, endsAt: 2, allDay: false, label: 'Therapy',
+      });
+      ada.edit('busyBlocks', therapy('of-ada', ada));
+      deniz.edit('busyBlocks', therapy('of-deniz', deniz));
+      ada.edit('notes', { id: 'n1', title: 'Boiler' });
+      await settle(ada, deniz);
+      expect(Object.keys(deniz.active.entities.busyBlocks).sort()).toEqual(['of-ada', 'of-deniz']);
+
+      await ada.projects.removeMember(ada.active.id, deniz.active.user.id);
+      await deniz.sync();
+      const kept = await deniz.copy();
+      phones.push(kept);
+      await kept.sync();
+      kept.projects.keepAsOwn(kept.active.id);
+      await share(kept, 'Deniz');
+      const guest = await buy();
+      await kept.sync();
+      await join(guest, kept.active.share!.inviteCode, 'Guest');
+      expect(guest.titles('notes')).toEqual(['Boiler']);
+      expect(guest.active.entities.busyBlocks).toEqual({});
+
+      // Back in with what they had never sent, which was theirs as somebody else.
+      deniz.edit('busyBlocks', therapy('unsent', deniz));
+      await join(deniz, ada.active.share!.inviteCode);
+      await settle(deniz, ada);
+      expect(Object.keys(ada.active.entities.busyBlocks)).toEqual(['of-ada']);
+    });
+
     it('can come back after having been taken out', async () => {
       const { ada, deniz } = await together();
       ada.edit('notes', { id: 'n1', title: 'Old' });
+      ada.edit('notes', { id: 'n3', title: 'Shared' });
+      ada.edit('events', { id: 'party', title: 'Party', startsAt: 1, endsAt: 2 });
       await settle(ada, deniz);
-      deniz.edit('notes', { id: 'n2', title: 'Never sent' });
+      deniz.edit('notes', { id: 'n3', title: 'Shared, and changed' });
+      deniz.edit('notes', { id: 'n2', title: 'Never sent', linkedEventId: 'party' });
+      deniz.edit('tasks', { id: 't1', title: 'Mine to do', assigneeId: deniz.active.user.id });
       await ada.projects.removeMember(ada.active.id, deniz.active.user.id);
       ada.erase('notes', 'n1');
       await ada.sync();
@@ -585,9 +734,14 @@ export function phonesContract(server: { url: () => string }): void {
       expect(deniz.projects.all.map((p) => p.name)).toEqual(['Personal', 'Home']);
       expect(deniz.link.shutOut).toBe(false);
       await settle(deniz, ada);
-      expect(deniz.titles('notes')).toEqual(['Never sent']);
-      expect(ada.titles('notes')).toEqual(['Never sent']);
+      expect(deniz.titles('notes')).toEqual(['Never sent', 'Shared, and changed']);
+      expect(ada.titles('notes')).toEqual(['Never sent', 'Shared, and changed']);
+      // Changing something does not make it theirs.
+      for (const phone of [ada, deniz]) expect(phone.active.entities.notes.n3!.createdBy).toBe(ada.active.user.id);
       expect(ada.people).toEqual(['Ada', 'Deniz']);
+      expect(ada.active.entities.notes.n2!.linkedEventId).toBe('party');
+      expect(ada.active.entities.tasks.t1!.assigneeId).toBe(deniz.active.user.id);
+      expect(ada.contents).toEqual(deniz.contents);
     });
 
     it('has several projects going at once, and keeps them apart', async () => {

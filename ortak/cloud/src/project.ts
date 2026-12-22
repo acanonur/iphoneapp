@@ -78,7 +78,7 @@ export class Project extends DurableObject<Env> {
         query: searchParams,
         body,
         user,
-        newSpaceId: this.ctx.id.toString(),
+        newSpaceId: this.exists ? null : this.ctx.id.toString(),
       });
       return response ?? (user ? NO_SUCH_ROUTE : UNAUTHORIZED);
     });

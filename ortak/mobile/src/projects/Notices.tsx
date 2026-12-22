@@ -37,16 +37,28 @@ export function ProjectNotices() {
 
       {link.shutOut ? <ShutOut /> : null}
 
+      {project.share?.refused ? (
+        <NoticeCard kicker="Not everything was shared">
+          <Text style={typography.body}>{project.share.refused}</Text>
+          <Button
+            label="OK"
+            variant="secondary"
+            onPress={() => projects.noted(project.id)}
+            style={{ marginTop: spacing.sm, alignSelf: 'flex-start' }}
+          />
+        </NoticeCard>
+      ) : null}
+
       {!link.shutOut && link.problem ? (
-        <NoticeCard kicker="Not everything was shared">{link.problem}</NoticeCard>
+        <NoticeCard kicker="This project is not up to date">{link.problem}</NoticeCard>
       ) : null}
 
       {isShared(project) && !link.shutOut && !link.online ? (
         <Card>
           <Muted>
             {waiting > 0
-              ? `You are offline. ${count(waiting, 'change')} will be sent when you are back.`
-              : 'You are offline. This is how things were when you last had a connection.'}
+              ? `No connection right now. ${count(waiting, 'change')} will be sent as soon as there is one.`
+              : 'No connection right now. This is how things were when you last had one.'}
           </Muted>
         </Card>
       ) : null}

@@ -32,7 +32,8 @@ import {
 } from './client.js';
 import type { Documents } from './documents.js';
 import { normaliseInviteCode, normaliseServerUrl } from './invite.js';
-import { recordsToMove, recordsToShare, type CarriedRows, type MoveGroup } from './transfer.js';
+import { withinLimits } from './limits.js';
+import { recordsToMove, recordsToResend, recordsToShare, type CarriedRows, type MoveGroup } from './transfer.js';
 import { ENTITY_KINDS, type EntityKind, type Member, type PresenceEntry } from './types.js';
 
 /** The kinds a project is made of. Chats are kept apart; see chatArchive.ts. */
@@ -58,6 +59,8 @@ export interface Share {
   features: readonly string[] | null;
   /** How far this phone has caught up. */
   rev: number;
+  /** What the others will not get to see, in words, until it has been read. */
+  refused?: string | null;
 }
 
 /** What this phone does with a project's plans and to-dos. Never leaves it. */
@@ -106,6 +109,8 @@ interface AppMemory {
   userName: string;
   /** Hints the person has closed. */
   closedHints: string[];
+  /** What was asked of a server without getting an answer; see `once`. */
+  attempts: Record<string, string>;
 }
 
 /** What the app saved before it could hold more than one project. */
@@ -204,7 +209,7 @@ function withEdits(
     const next: ProjectRecord = {
       createdBy: project.user.id,
       ...before,
-      ...row,
+      ...withinLimits(kind, row),
       updatedAt: stamp(before ?? queue[row.id]),
       deleted: false,
     };
@@ -316,6 +321,17 @@ function withNews(project: Project & { share: Share }, answer: PullAnswer): Proj
   return next;
 }
 
+/** What somebody who is back in a project still has to send, as the member they are now. */
+function unsent(before: Project | undefined, user: Member): Pick<Project, 'entities' | 'pending'> {
+  if (!before) return { entities: emptyRecords(), pending: emptyRecords() };
+  const entities = keyed(
+    recordsToResend(before.pending, { from: { userId: before.user.id }, to: { userId: user.id, name: user.name } }),
+  );
+  const pending = { ...before.pending, busyBlocks: {} };
+  for (const kind of PROJECT_KINDS) pending[kind] = { ...pending[kind], ...entities[kind] };
+  return { entities, pending };
+}
+
 function shareFrom(session: Session, serverUrl: string): Share {
   return {
     serverUrl,
@@ -393,7 +409,7 @@ export class Projects {
 
   private readonly byId = new Map<string, Project>();
   private readonly links = new Map<string, Link>();
-  private memory: AppMemory = { activeId: null, userName: '', closedHints: [] };
+  private memory: AppMemory = { activeId: null, userName: '', closedHints: [], attempts: {} };
 
   /** Documents that have changed since they were last saved. */
   private readonly unsaved = new Set<string>();
@@ -695,16 +711,23 @@ export class Projects {
 
     const url = normaliseServerUrl(serverUrl) ?? '';
     this.rememberName(userName);
-    const session = await this.connect(url, null).createSpace({
-      spaceName: before.name,
-      userName: userName.trim(),
-      baseCurrency: before.baseCurrency,
-      signupSecret,
-    });
+    const session = await this.once(`share ${id} ${url}`, (attempt) =>
+      this.connect(url, null).createSpace({
+        spaceName: before.name,
+        userName: userName.trim(),
+        baseCurrency: before.baseCurrency,
+        signupSecret,
+        attempt,
+      }),
+    );
 
     // Read again: there may have been edits while the server was answering.
     const project = this.byId.get(id);
-    if (!project) return;
+    if (!project) {
+      // Or it was deleted, and then nothing of it should be left there either.
+      await this.connect(url, session.token).leave(true).catch(() => undefined);
+      return;
+    }
     const entities = keyed(
       recordsToShare(project.entities, {
         from: { userId: project.user.id },
@@ -739,11 +762,14 @@ export class Projects {
     }
 
     this.rememberName(options.userName);
-    const session = await this.connect(url, null).joinSpace({
-      inviteCode: code,
-      userName: options.userName.trim(),
-      signupSecret: options.signupSecret,
-    });
+    const session = await this.once(`join ${code} ${url}`, (attempt) =>
+      this.connect(url, null).joinSpace({
+        inviteCode: code,
+        userName: options.userName.trim(),
+        signupSecret: options.signupSecret,
+        attempt,
+      }),
+    );
 
     const twin = this.all.find(({ share }) => share?.spaceId === session.space.id && share.serverUrl === url);
     if (twin && !this.link(twin.id).shutOut) {
@@ -762,14 +788,7 @@ export class Projects {
       members: [session.user],
       // Back in after having been taken out: what the server has now counts,
       // apart from edits it has never seen.
-      entities: twin
-        ? (Object.fromEntries(
-            ENTITY_KINDS.map((kind) => [
-              kind,
-              Object.fromEntries(Object.entries(twin.pending[kind]).filter(([, row]) => !row.deleted)),
-            ]),
-          ) as Records)
-        : emptyRecords(),
+      ...unsent(twin, session.user),
       share: shareFrom(session, url),
     };
     this.links.delete(project.id);
@@ -782,6 +801,33 @@ export class Projects {
   }
 
   /**
+   * Ask a server for something that must not happen twice.
+   *
+   * The answer can get lost on its way back. Whoever then tries again, even
+   * after closing the app, says that it is still the same attempt. Or they would
+   * be in the project a second time, as somebody who is never going to take out
+   * the bins.
+   */
+  private async once<T>(what: string, ask: (attempt: string) => Promise<T>): Promise<T> {
+    const attempt = this.memory.attempts[what] ?? `${this.newId('try')}-${this.newId()}`;
+    this.remember({ attempts: { ...this.memory.attempts, [what]: attempt } });
+    this.flush();
+
+    const settled = (): void => {
+      const { [what]: _done, ...others } = this.memory.attempts;
+      this.remember({ attempts: others });
+    };
+    try {
+      const answer = await ask(attempt);
+      settled();
+      return answer;
+    } catch (error) {
+      if (!(error instanceof ApiError && error.isTransient)) settled();
+      throw error;
+    }
+  }
+
+  /**
    * Leave a shared project. `removeMine` also takes back everything this person
    * added. When the last person leaves, the project is deleted for good.
    */
@@ -791,7 +837,13 @@ export class Projects {
     if (!project || !client) return;
 
     // What is meant to stay for the others has to get there first.
-    if (!removeMine && pendingCount(project) > 0) await this.sync(id);
+    if (!removeMine && pendingCount(project) > 0) {
+      await this.sync(id);
+      const now = this.byId.get(id);
+      if (now && pendingCount(now) > 0 && !this.link(id).shutOut) {
+        throw new ApiError('Your last changes have not reached the others yet.', 0);
+      }
+    }
     try {
       await client.leave(removeMine);
     } catch (error) {
@@ -820,11 +872,14 @@ export class Projects {
     const project = this.byId.get(id);
     if (!project?.share) return;
     this.links.delete(id);
+    // New ids, because the old ones still belong to the shared project. That
+    // would get in the way if this copy were ever shared itself.
+    const copy = withNewIds(project, () => this.newId());
     this.put({
-      // New ids, because the old ones still belong to the shared project. That
-      // would get in the way if this copy were ever shared itself.
-      ...withNewIds(project, () => this.newId()),
+      ...copy,
       members: [project.user],
+      // When the others are busy was only for the people in there with them.
+      entities: { ...copy.entities, busyBlocks: {} },
       pending: emptyRecords(),
       share: null,
     });
@@ -864,6 +919,12 @@ export class Projects {
       this.put({ ...project, share: { ...project.share, inviteCode: answer.inviteCode } });
       this.flush();
     }
+  }
+
+  /** They have read what the others will not get to see. */
+  noted(id: string): void {
+    const project = this.byId.get(id);
+    if (project?.share?.refused) this.put({ ...project, share: { ...project.share, refused: null } });
   }
 
   // -- keeping in step -------------------------------------------------------
@@ -944,13 +1005,11 @@ export class Projects {
     if (!client) return;
 
     try {
-      const refused: PushAnswer['errors'] = [];
       for (let batch = this.batchFor(id); batch; batch = this.batchFor(id)) {
         const answer = await client.push(batch.changes);
         const project = this.byId.get(id);
         if (!project) return;
-        refused.push(...answer.errors);
-        this.put(withoutBatch(project, batch));
+        this.put(withRefusal(withoutBatch(project, batch), answer.errors));
       }
 
       for (;;) {
@@ -967,11 +1026,7 @@ export class Projects {
         if (!answer.more || answer.rev <= since) break;
       }
 
-      this.setLink(id, {
-        online: true,
-        lastSyncAt: Date.now(),
-        problem: refused.length > 0 ? describeRefusal(refused) : null,
-      });
+      this.setLink(id, { online: true, lastSyncAt: Date.now(), problem: null });
     } catch (error) {
       if (!(error instanceof ApiError)) this.setLink(id, { problem: String(error) });
       else if (error.isRefused) this.setLink(id, { shutOut: true, presence: [] });
@@ -992,7 +1047,10 @@ export class Projects {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
 
-    for (const id of [...this.unsaved]) {
+    // The app's own memory last, so that it never counts on a project that was
+    // not saved after all.
+    const inOrder = [...this.unsaved].sort((a, b) => Number(a === APP_DOCUMENT) - Number(b === APP_DOCUMENT));
+    for (const id of inOrder) {
       try {
         if (id === APP_DOCUMENT) this.documents.save(APP_DOCUMENT, this.memory);
         else this.documents.save(documentOf(id), { format: FORMAT, ...this.byId.get(id)! });
@@ -1084,7 +1142,17 @@ function withUserName(project: Project, name: string): Project {
   };
 }
 
-function describeRefusal(errors: PushAnswer['errors']): string {
-  const what = errors.length === 1 ? 'One change' : `${errors.length} changes`;
-  return `${what} could not be shared: ${errors[0]!.message}`;
+/** Changes the server would not take are not sent again, so somebody has to hear of it. */
+function withRefusal(project: Project, errors: PushAnswer['errors']): Project {
+  const [first, ...others] = errors;
+  if (!first || !project.share) return project;
+
+  const row = first.id === null ? undefined : project.entities[first.kind]?.[first.id];
+  const name = String(row?.title || row?.name || row?.description || '').slice(0, 60);
+  const what = `${name ? `“${name}”` : 'One change'}${others.length > 0 ? ` and ${others.length} more` : ''}`;
+  const text = `The others will not see ${what}. The reason given was: ${first.message}.`;
+
+  const unread = project.share.refused;
+  if (unread?.includes(text)) return project;
+  return { ...project, share: { ...project.share, refused: unread ? `${unread}\n\n${text}` : text } };
 }

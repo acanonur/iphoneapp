@@ -20,8 +20,11 @@ export interface ApiRequest {
   body: unknown;
   /** Whoever the request's token belongs to, or null. */
   user: AuthenticatedUser | null;
-  /** The id a project made by this request should get. */
-  newSpaceId?: string;
+  /**
+   * Only from a host that has a place of its own for every project: the id of
+   * the one started here, or null when there is one here already.
+   */
+  newSpaceId?: string | null;
 }
 
 export interface ApiResponse {
@@ -100,6 +103,16 @@ function requiredText(body: unknown, name: string, max: number): string {
   return text;
 }
 
+/** What a phone calls its attempt to get in, unless it is too old to say. */
+export function attemptIn(body: unknown): string | null {
+  const value = property(body, 'attempt');
+  if (value === undefined) return null;
+  if (typeof value !== 'string' || !/^[\w-]{1,100}$/.test(value)) {
+    throw new ValidationError('"attempt" must be 1-100 characters of [A-Za-z0-9_-]');
+  }
+  return value;
+}
+
 function currency(body: unknown): string {
   const value = property(body, 'baseCurrency');
   if (value === undefined) return 'EUR';
@@ -168,11 +181,19 @@ export class ProjectApi {
     const name = requiredText(request.body, 'spaceName', NAME_MAX);
     const userName = requiredText(request.body, 'userName', NAME_MAX);
     const baseCurrency = currency(request.body);
+    const attempt = attemptIn(request.body);
+
+    // A place that was made for this project has nothing in it to look through.
+    if (!request.newSpaceId) {
+      const started = attempt && this.store.memberByAttempt(attempt);
+      if (started) return this.admit(started.spaceId, userName, attempt);
+      if (request.newSpaceId === null) return refuse(409, 'conflict', 'This project has been started already.');
+    }
 
     const id = request.newSpaceId ?? newId();
     const inviteCode = await this.host.issueInviteCode(id);
     this.store.createSpace(name, baseCurrency, { id, inviteCode });
-    return this.admit(id, userName);
+    return this.admit(id, userName, attempt);
   }
 
   private join(request: ApiRequest): ApiResponse {
@@ -182,20 +203,23 @@ export class ProjectApi {
     const code = requiredText(request.body, 'inviteCode', 20);
     const userName = requiredText(request.body, 'userName', NAME_MAX);
 
+    const attempt = attemptIn(request.body);
+
     const spaceId = this.store.findSpaceByInviteCode(code);
     if (!spaceId) return NO_SUCH_INVITE;
-    if (this.store.listMembers(spaceId).length >= MAX_MEMBERS) {
+    const isInAlready = attempt !== null && this.store.memberByAttempt(attempt)?.spaceId === spaceId;
+    if (!isInAlready && this.store.listMembers(spaceId).length >= MAX_MEMBERS) {
       return refuse(409, 'project_full', 'This project already has as many people as it can hold.');
     }
 
-    const response = this.admit(spaceId, userName);
+    const response = this.admit(spaceId, userName, attempt);
     // So whoever sent the invite sees them arrive.
     this.realtime.publishRev(spaceId, this.sync.touch(spaceId));
     return response;
   }
 
-  private admit(spaceId: string, userName: string): ApiResponse {
-    const { user, token } = this.store.addMember(spaceId, userName);
+  private admit(spaceId: string, userName: string, attempt: string | null): ApiResponse {
+    const { user, token } = this.store.addMember(spaceId, userName, attempt);
     return ok(
       {
         space: this.spaceInfo(spaceId),
@@ -238,13 +262,13 @@ export class ProjectApi {
 
   private renameSelf(request: ApiRequest, user: AuthenticatedUser): ApiResponse {
     this.store.renameMember(user.id, requiredText(request.body, 'name', NAME_MAX));
-    this.realtime.publishRev(user.spaceId, this.sync.touch(user.spaceId), user.id);
+    this.realtime.publishRev(user.spaceId, this.sync.touch(user.spaceId));
     return ok({ ok: true, members: this.store.listMembers(user.spaceId) });
   }
 
   private renameProject(request: ApiRequest, user: AuthenticatedUser): ApiResponse {
     this.store.renameSpace(user.spaceId, requiredText(request.body, 'name', NAME_MAX));
-    this.realtime.publishRev(user.spaceId, this.sync.touch(user.spaceId), user.id);
+    this.realtime.publishRev(user.spaceId, this.sync.touch(user.spaceId));
     return ok({ ok: true, space: this.spaceInfo(user.spaceId) });
   }
 
@@ -255,7 +279,7 @@ export class ProjectApi {
     const previous = this.store.getSpace(user.spaceId)!.inviteCode;
     this.store.setInviteCode(user.spaceId, inviteCode);
     await this.host.retireInviteCode(previous);
-    this.realtime.publishRev(user.spaceId, this.sync.touch(user.spaceId), user.id);
+    this.realtime.publishRev(user.spaceId, this.sync.touch(user.spaceId));
     return ok({ inviteCode });
   }
 
@@ -326,8 +350,10 @@ export class ProjectApi {
       changes as Partial<Record<EntityKind, unknown[]>>,
     );
     if (Object.keys(result.applied).length > 0) {
-      // Nudge the other phones. The pusher already knows, so it is skipped.
-      this.realtime.publishRev(user.spaceId, result.rev, user.id);
+      // Everybody's phone, this person's included: they may have restored a
+      // backup and be using two. The one that sent this is about to hear the
+      // same from its next pull, and leaves it at that.
+      this.realtime.publishRev(user.spaceId, result.rev);
     }
     return ok(result);
   }

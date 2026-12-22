@@ -12,6 +12,7 @@
  * pure and works on epoch milliseconds.
  */
 
+import { withinLimits } from './limits.js';
 import { dayStart, fromWallClock, wallClock, type UtcOffset } from './localTime.js';
 import type { BusyBlock } from './types.js';
 import { stableHash } from './whatsapp.js';
@@ -267,7 +268,8 @@ export function planBusyUpdate<T extends BusyBlockFields>(
   const incoming = blocks.map((block): BusyBlockFields => {
     const key = keyOf(block);
     const unique = seen.get(key)! > 1 ? `${key}|${block.startsAt}` : key;
-    return {
+    // Cut to what is kept, or a long title would look like news every time.
+    return withinLimits('busyBlocks', {
       id: `busy-${stableHash(`${ownerId}|${unique}`)}`,
       ownerId,
       startsAt: block.startsAt,
@@ -276,7 +278,7 @@ export function planBusyUpdate<T extends BusyBlockFields>(
       label: block.label ?? null,
       sourceCalendarId: block.sourceCalendarId ?? null,
       externalId: block.externalId ?? null,
-    };
+    });
   });
 
   const existing = new Map(

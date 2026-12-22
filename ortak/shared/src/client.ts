@@ -150,16 +150,25 @@ export class ProjectClient {
 
   // -- getting in, and out again ---------------------------------------------
 
+  // `attempt` stays the same when somebody tries again because the answer never
+  // came. Then the server knows them, if it was only the answer that got lost.
+
   createSpace(input: {
     spaceName: string;
     userName: string;
     baseCurrency?: string;
     signupSecret?: string;
+    attempt?: string;
   }): Promise<Session> {
     return this.post('/api/spaces', input);
   }
 
-  joinSpace(input: { inviteCode: string; userName: string; signupSecret?: string }): Promise<Session> {
+  joinSpace(input: {
+    inviteCode: string;
+    userName: string;
+    signupSecret?: string;
+    attempt?: string;
+  }): Promise<Session> {
     return this.post('/api/spaces/join', input);
   }
 

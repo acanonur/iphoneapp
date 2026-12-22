@@ -111,6 +111,7 @@ function TheInvite() {
     spaceName: project.name,
     invitedBy: project.user.name,
     page: share.features?.includes('invite-page') ?? false,
+    byHand: share.serverUrl === serviceUrl,
   });
 
   async function send() {

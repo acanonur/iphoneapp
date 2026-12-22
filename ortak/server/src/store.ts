@@ -139,27 +139,45 @@ export class Store {
    * The token starts with the project's id. That is no secret from someone who
    * is in the project, and it lets a host that keeps every project in its own
    * database find the right one before it can check anything.
+   *
+   * `attempt` is what their phone calls this attempt to get in. If the answer
+   * is lost on its way there, the phone tries again under the same name, and
+   * gets a new token instead of becoming a second person.
    */
-  addMember(spaceId: string, name: string): { user: Member; token: string } {
-    const existing = this.listMembers(spaceId);
-    const color = MEMBER_COLORS[existing.length % MEMBER_COLORS.length]!;
+  addMember(spaceId: string, name: string, attempt: string | null = null): { user: Member; token: string } {
+    const members = this.listMembers(spaceId);
     const token = `${spaceId}.${randomBytes(32).toString('base64url')}`;
+
+    const again = attempt && this.memberByAttempt(attempt);
+    const before = again && members.find((member) => member.id === again.id);
+    if (before) {
+      this.db.prepare('UPDATE users SET name = ?, token_hash = ? WHERE id = ?').run(name, hashToken(token), before.id);
+      return { user: { ...before, name }, token };
+    }
+
     const user: Member = {
       id: newId(),
       spaceId,
       name,
-      color,
+      color: MEMBER_COLORS[members.length % MEMBER_COLORS.length]!,
       createdAt: Date.now(),
     };
-
     this.db
       .prepare(
-        `INSERT INTO users (id, space_id, name, color, token_hash, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO users (id, space_id, name, color, token_hash, created_at, attempt_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(user.id, spaceId, name, color, hashToken(token), user.createdAt);
+      .run(user.id, spaceId, name, user.color, hashToken(token), user.createdAt, attempt && hashToken(attempt));
 
     return { user, token };
+  }
+
+  /** Who got in with this attempt, as long as their phone has not shown up since. */
+  memberByAttempt(attempt: string): { id: string; spaceId: string } | null {
+    const row = this.db.prepare('SELECT id, space_id FROM users WHERE attempt_hash = ?').get(hashToken(attempt)) as
+      | { id: string; space_id: string }
+      | undefined;
+    return row ? { id: row.id, spaceId: row.space_id } : null;
   }
 
   listMembers(spaceId: string): Member[] {
@@ -200,15 +218,18 @@ export class Store {
     if (!token) return null;
     const hash = hashToken(token);
     const row = this.db
-      .prepare('SELECT id, space_id, name, color, token_hash FROM users WHERE token_hash = ?')
+      .prepare('SELECT id, space_id, name, color, token_hash, attempt_hash FROM users WHERE token_hash = ?')
       .get(hash) as
-      | { id: string; space_id: string; name: string; color: string; token_hash: string }
+      | { id: string; space_id: string; name: string; color: string; token_hash: string; attempt_hash: string | null }
       | undefined;
     if (!row) return null;
 
     const a = Buffer.from(hash, 'hex');
     const b = Buffer.from(row.token_hash, 'hex');
     if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+
+    // Their phone has its token, so nobody has a reason to ask for another one.
+    if (row.attempt_hash) this.db.prepare('UPDATE users SET attempt_hash = NULL WHERE id = ?').run(row.id);
 
     return { id: row.id, spaceId: row.space_id, name: row.name, color: row.color };
   }

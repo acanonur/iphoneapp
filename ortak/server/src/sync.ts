@@ -356,11 +356,14 @@ export class SyncEngine {
    *
    * Always their busy times, which were read out of a private calendar and have
    * no business staying once they have left. Everything else they added goes as
-   * well when `everything` is set. These are tombstones like any other delete,
-   * so the other phones drop the records too.
+   * well when `everything` is set, except for a ledger that others have entered
+   * something in: without it, nobody could see any more who owes whom. These
+   * are tombstones like any other delete, so the other phones drop the records
+   * too.
    */
   withdraw(spaceId: string, userId: string, everything: boolean): { rev: number; count: number } {
     return this.db.transaction(() => {
+      const inUse = everything ? this.ledgersUsedByOthers(spaceId, userId) : null;
       const now = Date.now();
       let rev: number | null = null;
       let count = 0;
@@ -369,14 +372,16 @@ export class SyncEngine {
         const mine = kind === 'busyBlocks' ? 'owner_id' : everything ? 'created_by' : null;
         if (!mine) continue;
 
+        const ledger = kind === 'trips' ? 'id' : kind === 'tripMembers' ? 'trip_id' : 'NULL';
         const rows = this.db
           .prepare(
-            `SELECT id, updated_at FROM ${ENTITY_SPECS[kind].table}
+            `SELECT id, updated_at, ${ledger} AS ledger FROM ${ENTITY_SPECS[kind].table}
              WHERE space_id = ? AND deleted = 0 AND ${mine} = ?`,
           )
-          .all(spaceId, userId) as { id: string; updated_at: number }[];
+          .all(spaceId, userId) as { id: string; updated_at: number; ledger: string | null }[];
 
         for (const row of rows) {
+          if (row.ledger !== null && inUse?.has(row.ledger)) continue;
           rev ??= this.nextRev(spaceId);
           // Later than the last edit even if that phone's clock ran fast, or
           // its next push would bring the record back.
@@ -389,5 +394,17 @@ export class SyncEngine {
 
       return { rev: rev ?? this.currentRev(spaceId), count };
     });
+  }
+
+  private ledgersUsedByOthers(spaceId: string, userId: string): Set<string> {
+    const entered = (['expenses', 'settlements'] as const).flatMap((kind) =>
+      this.db
+        .prepare(
+          `SELECT DISTINCT trip_id FROM ${ENTITY_SPECS[kind].table}
+           WHERE space_id = ? AND deleted = 0 AND created_by <> ?`,
+        )
+        .all(spaceId, userId),
+    );
+    return new Set(entered.map((row) => String(row.trip_id)));
   }
 }

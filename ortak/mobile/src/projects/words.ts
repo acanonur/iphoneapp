@@ -44,7 +44,13 @@ export function saidIn({ title: chat, context }: Pick<SearchHit, 'title' | 'cont
 export function explain(error: unknown): string {
   if (!(error instanceof ApiError)) return error instanceof Error ? error.message : String(error);
   if (error.status === 0) return 'There is no connection right now. Try again in a moment.';
-  if (error.status === 429) return 'That was a lot of tries in a row. Wait a minute, then try again.';
+  if (error.status === 429) {
+    // With a code, it is about this person. Without one, the service has had
+    // more to do today than it can, which is nobody's fault in particular.
+    return error.code
+      ? 'That was a lot of tries in a row. Wait a minute, then try again.'
+      : 'There is too much going on at the other end. Try again later.';
+  }
   if (error.status >= 500) return 'Something went wrong at the other end. Try again in a moment.';
   return error.message;
 }

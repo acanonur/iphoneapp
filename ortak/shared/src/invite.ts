@@ -94,10 +94,11 @@ export function buildInviteLink(input: Invite): string {
  * explanation looks like something you should not tap.
  *
  * `page` is false for a server too old to have an invite page; its invites keep
- * the app link they always had.
+ * the app link they always had. `byHand` is false when the code alone would lead
+ * nowhere, because the app looks for the project on another server.
  */
 export function buildInviteMessage(
-  input: Invite & { spaceName?: string | null; invitedBy?: string | null; page?: boolean },
+  input: Invite & { spaceName?: string | null; invitedBy?: string | null; page?: boolean; byHand?: boolean },
 ): string {
   const project = input.spaceName?.trim();
   const from = input.invitedBy?.trim();
@@ -113,14 +114,16 @@ export function buildInviteMessage(
       '',
       'Open Hane and choose “Join with an invite”, then paste this:',
       buildJoinLink(input),
-      '',
-      `Or type the code by hand: ${code}`,
+      ...(input.byHand === false ? [] : ['', `Or type the code by hand: ${code}`]),
     ].join('\n');
   }
 
-  return [opening, '', buildInviteLink(input), '', `Or open Hane, choose “Join with an invite” and type ${code}`].join(
-    '\n',
-  );
+  return [
+    opening,
+    '',
+    buildInviteLink(input),
+    ...(input.byHand === false ? [] : ['', `Or open Hane, choose “Join with an invite” and type ${code}`]),
+  ].join('\n');
 }
 
 /**
