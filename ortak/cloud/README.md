@@ -108,9 +108,10 @@ nothing else: who asked for what is not written down, and the privacy policy
 says so.
 
 **Somebody has lost their phone.** Another person in the project takes them out
-in its settings and invites them again. In a ledger they can then be matched with
-who they were before. If they were the only one in the project, the invite code
-still lets them join, on the new phone.
+in its settings and invites them again. Under the same name as before, they can
+have their old place in a ledger back, with what they paid and what they owe. If
+they were the only one in the project, the invite code still lets them join, on the
+new phone.
 
 **Somebody wants a project deleted** and has no phone to do it with. They send
 you its invite code. Join with it, look whether they are the only one in there,
