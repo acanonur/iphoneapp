@@ -175,10 +175,11 @@ describe('buildBacklinkIndex', () => {
   it('does not duplicate a repeated link', () => {
     const index = buildBacklinkIndex([
       { id: 'a', title: 'A', body: '' },
-      { id: 'b', title: 'B', body: '[[A]] and again [[A]]' },
+      { id: 'b', title: 'B', body: '[[A]] and again [[A]], [[Later]] and [[ later ]]' },
     ]);
     expect(index.outgoing.b).toEqual(['a']);
     expect(index.incoming.a).toEqual(['b']);
+    expect(index.unresolved.b).toEqual(['Later']);
   });
 
   it('handles an empty notebook', () => {

@@ -105,7 +105,8 @@ export default function ArchiveScreen() {
               </Text>
               {hits.map((hit) => (
                 <Card
-                  key={hit.entityId}
+                  // The same words can have been sent to two groups at the same time.
+                  key={`${hit.title}-${hit.entityId}`}
                   onPress={() => open(hit.title, { found: hit.entityId, at: hit.sortAt })}
                 >
                   <Row style={{ justifyContent: 'space-between' }}>

@@ -199,7 +199,8 @@ export default function SearchScreen() {
 
       {hits.map((hit) => (
         <Result
-          key={`${hit.projectId}-${hit.kind}-${hit.entityId}`}
+          // Messages have the same id in two chats if the same thing was sent to both.
+          key={`${hit.projectId}-${hit.kind}-${hit.entityId}-${hit.title}`}
           hit={hit}
           projectName={projectName(hit)}
           onOpen={() => open(hit)}

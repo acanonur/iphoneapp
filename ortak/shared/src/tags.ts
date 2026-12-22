@@ -228,12 +228,13 @@ export function buildBacklinkIndex(notes: readonly LinkableNote[]): BacklinkInde
 
   for (const note of notes) {
     const targets = parseWikiLinks(`${note.title}\n${note.body}`);
+    const missing = new Map<string, string>();
     for (const link of targets) {
       const key = lowerCase(link.target).replace(/\s+/g, ' ');
       const targetId = byTitle.get(key);
 
       if (!targetId) {
-        (unresolved[note.id] ??= []).push(link.target);
+        if (!missing.has(key)) missing.set(key, link.target);
         continue;
       }
       if (targetId === note.id) continue; // a note linking to itself is noise
@@ -241,6 +242,7 @@ export function buildBacklinkIndex(notes: readonly LinkableNote[]): BacklinkInde
       if (!(outgoing[note.id] ??= []).includes(targetId)) outgoing[note.id]!.push(targetId);
       if (!(incoming[targetId] ??= []).includes(note.id)) incoming[targetId]!.push(note.id);
     }
+    if (missing.size > 0) unresolved[note.id] = [...missing.values()];
   }
 
   return { incoming, outgoing, unresolved };
