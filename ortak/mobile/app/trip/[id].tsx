@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { count } from '../../src/projects/words.js';
 import { memberColor, memberName, projects, useRecords, useStore } from '../../src/store/useStore.js';
@@ -17,9 +17,23 @@ import { deletePayment, guestFor, participantFor, payDebt } from '../../../share
 import { summarizeTrip, type Transfer } from '../../../shared/src/split.js';
 import { formatCents, parseAmountToCents } from '../../../shared/src/money.js';
 import type { Expense, Member, Settlement, SplitMode, Trip, TripMember } from '../../../shared/src/types.js';
-import { MemberSquare, Button, Card, Tag, Field, Muted, Row } from '../../src/ui/components.js';
+import {
+  Avatar,
+  Body,
+  Button,
+  Card,
+  Field,
+  Muted,
+  Roof,
+  Row,
+  Rows,
+  Screen,
+  Section,
+  Tag,
+  rowStyle,
+} from '../../src/ui/components.js';
 import { Findable, FindablePage } from '../../src/ui/Findable.js';
-import { colors, fonts, memberInk, relativeDay, spacing, typography } from '../../src/ui/theme.js';
+import { colors, fonts, memberInk, radius, relativeDay, spacing, typography } from '../../src/ui/theme.js';
 
 export default function TripScreen() {
   const { id: tripId } = useLocalSearchParams<{ id: string }>();
@@ -57,9 +71,9 @@ export default function TripScreen() {
 
   if (!trip || trip.deleted) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.bg, padding: spacing.lg }}>
+      <Screen>
         <Muted>This ledger has been deleted.</Muted>
-      </View>
+      </Screen>
     );
   }
 
@@ -77,7 +91,7 @@ export default function TripScreen() {
   const guests = members.filter((m) => !m.userId);
   const colorOf = (memberId: string) => {
     const member = members.find((m) => m.id === memberId);
-    if (!member) return colors.neutral500;
+    if (!member) return colors.nobody;
     if (member.userId) return memberColor(store, member.userId);
     return memberInk(2 + guests.indexOf(member));
   };
@@ -138,128 +152,127 @@ export default function TripScreen() {
   }
 
   return (
-    <FindablePage
-      style={{ flex: 1, backgroundColor: colors.bg }}
-      contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }}
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
-    >
-      <Card>
-        <Row style={{ justifyContent: 'space-between' }}>
-          <Text style={typography.heading}>{formatCents(summary.totalCents, trip.currency)}</Text>
+    <FindablePage>
+      <Roof>
+        <Row
+          gap={spacing.md}
+          style={{ flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', rowGap: 4 }}
+        >
+          <Text
+            style={{ fontFamily: fonts.display, fontSize: 42, lineHeight: 46, color: colors.onRoof }}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            maxFontSizeMultiplier={1.6}
+          >
+            {formatCents(summary.totalCents, trip.currency)}
+          </Text>
           <Muted>{count(expenses.length, 'expense')}</Muted>
         </Row>
-      </Card>
+      </Roof>
 
-      {/* ---- Settle up ---- */}
-      <Text style={[typography.heading, { marginTop: spacing.lg, marginBottom: spacing.sm }]}>
-        Settle up
-      </Text>
+      <Body>
+        <Section title="Settle up">
+          {summary.transfers.length === 0 ? (
+            <Muted>Everyone’s square. Nothing to pay.</Muted>
+          ) : (
+            summary.transfers.map((transfer) => {
+              const { fromMemberId: from, toMemberId: to } = transfer;
+              const amount = formatCents(transfer.amountCents, trip.currency);
+              const says = `${who(from)} ${isMe(from) ? 'pay' : 'pays'} ${who(to, 'you')}`;
+              return (
+                <Card key={`${from}-${to}`} style={{ gap: spacing.md }}>
+                  <View accessible accessibilityLabel={`${says}: ${amount}`}>
+                    <Row gap={spacing.md} style={styles.line}>
+                      <View style={styles.words}>
+                        <Row style={{ flexWrap: 'wrap' }}>
+                          <Avatar name={nameOf(from)} color={colorOf(from)} />
+                          <Text style={typography.body}>→</Text>
+                          <Avatar name={nameOf(to)} color={colorOf(to)} />
+                          <Text style={[typography.body, { flexShrink: 1 }]}>{says}</Text>
+                        </Row>
+                      </View>
+                      <Text style={[typography.subheading, isMe(from) && { color: colors.danger }]}>
+                        {amount}
+                      </Text>
+                    </Row>
+                  </View>
+                  <Button
+                    label="Mark as paid"
+                    variant="secondary"
+                    small
+                    onPress={() => askIfPaid(transfer, `${says}: ${amount}`)}
+                    style={{ alignSelf: 'flex-start' }}
+                  />
+                </Card>
+              );
+            })
+          )}
 
-      {summary.transfers.length === 0 ? (
-        <Card>
-          <Muted>Everyone’s square. Nothing to pay.</Muted>
-        </Card>
-      ) : (
-        summary.transfers.map((transfer) => {
-          const { fromMemberId: from, toMemberId: to } = transfer;
-          const amount = formatCents(transfer.amountCents, trip.currency);
-          const says = `${who(from)} ${isMe(from) ? 'pay' : 'pays'} ${who(to, 'you')}`;
-          return (
-            <Card key={`${from}-${to}`}>
-              <View accessible accessibilityLabel={`${says}: ${amount}`}>
-                <Row style={{ justifyContent: 'space-between' }}>
-                  <Row style={{ flex: 1, flexWrap: 'wrap' }}>
-                    <MemberSquare name={nameOf(from)} color={colorOf(from)} size={24} />
-                    <Text style={typography.body}>→</Text>
-                    <MemberSquare name={nameOf(to)} color={colorOf(to)} size={24} />
-                    <Text style={[typography.body, { flexShrink: 1 }]}>{says}</Text>
+          {settlements.length > 0 ? (
+            <Rows>
+              {settlements.map((payment) => (
+                <View key={payment.id} style={styles.entry}>
+                  <Row gap={spacing.md} style={styles.line}>
+                    <View style={[styles.words, { gap: 2 }]}>
+                      <Text style={typography.body}>
+                        {who(payment.fromMemberId)} paid {who(payment.toMemberId, 'you')}
+                      </Text>
+                      <Text style={typography.tiny}>{relativeDay(payment.settledAt)}</Text>
+                    </View>
+                    <Text style={typography.subheading}>
+                      {formatCents(payment.amountCents, trip.currency)}
+                    </Text>
                   </Row>
-                  <Text style={[typography.subheading, { color: colors.accent }]}>{amount}</Text>
-                </Row>
-              </View>
-              <Pressable
-                hitSlop={8}
-                accessibilityRole="button"
-                style={{ marginTop: spacing.sm }}
-                onPress={() => askIfPaid(transfer, `${says}: ${amount}`)}
-              >
-                <Text style={{ color: colors.text, fontSize: 13, fontFamily: fonts.headingSemi }}>
-                  Mark as paid
-                </Text>
-              </Pressable>
-            </Card>
-          );
-        })
-      )}
+                  <DeleteLink
+                    question="Delete this payment?"
+                    what="What it settled is owed again."
+                    onDelete={() => deletePayment(projects, payment)}
+                  />
+                </View>
+              ))}
+            </Rows>
+          ) : null}
 
-      {settlements.map((payment) => (
-        <Card key={payment.id}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <View style={{ flex: 1 }}>
+          {summary.problems.length > 0 ? (
+            <Card tone="danger">
               <Text style={typography.body}>
-                {who(payment.fromMemberId)} paid {who(payment.toMemberId, 'you')}
+                {count(summary.problems.length, 'expense')} couldn’t be split. Someone on it is no longer on
+                this ledger, or its numbers can’t be right.
               </Text>
-              <Text style={typography.tiny}>{relativeDay(payment.settledAt)}</Text>
-            </View>
-            <Text style={typography.subheading}>{formatCents(payment.amountCents, trip.currency)}</Text>
-          </Row>
-          <DeleteLink
-            question="Delete this payment?"
-            what="What it settled is owed again."
-            onDelete={() => deletePayment(projects, payment)}
-          />
-        </Card>
-      ))}
+            </Card>
+          ) : null}
+        </Section>
 
-      {summary.problems.length > 0 ? (
-        <Card style={{ borderColor: colors.accent }}>
-          <Muted>
-            {count(summary.problems.length, 'expense')} couldn’t be split. Someone on it is no longer on
-            this ledger, or its numbers can’t be right.
-          </Muted>
-        </Card>
-      ) : null}
-
-      {/* ---- Balances ---- */}
-      <Text style={[typography.heading, { marginTop: spacing.lg, marginBottom: spacing.sm }]}>
-        Balances
-      </Text>
-      {summary.balances.map((balance) => (
-        <Card key={balance.memberId}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <Row style={{ flex: 1 }}>
-              <MemberSquare name={nameOf(balance.memberId)} color={colorOf(balance.memberId)} size={26} />
-              <View style={{ flex: 1 }}>
-                <Text style={typography.body}>{who(balance.memberId)}</Text>
-                <Text style={typography.tiny}>
-                  paid {formatCents(balance.paidCents, trip.currency)} · used{' '}
-                  {formatCents(balance.owedCents, trip.currency)}
+        <Section title="Balances">
+          <Rows>
+            {summary.balances.map((balance) => (
+              <View key={balance.memberId} style={[rowStyle, styles.line]}>
+                <Row gap={spacing.md} style={styles.words}>
+                  <Avatar name={nameOf(balance.memberId)} color={colorOf(balance.memberId)} size={38} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={typography.body}>{who(balance.memberId)}</Text>
+                    <Text style={typography.tiny}>
+                      paid {formatCents(balance.paidCents, trip.currency)} · used{' '}
+                      {formatCents(balance.owedCents, trip.currency)}
+                    </Text>
+                  </View>
+                </Row>
+                <Text
+                  style={[
+                    typography.subheading,
+                    balance.netCents < 0 && { color: colors.danger },
+                    balance.netCents === 0 && { color: colors.textMuted },
+                  ]}
+                >
+                  {balance.netCents === 0
+                    ? '—'
+                    : (balance.netCents > 0 ? '+' : '−') +
+                      formatCents(Math.abs(balance.netCents), trip.currency)}
                 </Text>
               </View>
-            </Row>
-            <Text
-              style={{
-                fontSize: 15,
-                fontFamily: fonts.heading,
-                color:
-                  balance.netCents > 0
-                    ? colors.text
-                    : balance.netCents < 0
-                      ? colors.accent
-                      : colors.textMuted,
-              }}
-            >
-              {balance.netCents === 0
-                ? '—'
-                : `${balance.netCents > 0 ? '+' : '−'}${formatCents(Math.abs(balance.netCents), trip.currency)}`}
-            </Text>
-          </Row>
-        </Card>
-      ))}
+            ))}
+          </Rows>
 
-      <Row style={{ marginTop: spacing.sm }}>
-        <View style={{ flex: 1 }}>
           <Field
             placeholder="Add someone to this ledger"
             value={newMember}
@@ -267,85 +280,81 @@ export default function TripScreen() {
             onSubmitEditing={addGuest}
             returnKeyType="done"
             maxLength={TEXT_LIMITS.tripMembers.name}
-            containerStyle={{ marginBottom: 0 }}
           />
-        </View>
-      </Row>
-      {notOnIt.length > 0 ? (
-        <Row style={{ flexWrap: 'wrap', marginTop: spacing.sm }} gap={spacing.xs}>
-          {notOnIt.map((person) => (
-            <Tag
-              key={person.id}
-              label={`+ ${person.id === store.user.id ? 'You' : person.name}`}
-              onPress={() => putOn(person)}
-            />
-          ))}
-        </Row>
-      ) : null}
-
-      {/* ---- Expenses ---- */}
-      <Row style={{ justifyContent: 'space-between', marginTop: spacing.lg, marginBottom: spacing.sm }}>
-        <Text style={typography.heading}>Expenses</Text>
-        <Pressable onPress={() => setShowAdd((v) => !v)} hitSlop={8} accessibilityRole="button">
-          <Text style={{ color: colors.accent, fontSize: 13, fontFamily: fonts.headingSemi }}>
-            {showAdd ? 'Cancel' : '+ Add'}
-          </Text>
-        </Pressable>
-      </Row>
-
-      {showAdd ? (
-        <AddExpense
-          trip={trip}
-          members={members}
-          called={(member) => who(member.id)}
-          onDone={() => setShowAdd(false)}
-        />
-      ) : null}
-
-      {expenses.length === 0 ? (
-        <Muted>No expenses yet. Add what somebody paid and Hane works out who owes what.</Muted>
-      ) : (
-        expenses.map((expense) => (
-          <Card key={expense.id}>
-            <Findable id={expense.id} />
-            <Row style={{ justifyContent: 'space-between' }}>
-              <View style={{ flex: 1 }}>
-                <Text style={typography.body}>{expense.description}</Text>
-                <Text style={typography.tiny}>
-                  {who(expense.paidBy)} paid · {relativeDay(expense.spentAt)} ·{' '}
-                  {expense.splits.length} way{expense.splits.length === 1 ? '' : 's'}
-                </Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={typography.subheading}>
-                  {formatCents(expense.amountCents, expense.currency)}
-                </Text>
-                {expense.currency !== trip.currency ? (
-                  <Text style={typography.tiny}>
-                    ≈{' '}
-                    {formatCents(
-                      Math.round((expense.amountCents / 100) * expense.rateToTrip * 100),
-                      trip.currency,
-                    )}
-                  </Text>
-                ) : null}
-              </View>
+          {notOnIt.length > 0 ? (
+            <Row style={{ flexWrap: 'wrap' }}>
+              {notOnIt.map((person) => (
+                <Tag
+                  key={person.id}
+                  label={`+ ${person.id === store.user.id ? 'You' : person.name}`}
+                  onPress={() => putOn(person)}
+                />
+              ))}
             </Row>
-            <DeleteLink
-              question="Delete this expense?"
-              what={expense.description}
-              onDelete={() => store.remove('expenses', expense.id)}
-            />
-          </Card>
-        ))
-      )}
+          ) : null}
+        </Section>
 
-      <Button
-        label="Delete this ledger"
-        variant="ghost"
-        onPress={() => askToDelete(`Delete ${trip.name}?`, 'Its expenses go with it.', deleteLedger)}
-        style={{ marginTop: spacing.xl }}
-      />
+        <Section
+          title="Expenses"
+          action={{ label: showAdd ? 'Cancel' : '+ Add', onPress: () => setShowAdd((v) => !v) }}
+        >
+          {showAdd ? (
+            <AddExpense
+              trip={trip}
+              members={members}
+              called={(member) => who(member.id)}
+              onDone={() => setShowAdd(false)}
+            />
+          ) : null}
+
+          {expenses.length === 0 ? (
+            <Muted>No expenses yet. Add what somebody paid and Hane works out who owes what.</Muted>
+          ) : (
+            <Rows>
+              {expenses.map((expense) => (
+                <View key={expense.id} style={styles.entry}>
+                  <Findable id={expense.id} />
+                  <Row gap={spacing.md} style={styles.line}>
+                    <View style={[styles.words, { gap: 2 }]}>
+                      <Text style={typography.body}>{expense.description}</Text>
+                      <Text style={typography.tiny}>
+                        {who(expense.paidBy)} paid · {relativeDay(expense.spentAt)} ·{' '}
+                        {expense.splits.length} way{expense.splits.length === 1 ? '' : 's'}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                      <Text style={typography.subheading}>
+                        {formatCents(expense.amountCents, expense.currency)}
+                      </Text>
+                      {expense.currency !== trip.currency ? (
+                        <Text style={typography.tiny}>
+                          ≈{' '}
+                          {formatCents(
+                            Math.round((expense.amountCents / 100) * expense.rateToTrip * 100),
+                            trip.currency,
+                          )}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Row>
+                  <DeleteLink
+                    question="Delete this expense?"
+                    what={expense.description}
+                    onDelete={() => store.remove('expenses', expense.id)}
+                  />
+                </View>
+              ))}
+            </Rows>
+          )}
+        </Section>
+
+        <Button
+          label="Delete this ledger"
+          variant="ghost"
+          danger
+          onPress={() => askToDelete(`Delete ${trip.name}?`, 'Its expenses go with it.', deleteLedger)}
+        />
+      </Body>
     </FindablePage>
   );
 }
@@ -360,14 +369,14 @@ function DeleteLink({
   onDelete: () => void;
 }) {
   return (
-    <Pressable
-      hitSlop={8}
-      accessibilityRole="button"
-      style={{ marginTop: spacing.xs }}
+    <Button
+      label="Delete"
+      variant="ghost"
+      danger
+      small
       onPress={() => askToDelete(question, what, onDelete)}
-    >
-      <Text style={{ color: colors.textFaint, fontSize: 12 }}>Delete</Text>
-    </Pressable>
+      style={{ alignSelf: 'flex-start' }}
+    />
   );
 }
 
@@ -432,7 +441,7 @@ function AddExpense({
   }
 
   return (
-    <Card>
+    <Card style={{ gap: spacing.lg }}>
       <Field
         placeholder="What was it?"
         value={description}
@@ -446,37 +455,41 @@ function AddExpense({
         keyboardType="decimal-pad"
       />
 
-      <Text style={[typography.small, { marginBottom: spacing.xs }]}>Paid by</Text>
-      <Row style={{ flexWrap: 'wrap', marginBottom: spacing.md }} gap={spacing.xs}>
-        {members.map((member) => (
-          <Tag
-            key={member.id}
-            label={called(member)}
-            selected={paidBy === member.id}
-            onPress={() => setPaidBy(member.id)}
-          />
-        ))}
-      </Row>
+      <View style={{ gap: spacing.sm }}>
+        <Text style={typography.label}>Paid by</Text>
+        <Row style={{ flexWrap: 'wrap' }}>
+          {members.map((member) => (
+            <Tag
+              key={member.id}
+              label={called(member)}
+              selected={paidBy === member.id}
+              onPress={() => setPaidBy(member.id)}
+            />
+          ))}
+        </Row>
+      </View>
 
-      <Text style={[typography.small, { marginBottom: spacing.xs }]}>Split between</Text>
-      <Row style={{ flexWrap: 'wrap', marginBottom: spacing.md }} gap={spacing.xs}>
-        {members.map((member) => (
-          <Tag
-            key={member.id}
-            label={called(member)}
-            selected={participants.includes(member.id)}
-            onPress={() => toggleParticipant(member.id)}
-          />
-        ))}
-      </Row>
+      <View style={{ gap: spacing.sm }}>
+        <Text style={typography.label}>Split between</Text>
+        <Row style={{ flexWrap: 'wrap' }}>
+          {members.map((member) => (
+            <Tag
+              key={member.id}
+              label={called(member)}
+              selected={participants.includes(member.id)}
+              onPress={() => toggleParticipant(member.id)}
+            />
+          ))}
+        </Row>
+      </View>
 
-      <Row style={{ marginBottom: spacing.md }} gap={spacing.xs}>
+      <Row style={{ flexWrap: 'wrap' }}>
         <Tag label="Evenly" selected={mode === 'equal'} onPress={() => setMode('equal')} />
         <Tag label="By shares" selected={mode === 'shares'} onPress={() => setMode('shares')} />
       </Row>
 
       {mode === 'shares' ? (
-        <View style={{ gap: spacing.sm, marginBottom: spacing.md }}>
+        <View style={{ gap: spacing.sm }}>
           {members
             .filter((member) => participants.includes(member.id))
             .map((member) => (
@@ -488,15 +501,28 @@ function AddExpense({
                   value={shares[member.id] ?? '1'}
                   onChangeText={(text) => setShares((current) => ({ ...current, [member.id]: text }))}
                   selectTextOnFocus
-                  containerStyle={{ marginBottom: 0 }}
-                  style={{ width: 64, minHeight: 36, textAlign: 'right', paddingVertical: 6 }}
+                  style={{
+                    width: 84,
+                    minHeight: 44,
+                    paddingVertical: 8,
+                    borderRadius: radius.md,
+                    textAlign: 'right',
+                  }}
                 />
               </Row>
             ))}
         </View>
       ) : null}
 
-      <Button label="Add expense" onPress={save} />
+      <Button label="Add expense" block onPress={save} />
     </Card>
   );
 }
+
+const styles = StyleSheet.create({
+  // Where a sum would leave too little room for what it is about, with large text, it goes below.
+  line: { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: spacing.xs },
+  words: { flexGrow: 1, flexBasis: '55%' },
+  // The button at the end of it has some room of its own.
+  entry: { paddingTop: 12, paddingBottom: 2 },
+});

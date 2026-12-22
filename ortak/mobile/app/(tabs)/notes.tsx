@@ -1,17 +1,16 @@
 /**
  * Notes and the saved-links shelf.
  *
- * The filter row pairs a full-width input with a 44px primary icon button, and
- * nested tags are chips. Notes are rows: a bold title, two lines of preview,
- * then the meta line with the tag path in accent. The chat archive opens from
- * the icon in the header.
+ * The roof has the box that filters the notes, next to the button for a new
+ * one, or the box for a link. Nested tags are a row of chips. A note is a row:
+ * its title, two lines of what is in it, then when it was changed and its tag.
+ * The chat archive opens from the icon in the title bar.
  */
 
 import { useMemo, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { TabHeader } from '../../src/projects/ProjectPill.js';
+import { TabScreen } from '../../src/projects/ProjectPill.js';
 import { saveLink } from '../../src/store/links.js';
 import { memberName, useRecords, useStore } from '../../src/store/useStore.js';
 import { askToDelete } from '../../src/util/askToDelete.js';
@@ -22,15 +21,24 @@ import { plainSearchText } from '../../../shared/src/search.js';
 import { buildTagTree, expandedTags, plainText } from '../../../shared/src/tags.js';
 import type { LinkItem, NoteItem } from '../../../shared/src/types.js';
 import {
+  Body,
   Button,
   Field,
+  IconButton,
+  Muted,
+  Roof,
   Row,
+  Rows,
   Seg,
   Tag,
+  TextTabs,
+  pressedStyle,
+  rowStyle,
+  useRoomFor,
 } from '../../src/ui/components.js';
 import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { ArchiveIcon, PinIcon, PlusIcon } from '../../src/ui/icons.js';
-import { colors, fonts, relativeDay, rules, spacing, typography } from '../../src/ui/theme.js';
+import { colors, fonts, radius, relativeDay, spacing, typography } from '../../src/ui/theme.js';
 
 const HALVES = [
   { value: 'notes' as const, label: 'Notes' },
@@ -44,29 +52,23 @@ export default function NotesScreen() {
   const router = useRouter();
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
-      <TabHeader
-        title="Notes"
-        action={
-          <Pressable
-            onPress={() => router.push('/archive')}
-            accessibilityRole="button"
-            accessibilityLabel="Chat archive"
-            hitSlop={10}
-          >
-            <ArchiveIcon size={22} color={colors.textMuted} />
-          </Pressable>
-        }
-      />
-      <FindablePage
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-      >
-        <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
+    <TabScreen
+      title="Notes"
+      action={
+        <IconButton
+          label="Chat archive"
+          icon={<ArchiveIcon size={23} color={colors.onRoof} strokeWidth={2.1} />}
+          onPress={() => router.push('/archive')}
+        />
+      }
+    >
+      <FindablePage>
+        <Roof continues>
+          <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
+        </Roof>
         {half === 'notes' ? <NoteList /> : <LinkList />}
       </FindablePage>
-    </SafeAreaView>
+    </TabScreen>
   );
 }
 
@@ -75,6 +77,7 @@ function NoteList() {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [chosenTag, setTagFilter] = useState<string | null>(null);
+  const titleOfNote = useRoomFor(140);
 
   const notes = useRecords<NoteItem>('notes');
 
@@ -126,113 +129,89 @@ function NoteList() {
   }
 
   return (
-    <View>
-      <Row style={{ marginTop: spacing.lg, alignItems: 'stretch' }} gap={spacing.sm}>
-        <View style={{ flex: 1 }}>
+    <>
+      <Roof>
+        <Row gap={10} style={{ alignItems: 'stretch' }}>
           <Field
             placeholder="Filter notes"
             value={query}
             onChangeText={setQuery}
-            containerStyle={{ marginBottom: 0 }}
+            containerStyle={{ flex: 1 }}
           />
-        </View>
-        <Pressable
-          onPress={create}
-          accessibilityRole="button"
-          accessibilityLabel="New note"
-          style={({ pressed }) => [
-            {
-              width: 48,
-              height: 48,
-              borderRadius: 24,
-              backgroundColor: colors.accent,
-              alignItems: 'center',
-              justifyContent: 'center',
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <PlusIcon size={18} color={colors.bg} />
-        </Pressable>
-      </Row>
+          <IconButton
+            label="New note"
+            icon={<PlusIcon size={24} color={colors.onAccentSoft} />}
+            onPress={create}
+            style={styles.newNote}
+          />
+        </Row>
+      </Roof>
 
-      {chips.length > 0 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ marginTop: spacing.md }}
-          contentContainerStyle={{ gap: 6 }}
-        >
-          {chips.map((chip) => (
-            <Tag
-              key={chip.path}
-              label={`${chip.label} ${chip.count}`}
-              selected={tagFilter === chip.path}
-              onPress={() => setTagFilter(tagFilter === chip.path ? null : chip.path)}
-            />
-          ))}
-        </ScrollView>
-      ) : null}
+      <Body gap={spacing.lg}>
+        {chips.length > 0 ? (
+          <TextTabs
+            tabs={chips.map(({ path, label, count }) => ({ value: path, label, count }))}
+            value={tagFilter}
+            onChange={(path) => setTagFilter(tagFilter === path ? null : path)}
+          />
+        ) : null}
 
-      {visible.length === 0 ? (
-        <Text style={[typography.small, { marginTop: spacing.xl }]}>
-          {query
-            ? 'Nothing matches.'
-            : tagFilter
-              ? `Nothing tagged #${tagFilter}.`
-              : `No notes yet. Tap ＋ to write one${
-                  store.alone ? '' : ', which all of you can edit'
-                }. Use #home/repairs to file it and [[another note]] to link.`}
-        </Text>
-      ) : (
-        <View
-          style={{
-            marginTop: spacing.md,
-            borderTopWidth: rules.section,
-            borderTopColor: colors.divider,
-          }}
-        >
-          {visible.map((note) => {
-            const tags = tagsByNote.get(note.id) ?? [];
-            return (
-              <Pressable
-                key={note.id}
-                onPress={() => router.push(`/note/${note.id}`)}
-                accessibilityRole="button"
-                style={styles.noteRow}
-              >
-                <Row gap={spacing.sm}>
-                  {note.pinned ? <PinIcon size={14} color={colors.accent} /> : null}
-                  <Text style={[styles.noteTitle, { flex: 1 }]} numberOfLines={1}>
-                    {note.title || 'Untitled'}
-                  </Text>
-                  {note.exportedAt ? <Tag label="exported" variant="outline" /> : null}
-                </Row>
+        {visible.length === 0 ? (
+          <Muted>
+            {query
+              ? 'Nothing matches.'
+              : tagFilter
+                ? `Nothing tagged #${tagFilter}.`
+                : `No notes yet. Tap ＋ to write one${
+                    store.alone ? '' : ', which all of you can edit'
+                  }. Use #home/repairs to file it and [[another note]] to link.`}
+          </Muted>
+        ) : (
+          <Rows>
+            {visible.map((note) => {
+              const tags = tagsByNote.get(note.id) ?? [];
+              return (
+                <Pressable
+                  key={note.id}
+                  onPress={() => router.push(`/note/${note.id}`)}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.note, pressed && pressedStyle]}
+                >
+                  <Row style={{ flexWrap: 'wrap' }}>
+                    <Row style={titleOfNote}>
+                      {note.pinned ? <PinIcon size={17} color={colors.accentText} /> : null}
+                      <Text style={[typography.subheading, { flexShrink: 1 }]} numberOfLines={2}>
+                        {note.title || 'Untitled'}
+                      </Text>
+                    </Row>
+                    {note.exportedAt ? <Tag label="exported" /> : null}
+                  </Row>
 
-                {note.body ? (
-                  <Text style={[typography.small, { color: colors.neutral800 }]} numberOfLines={2}>
-                    {plainText(note.body)}
-                  </Text>
-                ) : null}
-
-                <Row gap={spacing.sm}>
-                  <Text style={typography.tiny}>
-                    {[relativeDay(note.updatedAt), !store.alone && memberName(store, note.createdBy)]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </Text>
-                  {tags.length > 0 ? (
-                    <Text style={[typography.tiny, { color: colors.accent700 }]} numberOfLines={1}>
-                      #{tags[tags.length - 1]}
+                  {note.body ? (
+                    <Text style={[typography.small, { color: colors.text }]} numberOfLines={2}>
+                      {plainText(note.body)}
                     </Text>
                   ) : null}
-                </Row>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
-    </View>
+
+                  <View style={styles.noteMeta}>
+                    <Text style={typography.tiny}>
+                      {[relativeDay(note.updatedAt), !store.alone && memberName(store, note.createdBy)]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                    {tags.length > 0 ? (
+                      <Text style={[typography.tiny, styles.noteTag]} numberOfLines={1}>
+                        #{tags[tags.length - 1]}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </Rows>
+        )}
+      </Body>
+    </>
   );
 }
 
@@ -242,6 +221,7 @@ function LinkList() {
   const saved = useRecords<LinkItem>('links');
   const [url, setUrl] = useState('');
   const [looking, setLooking] = useState(false);
+  const words = useRoomFor(180);
 
   const links = saved.filter((l) => !l.archived).sort((a, b) => b.updatedAt - a.updatedAt);
 
@@ -256,82 +236,81 @@ function LinkList() {
   }
 
   return (
-    <View>
-      <Field
-        label="Paste a link"
-        placeholder="https://"
-        value={url}
-        onChangeText={setUrl}
-        onSubmitEditing={() => void save()}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="url"
-        returnKeyType="done"
-        maxLength={TEXT_LIMITS.links.url}
-        hint={looking ? 'Fetching the title…' : undefined}
-        containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
-      />
+    <>
+      <Roof>
+        <Field
+          label="Paste a link"
+          placeholder="https://"
+          value={url}
+          onChangeText={setUrl}
+          onSubmitEditing={() => void save()}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          returnKeyType="done"
+          maxLength={TEXT_LIMITS.links.url}
+          hint={looking ? 'Fetching the title…' : undefined}
+        />
+      </Roof>
 
-      {links.length === 0 ? (
-        <Text style={[typography.small, { marginTop: spacing.xl }]}>
-          Nothing saved yet. What you save here can be found again with the search on Today.
-        </Text>
-      ) : (
-        <View
-          style={{
-            marginTop: spacing.lg,
-            borderTopWidth: rules.section,
-            borderTopColor: colors.divider,
-          }}
-        >
-          {links.map((link) => (
-            <View key={link.id} style={styles.noteRow}>
-              <Findable id={link.id} />
-              <Pressable
-                onPress={() => void Linking.openURL(link.url).catch(() => undefined)}
-                accessibilityRole="link"
-              >
-                <Text style={styles.noteTitle} numberOfLines={2}>
-                  {link.title || link.url}
-                </Text>
-              </Pressable>
-              {link.description ? (
-                <Text style={[typography.small, { color: colors.neutral800 }]} numberOfLines={2}>
-                  {link.description}
-                </Text>
-              ) : null}
-              <Row style={{ justifyContent: 'space-between' }}>
-                <Text style={[typography.tiny, { flex: 1 }]} numberOfLines={1}>
-                  {link.siteName || link.url}
-                </Text>
+      <Body>
+        {links.length === 0 ? (
+          <Muted>Nothing saved yet. What you save here can be found again with the search on Today.</Muted>
+        ) : (
+          <Rows>
+            {links.map((link) => (
+              <View key={link.id} style={styles.link}>
+                <Findable id={link.id} />
+                <View style={[words, { gap: 4 }]}>
+                  <Pressable
+                    onPress={() => void Linking.openURL(link.url).catch(() => undefined)}
+                    accessibilityRole="link"
+                    hitSlop={{ top: 12, bottom: 10 }}
+                    style={({ pressed }) => pressed && pressedStyle}
+                  >
+                    <Text style={[typography.subheading, { color: colors.accentText }]} numberOfLines={2}>
+                      {link.title || link.url}
+                    </Text>
+                  </Pressable>
+                  {link.description ? (
+                    <Text style={[typography.small, { color: colors.text }]} numberOfLines={2}>
+                      {link.description}
+                    </Text>
+                  ) : null}
+                  <Text style={typography.tiny} numberOfLines={1}>
+                    {link.siteName || link.url}
+                  </Text>
+                </View>
                 <Button
                   label="Remove"
                   variant="ghost"
+                  danger
+                  small
                   onPress={() =>
                     askToDelete('Remove this link?', link.title || link.url, () => remove('links', link.id), 'Remove')
                   }
-                  style={{ minHeight: 28 }}
                 />
-              </Row>
-            </View>
-          ))}
-        </View>
-      )}
-    </View>
+              </View>
+            ))}
+          </Rows>
+        )}
+      </Body>
+    </>
   );
 }
 
-const styles = {
-  noteRow: {
-    paddingVertical: spacing.md,
-    gap: 4,
-    borderBottomWidth: rules.row,
-    borderBottomColor: colors.dividerSoft,
+const styles = StyleSheet.create({
+  // As high as the field next to it, which grows with its text.
+  newNote: {
+    width: 54,
+    height: 'auto',
+    minHeight: 54,
+    borderRadius: radius.lg,
+    borderCurve: 'continuous',
+    backgroundColor: colors.roofButton,
   },
-  noteTitle: {
-    fontFamily: fonts.heading,
-    fontSize: 16,
-    lineHeight: 20,
-    color: colors.text,
-  },
-};
+  note: { paddingVertical: 14, gap: 4 },
+  noteMeta: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sm },
+  noteTag: { fontFamily: fonts.semi, color: colors.accentText, flexShrink: 1 },
+  link: { ...rowStyle, flexWrap: 'wrap', paddingVertical: 14, rowGap: 4 },
+});

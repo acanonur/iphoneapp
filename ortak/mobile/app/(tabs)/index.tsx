@@ -3,10 +3,9 @@
  * and one box that can create almost anything.
  */
 
-import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { RefreshControl, Text, View, type ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { deviceOffset } from '../../../shared/src/localTime.js';
@@ -17,14 +16,31 @@ import { buildDayTimeline } from '../../../shared/src/timeline.js';
 import type { EventItem, ShoppingItem, TaskItem } from '../../../shared/src/types.js';
 import { useBusyTimes } from '../../src/calendar/useBusyTimes.js';
 import { NextStep, ProjectNotices } from '../../src/projects/Notices.js';
-import { ProjectPill } from '../../src/projects/ProjectPill.js';
+import { ProjectPill, TabScreen } from '../../src/projects/ProjectPill.js';
 import { count, describePlan, nameList } from '../../src/projects/words.js';
 import { newPlan, newTodo, readPlan, ticked } from '../../src/store/create.js';
 import { memberColor, plansOf, projects, usePlans, useRecords, useStore } from '../../src/store/useStore.js';
-import { Avatars, Button, Card, Divider, Field, Muted, Row, TickBox } from '../../src/ui/components.js';
-import { SearchIcon, SettingsIcon } from '../../src/ui/icons.js';
+import {
+  Avatars,
+  Body,
+  Button,
+  Card,
+  Field,
+  IconButton,
+  Late,
+  Muted,
+  Page,
+  Roof,
+  Row,
+  Rows,
+  Section,
+  TickBox,
+  rowStyle,
+  useRoomFor,
+} from '../../src/ui/components.js';
+import { CalendarIcon, CheckIcon, SearchIcon, SettingsIcon } from '../../src/ui/icons.js';
 import { Timeline } from '../../src/ui/Timeline.js';
-import { clockTime, colors, dueHour, fonts, relativeDay, spacing, typography } from '../../src/ui/theme.js';
+import { colors, dueHour, relativeDay, spacing, typography } from '../../src/ui/theme.js';
 import { useNow } from '../../src/util/useNow.js';
 
 const TODOS_SHOWN = 5;
@@ -33,6 +49,7 @@ export default function TodayScreen() {
   const router = useRouter();
   const store = useStore();
   const now = useNow();
+  const titleOfTodo = useRoomFor(100);
   const page = useRef<ScrollView>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -48,11 +65,14 @@ export default function TodayScreen() {
   const timeline = useMemo(
     () =>
       buildDayTimeline(
-        [...events, ...elsewhere.map((plan) => ({ ...plan, elsewhere: plan.projectId }))],
+        [
+          ...events.map((event) => ({ ...event, color: memberColor(store, event.createdBy) })),
+          ...elsewhere.map((plan) => ({ ...plan, elsewhere: plan.projectId })),
+        ],
         shared,
         { dayStart, dayEnd, now },
       ),
-    [events, shared, elsewhere, dayStart, dayEnd, now],
+    [events, store.members, shared, elsewhere, dayStart, dayEnd, now],
   );
   const names = useMemo(
     () => Object.fromEntries([...store.members, ...store.projects].map(({ id, name }) => [id, name])),
@@ -91,102 +111,101 @@ export default function TodayScreen() {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
-      <ScrollView
+    <TabScreen>
+      <Page
         ref={page}
-        contentContainerStyle={{ padding: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xxl * 2 }}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
         refreshControl={
           store.projects.some(isShared) ? (
             <RefreshControl
               refreshing={refreshing}
-              tintColor={colors.textMuted}
+              tintColor={colors.onRoofMuted}
               onRefresh={() => void refresh()}
             />
           ) : undefined
         }
       >
-        <Row style={{ justifyContent: 'space-between', marginBottom: spacing.md }}>
-          <ProjectPill />
-          <Row gap={spacing.lg}>
-            <Pressable
-              onPress={() => router.push('/search')}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Search"
-            >
-              <SearchIcon size={22} color={colors.text} />
-            </Pressable>
-            <Pressable
-              onPress={() => router.push('/settings')}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Settings"
-            >
-              <SettingsIcon size={22} color={colors.text} />
-            </Pressable>
+        <Roof>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <ProjectPill />
+            {/* The pictures end where everything below them does. */}
+            <Row gap={2} style={{ marginRight: -10 }}>
+              <IconButton
+                label="Search"
+                icon={<SearchIcon size={23} color={colors.onRoof} strokeWidth={2.1} />}
+                onPress={() => router.push('/search')}
+              />
+              <IconButton
+                label="Settings"
+                icon={<SettingsIcon size={23} color={colors.onRoof} strokeWidth={2.1} />}
+                onPress={() => router.push('/settings')}
+              />
+            </Row>
           </Row>
-        </Row>
 
-        <Text style={typography.title}>{firstName ? `Hi ${firstName}` : 'Today'}</Text>
-        <Muted style={{ marginBottom: spacing.md }}>
-          {new Date(now).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
-        </Muted>
+          <View>
+            <Text style={typography.title} maxFontSizeMultiplier={1.6}>
+              {firstName ? `Hi ${firstName}` : 'Today'}
+            </Text>
+            <Text style={[typography.body, { color: colors.onRoofMuted }]}>
+              {new Date(now).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+            </Text>
+          </View>
 
-        <ProjectNotices />
+          <ProjectNotices />
 
-        {around.length > 0 ? (
-          <Card>
-            <Row>
+          {around.length > 0 ? (
+            <Row gap={10}>
               <Avatars
                 members={around.map(({ userId, name }) => ({
                   id: userId,
                   name,
                   color: memberColor(store, userId),
                 }))}
-                size={22}
-                ground={colors.surface}
+                ground={colors.roof}
               />
-              <Text style={[typography.small, { flex: 1 }]}>
+              <Text style={[typography.label, { flex: 1, fontSize: 15, lineHeight: 20, color: colors.onRoof }]}>
                 {nameList(around.map((entry) => entry.name))} {around.length === 1 ? 'is' : 'are'}{' '}
                 {around[0]!.context === 'shopping' ? 'shopping right now' : `in ${around[0]!.context}`}
               </Text>
             </Row>
-          </Card>
-        ) : null}
+          ) : null}
 
-        <QuickAdd now={now} />
+          <QuickAdd now={now} />
+        </Roof>
 
-        <Section title="Your day" actionLabel="Calendar" onAction={() => router.push('/(tabs)/calendar')}>
-          <Timeline
-            timeline={timeline}
-            memberColors={inks}
-            memberNames={names}
-            onPressEvent={(id) => router.push({ pathname: '/(tabs)/calendar', params: { found: id } })}
-            onPressGap={(block) =>
-              router.push({
-                pathname: '/(tabs)/calendar',
-                params: { suggestStart: String(block.startsAt) },
-              })
-            }
-          />
-          {next ? <Muted style={{ marginTop: spacing.sm }}>Next: {describePlan(next)}</Muted> : null}
-        </Section>
+        <Body>
+          <Section
+            title="Your day"
+            action={{ label: 'Calendar', onPress: () => router.push('/(tabs)/calendar') }}
+          >
+            <Timeline
+              timeline={timeline}
+              memberColors={inks}
+              memberNames={names}
+              onPressEvent={(id) => router.push({ pathname: '/(tabs)/calendar', params: { found: id } })}
+              onPressGap={(block) =>
+                router.push({
+                  pathname: '/(tabs)/calendar',
+                  params: { suggestStart: String(block.startsAt) },
+                })
+              }
+            />
+            {next ? <Muted>Next: {describePlan(next)}</Muted> : null}
+          </Section>
 
-        <Section
-          title={buckets.overdue.length > 0 ? `To do · ${buckets.overdue.length} overdue` : 'To do'}
-          actionLabel="All lists"
-          onAction={() => router.push({ pathname: '/(tabs)/lists', params: { half: 'todo' } })}
-        >
-          {open.length === 0 ? (
-            <Muted>Nothing to do. Whatever you add above without a date ends up here.</Muted>
-          ) : (
-            <Card style={{ paddingVertical: spacing.xs, gap: 0 }}>
-              {open.slice(0, TODOS_SHOWN).map((task, index) => (
-                <View key={task.id}>
-                  {index > 0 ? <Divider style={{ marginVertical: 0 }} /> : null}
-                  <Row style={{ paddingVertical: spacing.sm }} gap={spacing.md}>
+          <Section
+            title={buckets.overdue.length > 0 ? `To do · ${buckets.overdue.length} overdue` : 'To do'}
+            action={{
+              label: 'All lists',
+              onPress: () => router.push({ pathname: '/(tabs)/lists', params: { half: 'todo' } }),
+            }}
+          >
+            {open.length === 0 ? (
+              <Muted>Nothing to do. Whatever you add above without a date ends up here.</Muted>
+            ) : (
+              <Rows>
+                {open.slice(0, TODOS_SHOWN).map((task) => (
+                  <View key={task.id} style={rowStyle}>
                     <TickBox
                       label={task.title}
                       checked={false}
@@ -195,67 +214,75 @@ export default function TodayScreen() {
                         store.upsert('tasks', ticked(task, store.user.id));
                       }}
                     />
-                    <Text style={[typography.body, { flex: 1 }]} numberOfLines={2}>
-                      {task.title}
-                    </Text>
-                    {task.dueAt ? (
-                      <Text
-                        style={[
-                          typography.tiny,
-                          { textAlign: 'right' },
-                          task.dueAt < dayStart && { color: colors.danger },
-                        ]}
-                      >
-                        {[relativeDay(task.dueAt), dueHour(task.dueAt)].filter(Boolean).join('\n')}
+                    <Row gap={spacing.md} style={{ flex: 1, flexWrap: 'wrap', rowGap: 3 }}>
+                      <Text style={[typography.body, titleOfTodo]} numberOfLines={2}>
+                        {task.title}
                       </Text>
-                    ) : null}
-                  </Row>
-                </View>
-              ))}
-            </Card>
-          )}
-          {open.length > TODOS_SHOWN ? <Muted>And {open.length - TODOS_SHOWN} more.</Muted> : null}
-        </Section>
-
-        {toBuy > 0 ? (
-          <Section
-            title="Shopping"
-            actionLabel="Open list"
-            onAction={() => router.push({ pathname: '/(tabs)/lists', params: { half: 'shopping' } })}
-          >
-            <Card onPress={() => router.push({ pathname: '/(tabs)/lists', params: { half: 'shopping' } })}>
-              <Text style={typography.body}>{count(toBuy, 'item')} still to get</Text>
-            </Card>
+                      {task.dueAt ? <Due at={task.dueAt} late={task.dueAt < dayStart} /> : null}
+                    </Row>
+                  </View>
+                ))}
+              </Rows>
+            )}
+            {open.length > TODOS_SHOWN ? <Muted>And {open.length - TODOS_SHOWN} more.</Muted> : null}
           </Section>
-        ) : null}
 
-        {others.length > 0 ? (
-          <Section title="Elsewhere" actionLabel="All projects" onAction={() => router.push('/projects')}>
-            {others.map((project) => (
-              <Card
-                key={project.id}
-                onPress={() => {
-                  projects.activate(project.id);
-                  page.current?.scrollTo({ y: 0, animated: false });
-                }}
-              >
-                <Text style={typography.subheading}>{project.name}</Text>
-                <Text style={typography.small}>{glance(project, now)}</Text>
+          {toBuy > 0 ? (
+            <Section
+              title="Shopping"
+              action={{
+                label: 'Open list',
+                onPress: () => router.push({ pathname: '/(tabs)/lists', params: { half: 'shopping' } }),
+              }}
+            >
+              <Card onPress={() => router.push({ pathname: '/(tabs)/lists', params: { half: 'shopping' } })}>
+                <Text style={typography.body}>{count(toBuy, 'item')} still to get</Text>
               </Card>
-            ))}
-          </Section>
-        ) : null}
+            </Section>
+          ) : null}
 
-        <NextStep />
+          {others.length > 0 ? (
+            <Section
+              title="Elsewhere"
+              action={{ label: 'All projects', onPress: () => router.push('/projects') }}
+            >
+              {others.map((project) => (
+                <Card
+                  key={project.id}
+                  onPress={() => {
+                    projects.activate(project.id);
+                    page.current?.scrollTo({ y: 0, animated: false });
+                  }}
+                  style={{ gap: 2 }}
+                >
+                  <Text style={typography.subheading}>{project.name}</Text>
+                  <Muted>{glance(project, now)}</Muted>
+                </Card>
+              ))}
+            </Section>
+          ) : null}
 
-        <Button
-          label="Save something from another app"
-          variant="secondary"
-          onPress={() => router.push('/capture')}
-          style={{ marginTop: spacing.xl }}
-        />
-      </ScrollView>
-    </SafeAreaView>
+          <NextStep />
+
+          <Button
+            label="Save something from another app"
+            variant="secondary"
+            onPress={() => router.push('/capture')}
+          />
+        </Body>
+      </Page>
+    </TabScreen>
+  );
+}
+
+/** When a to-do is due, at the end of its row, or below its title where large text leaves no room. */
+function Due({ at, late }: { at: number; late: boolean }) {
+  const hour = dueHour(at);
+  return (
+    <View style={{ alignItems: 'flex-end', gap: 2 }}>
+      {late ? <Late>{relativeDay(at)}</Late> : <Text style={typography.tiny}>{relativeDay(at)}</Text>}
+      {hour ? <Text style={typography.tiny}>{hour}</Text> : null}
+    </View>
   );
 }
 
@@ -297,14 +324,16 @@ function QuickAdd({ now }: { now: number }) {
   }
 
   const hint = plan
-    ? `📅 ${describePlan(plan)}`
+    ? describePlan(plan)
     : text
-      ? '✅ Will be added as a to-do'
+      ? 'Will be added as a to-do'
       : added?.projectId === project.id
         ? added.text
         : forEveryone
           ? undefined
           : 'With a date it goes in the calendar, without one on your to-do list.';
+
+  const HintIcon = plan ? CalendarIcon : CheckIcon;
 
   return (
     <Field
@@ -317,30 +346,7 @@ function QuickAdd({ now }: { now: number }) {
       returnKeyType="done"
       maxLength={TEXT_LIMITS.events.title}
       hint={hint}
+      hintIcon={text ? <HintIcon size={17} color={colors.onRoofMuted} /> : undefined}
     />
-  );
-}
-
-function Section({
-  title,
-  actionLabel,
-  onAction,
-  children,
-}: {
-  title: string;
-  actionLabel: string;
-  onAction: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <View style={{ marginTop: spacing.xl }}>
-      <Row style={{ justifyContent: 'space-between', marginBottom: spacing.sm }}>
-        <Text style={typography.heading}>{title}</Text>
-        <Pressable onPress={onAction} hitSlop={10} accessibilityRole="button">
-          <Text style={{ color: colors.accent, fontSize: 13, fontFamily: fonts.headingSemi }}>{actionLabel}</Text>
-        </Pressable>
-      </Row>
-      {children}
-    </View>
   );
 }

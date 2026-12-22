@@ -5,14 +5,15 @@
  * so the row it belongs to brings itself into view.
  */
 
-import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
-import { Dimensions, ScrollView, View, type ScrollViewProps } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { Dimensions, View, type ScrollView } from 'react-native';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { Page } from './components.js';
 
 const Show = createContext<(row: View) => void>(() => undefined);
 
-/** The part of a screen that scrolls, if there are such rows in it. */
-export function FindablePage({ children, ...props }: ScrollViewProps) {
+/** A `Page` with such rows in it. */
+export function FindablePage({ children }: { children: ReactNode }) {
   const page = useRef<ScrollView>(null);
   const content = useRef<View>(null);
 
@@ -25,11 +26,11 @@ export function FindablePage({ children, ...props }: ScrollViewProps) {
   }, []);
 
   return (
-    <ScrollView ref={page} {...props}>
+    <Page ref={page}>
       <View ref={content} collapsable={false}>
         <Show.Provider value={show}>{children}</Show.Provider>
       </View>
-    </ScrollView>
+    </Page>
   );
 }
 

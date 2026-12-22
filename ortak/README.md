@@ -49,10 +49,11 @@ the iPhone, [a Shortcut](#ios-shortcut-recipes) takes its place.
   <img src="docs/screenshots/ledger.png" width="190" alt="Who owes whom in the everyday ledger">
 </p>
 
-It is designed on its own **Two Inks** system — a warm oat ground, white rounded
-cards, a colour for each person (coral and teal first), Fraunces for titles and
-DM Sans for everything else, in light and dark. The logo is a lowercase h in
-two inks, a coral stem and a teal arch. See [`docs/design.md`](docs/design.md) for how that
+It is designed on its own **One Roof** system — an aubergine roof on every page,
+white cards on warm paper below it, yellow for where you are, a colour for each
+person (coral and teal first), Bricolage Grotesque for titles and Figtree for
+everything else, in light and dark. The logo is a lowercase h in two inks, a
+coral stem and a teal arch. See [`docs/design.md`](docs/design.md) for how that
 maps onto the code.
 
 ---
@@ -258,7 +259,7 @@ Turkish.
 ortak/
   mobile/    Expo app (iOS + Android)
                app/                  the screens
-               src/ui/theme.ts       the Two Inks tokens
+               src/ui/theme.ts       the One Roof tokens
                src/ui/components.tsx the components built from them
   shared/    What is neither a screen nor a server: projects and how they are
              kept in step, the date parser, expense splitting, search, the
@@ -369,7 +370,7 @@ It goes on running while you try the app out. Ctrl-C stops it.
 6. Once everybody is in, you can **make a new code**. The old one stops working.
 
 The first person in a project is coral and the second teal, the same on every
-phone. After them come plum, gold, blue and rose, and then the colours repeat.
+phone. After them come blue, pear, rose and violet, and then the colours repeat.
 
 ### A server of your own
 

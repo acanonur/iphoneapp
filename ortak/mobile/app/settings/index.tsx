@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { renameOnLedgers } from '../../../shared/src/ledger.js';
 import { sameName } from '../../../shared/src/people.js';
@@ -14,7 +14,19 @@ import { lettingGo, useCopyTrouble } from '../../src/calendar/useDeviceCopies.js
 import { count, describeProject, explain } from '../../src/projects/words.js';
 import { privacyUrl } from '../../src/store/service.js';
 import { projects, useStore } from '../../src/store/useStore.js';
-import { Button, Card, Divider, Field, MemberSquare, Muted, Row, Screen } from '../../src/ui/components.js';
+import {
+  Avatar,
+  Button,
+  Card,
+  Field,
+  Muted,
+  Row,
+  Rows,
+  Screen,
+  pressedStyle,
+  rowStyle,
+  useRoomFor,
+} from '../../src/ui/components.js';
 import { ChevronRightIcon } from '../../src/ui/icons.js';
 import { clockTime, colors, relativeDayInText, spacing, typography } from '../../src/ui/theme.js';
 import { useBusy } from '../../src/util/useBusy.js';
@@ -22,6 +34,7 @@ import { useBusy } from '../../src/util/useBusy.js';
 export default function SettingsScreen() {
   const { project, members, link, projects: all } = useStore();
   const router = useRouter();
+  const { fontScale } = useWindowDimensions();
   const shared = isShared(project);
   const waiting = pendingCount(project);
   const copying = useCopyingInWords();
@@ -29,14 +42,16 @@ export default function SettingsScreen() {
   return (
     // Keyed, so that the name fields start afresh when there is another project.
     <Screen scroll key={project.id}>
-      <Text style={typography.heading}>{project.name}</Text>
-      <Muted style={{ marginBottom: spacing.md }}>
-        {describeProject(project, link)}
-        {shared && !link.shutOut && link.lastSyncAt
-          ? ` · last updated ${relativeDayInText(link.lastSyncAt)}, ${clockTime(link.lastSyncAt)}`
-          : ''}
-        {waiting > 0 ? ` · ${count(waiting, 'change')} waiting to be sent` : ''}
-      </Muted>
+      <View style={{ gap: 2 }}>
+        <Text style={typography.heading}>{project.name}</Text>
+        <Muted>
+          {describeProject(project, link)}
+          {shared && !link.shutOut && link.lastSyncAt
+            ? ` · last updated ${relativeDayInText(link.lastSyncAt)}, ${clockTime(link.lastSyncAt)}`
+            : ''}
+          {waiting > 0 ? ` · ${count(waiting, 'change')} waiting to be sent` : ''}
+        </Muted>
+      </View>
 
       {project.personal || link.shutOut ? null : (
         <>
@@ -46,16 +61,14 @@ export default function SettingsScreen() {
             value={project.name}
             save={(name) => projects.rename(project.id, name)}
           />
-          <Card>
-            {members.map((member) => (
-              <Person key={member.id} member={member} />
-            ))}
-            <Button
-              label="Invite someone"
-              variant="secondary"
-              onPress={() => router.push('/invite')}
-              style={{ marginTop: spacing.sm }}
-            />
+          <Card style={{ gap: spacing.md }}>
+            {/* With large text the way out stands below its name, so the next name starts further away. */}
+            <View style={{ gap: spacing.md * Math.max(0, fontScale - 1) }}>
+              {members.map((member) => (
+                <Person key={member.id} member={member} />
+              ))}
+            </View>
+            <Button label="Invite someone" variant="secondary" onPress={() => router.push('/invite')} />
           </Card>
         </>
       )}
@@ -74,35 +87,28 @@ export default function SettingsScreen() {
         />
       )}
 
-      <Card style={{ marginTop: spacing.md, paddingVertical: spacing.xs, gap: 0 }}>
+      <Rows>
         {project.personal ? (
-          <>
-            <GoTo
-              title="Invite someone"
-              detail="Personal is only for you, so start a project first"
-              onPress={() => router.push('/start')}
-            />
-            <Divider style={{ marginVertical: 0 }} />
-          </>
+          <GoTo
+            title="Invite someone"
+            detail="Personal is only for you, so start a project first"
+            onPress={() => router.push('/start')}
+          />
         ) : null}
         <GoTo
           title="Your calendar"
           detail={copying}
           onPress={() => router.push('/settings/calendar')}
         />
-        <Divider style={{ marginVertical: 0 }} />
         <GoTo
           title="Chat archive"
           detail="WhatsApp chats you have imported"
           onPress={() => router.push('/archive')}
         />
         {privacyUrl ? (
-          <>
-            <Divider style={{ marginVertical: 0 }} />
-            <GoTo title="Privacy policy" onPress={() => void Linking.openURL(privacyUrl!)} />
-          </>
+          <GoTo title="Privacy policy" onPress={() => void Linking.openURL(privacyUrl!)} />
         ) : null}
-      </Card>
+      </Rows>
 
       {project.personal ? null : <WayOut />}
     </Screen>
@@ -176,6 +182,7 @@ function NameField({
 function Person({ member }: { member: Member }) {
   const project = useStore((s) => s.project);
   const isMe = member.id === project.user.id;
+  const words = useRoomFor(100);
   const { busy, begin, end } = useBusy();
 
   // Somebody with a new phone is in here twice, and one of the two can go.
@@ -204,26 +211,26 @@ function Person({ member }: { member: Member }) {
   }
 
   return (
-    <Row style={{ minHeight: 34 }}>
-      <MemberSquare name={member.name || 'Me'} color={member.color} size={26} />
-      <View style={{ flex: 1 }}>
-        <Text style={typography.body} numberOfLines={1}>
-          {member.name ? `${member.name}${isMe ? ' (you)' : ''}` : 'You'}
-        </Text>
-        {since ? <Text style={typography.tiny}>{since}</Text> : null}
-      </View>
-      {isMe ? null : (
-        <Pressable
-          onPress={ask}
-          disabled={busy}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel={`Take ${member.name} out${since ? `, ${since}` : ''}`}
-          style={{ opacity: busy ? 0.45 : 1 }}
-        >
-          <Text style={typography.small}>Take out</Text>
-        </Pressable>
-      )}
+    <Row gap={spacing.md} style={{ minHeight: 44 }}>
+      <Avatar name={member.name || 'Me'} color={member.color} />
+      <Row gap={spacing.md} style={{ flex: 1, flexWrap: 'wrap', rowGap: 0 }}>
+        <View style={[words, { paddingVertical: spacing.sm }]}>
+          <Text style={typography.body}>{member.name ? `${member.name}${isMe ? ' (you)' : ''}` : 'You'}</Text>
+          {since ? <Text style={typography.tiny}>{since}</Text> : null}
+        </View>
+        {isMe ? null : (
+          <Button
+            label="Take out"
+            accessibilityLabel={`Take ${member.name} out${since ? `, ${since}` : ''}`}
+            variant="ghost"
+            danger
+            small
+            disabled={busy}
+            onPress={ask}
+            style={{ minHeight: 44 }}
+          />
+        )}
+      </Row>
     </Row>
   );
 }
@@ -233,15 +240,13 @@ function GoTo({ title, detail, onPress }: { title: string; detail?: string; onPr
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      style={({ pressed }) => ({ paddingVertical: spacing.md, opacity: pressed ? 0.6 : 1 })}
+      style={({ pressed }) => [rowStyle, pressed && pressedStyle]}
     >
-      <Row gap={spacing.md}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={typography.body}>{title}</Text>
-          {detail ? <Text style={typography.tiny}>{detail}</Text> : null}
-        </View>
-        <ChevronRightIcon size={16} color={colors.textMuted} />
-      </Row>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={typography.body}>{title}</Text>
+        {detail ? <Text style={typography.tiny}>{detail}</Text> : null}
+      </View>
+      <ChevronRightIcon size={18} color={colors.textMuted} />
     </Pressable>
   );
 }
@@ -313,9 +318,9 @@ function WayOut() {
     <Button
       label={onlyHere || alone ? 'Delete this project' : 'Leave this project'}
       variant="ghost"
+      danger
       busy={busy}
       onPress={ask}
-      style={{ marginTop: spacing.lg }}
     />
   );
 }

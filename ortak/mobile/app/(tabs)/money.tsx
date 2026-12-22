@@ -10,10 +10,9 @@
  */
 
 import { useMemo, useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { useRouter } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { TabHeader } from '../../src/projects/ProjectPill.js';
+import { TabScreen } from '../../src/projects/ProjectPill.js';
 import { count } from '../../src/projects/words.js';
 import { projects, useRecords, useStore } from '../../src/store/useStore.js';
 import { newId } from '../../src/util/id.js';
@@ -22,7 +21,18 @@ import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { summarizeTrip, personalView } from '../../../shared/src/split.js';
 import { formatCents } from '../../../shared/src/money.js';
 import type { Expense, Settlement, Trip, TripMember } from '../../../shared/src/types.js';
-import { Button, Card, Field, Kicker, Muted, NoticeCard, Row } from '../../src/ui/components.js';
+import {
+  Body,
+  Button,
+  Card,
+  Field,
+  Muted,
+  NoticeCard,
+  Page,
+  Roof,
+  Row,
+  Section,
+} from '../../src/ui/components.js';
 import { colors, fonts, relativeDay, spacing, typography } from '../../src/ui/theme.js';
 
 /** The name that marks the household's running ledger. */
@@ -100,90 +110,85 @@ export default function MoneyScreen() {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
-      <TabHeader title="Money" />
-      <ScrollView
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-      >
-        {alone || hasEveryday ? null : (
-          <NoticeCard kicker="Everyday costs">
-            <Muted>
-              One running ledger for all of you — groceries, bills, the takeaway somebody paid for.
-              Log it as it happens and settle up whenever you like.
-            </Muted>
-            <Button
-              label="Start the everyday ledger"
-              onPress={() => createTrip(EVERYDAY)}
-              style={{ marginTop: spacing.sm, alignSelf: 'flex-start' }}
-            />
-          </NoticeCard>
-        )}
+    <TabScreen title="Money">
+      <Page>
+        <Roof>
+          {alone || hasEveryday ? null : (
+            <NoticeCard kicker="Everyday costs">
+              <Muted>
+                One running ledger for all of you — groceries, bills, the takeaway somebody paid for.
+                Log it as it happens and settle up whenever you like.
+              </Muted>
+              <Button
+                label="Start the everyday ledger"
+                block
+                onPress={() => createTrip(EVERYDAY)}
+                style={{ marginTop: spacing.sm }}
+              />
+            </NoticeCard>
+          )}
 
-        <Field
-          placeholder="New ledger — “Antalya with the gang”"
-          value={name}
-          onChangeText={setName}
-          onSubmitEditing={() => createTrip()}
-          returnKeyType="done"
-          maxLength={TEXT_LIMITS.trips.name}
-        />
-
-        {rows.length > 0 ? <Kicker style={{ marginBottom: spacing.sm }}>Ledgers</Kicker> : null}
-
-        {rows.length === 0 ? (
-          <Card>
-            <Text style={typography.subheading}>No ledgers yet</Text>
-            <Muted>
-              Make one for a holiday, add whoever is coming — including friends who don’t use the app
-              — and log what each person pays. Hane works out how to settle up in only a few
-              transfers.
-            </Muted>
-          </Card>
-        ) : (
-          rows.map(({ trip, memberCount, summary, myNet }) => (
-            <Card key={trip.id} onPress={() => router.push(`/trip/${trip.id}`)}>
-              <Row style={{ justifyContent: 'space-between' }}>
-                <Text style={[typography.subheading, { flex: 1 }]} numberOfLines={1}>
-                  {trip.name}
-                </Text>
-                <Text style={typography.small}>{formatCents(summary.totalCents, trip.currency)}</Text>
-              </Row>
-
-              <Row style={{ justifyContent: 'space-between', marginTop: spacing.xs }}>
-                <Muted>
-                  {count(memberCount, 'person', 'people')}
-                  {trip.startsAt ? ` · ${relativeDay(trip.startsAt)}` : ''}
-                </Muted>
-                {myNet !== null && myNet !== 0 ? (
-                  <Text
-                    style={{
-                      fontFamily: fonts.headingSemi,
-                      fontSize: 13,
-                      color: myNet > 0 ? colors.success : colors.accent,
-                    }}
-                  >
-                    {myNet > 0 ? 'you are owed ' : 'you owe '}
-                    {formatCents(Math.abs(myNet), trip.currency)}
-                  </Text>
-                ) : (
-                  <Text style={typography.tiny}>{myNet === null ? 'you are not on it' : 'settled'}</Text>
-                )}
-              </Row>
-            </Card>
-          ))
-        )}
-
-        {name.trim() ? (
-          <Button
-            label="New ledger"
-            variant="secondary"
-            onPress={() => createTrip()}
-            style={{ marginTop: spacing.sm }}
+          <Field
+            placeholder="New ledger — “Antalya with the gang”"
+            value={name}
+            onChangeText={setName}
+            onSubmitEditing={() => createTrip()}
+            returnKeyType="done"
+            maxLength={TEXT_LIMITS.trips.name}
           />
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+        </Roof>
+
+        <Body>
+          {rows.length === 0 ? (
+            <Card>
+              <Text style={typography.subheading}>No ledgers yet</Text>
+              <Muted>
+                Make one for a holiday, add whoever is coming — including friends who don’t use the app
+                — and log what each person pays. Hane works out how to settle up in only a few
+                transfers.
+              </Muted>
+            </Card>
+          ) : (
+            <Section title="Ledgers">
+              {rows.map(({ trip, memberCount, summary, myNet }) => (
+                <Card key={trip.id} onPress={() => router.push(`/trip/${trip.id}`)}>
+                  <Row gap={spacing.md} style={styles.line}>
+                    <Text style={[typography.subheading, { flexGrow: 1, flexBasis: '55%' }]}>
+                      {trip.name}
+                    </Text>
+                    <Text style={styles.sum}>{formatCents(summary.totalCents, trip.currency)}</Text>
+                  </Row>
+
+                  <Row gap={spacing.md} style={styles.line}>
+                    <Muted style={{ flexGrow: 1 }}>
+                      {count(memberCount, 'person', 'people')}
+                      {trip.startsAt ? ` · ${relativeDay(trip.startsAt)}` : ''}
+                    </Muted>
+                    {myNet !== null && myNet !== 0 ? (
+                      <Text style={[styles.sum, { color: myNet > 0 ? colors.success : colors.danger }]}>
+                        {myNet > 0 ? 'you are owed ' : 'you owe '}
+                        {formatCents(Math.abs(myNet), trip.currency)}
+                      </Text>
+                    ) : (
+                      <Muted>{myNet === null ? 'you are not on it' : 'settled'}</Muted>
+                    )}
+                  </Row>
+                </Card>
+              ))}
+            </Section>
+          )}
+
+          {name.trim() ? (
+            <Button label="New ledger" variant="secondary" onPress={() => createTrip()} />
+          ) : null}
+        </Body>
+      </Page>
+    </TabScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  // What does not fit beside the words any more, with large text, goes below them.
+  line: { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: spacing.xs },
+  sum: { ...typography.small, fontFamily: fonts.bold },
+});

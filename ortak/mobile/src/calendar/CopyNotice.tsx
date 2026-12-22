@@ -54,7 +54,7 @@ export function CopyNotice({ kind }: { kind: 'calendar' | 'reminders' }) {
     const what = copyTrouble ? kind : 'busy';
     const others = what === 'busy' ? 'Choose calendars' : `Choose another ${isCalendar ? 'calendar' : 'list'}`;
     return (
-      <NoticeCard kicker={isCalendar ? 'Your phone’s calendar' : 'Reminders'} style={{ marginTop: spacing.xl }}>
+      <NoticeCard kicker={isCalendar ? 'Your phone’s calendar' : 'Reminders'}>
         <Text style={typography.body}>{TROUBLES[what][trouble]}</Text>
         <Button
           label={trouble === 'permission' ? 'Allow it' : others}

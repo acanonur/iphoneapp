@@ -4,28 +4,32 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
-import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces';
-import { DMSans_400Regular, DMSans_600SemiBold, DMSans_700Bold } from '@expo-google-fonts/dm-sans';
+import { BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque/700Bold';
+import { BricolageGrotesque_800ExtraBold } from '@expo-google-fonts/bricolage-grotesque/800ExtraBold';
+import { Figtree_400Regular } from '@expo-google-fonts/figtree/400Regular';
+import { Figtree_600SemiBold } from '@expo-google-fonts/figtree/600SemiBold';
+import { Figtree_700Bold } from '@expo-google-fonts/figtree/700Bold';
 import { useDeviceCopies } from '../src/calendar/useDeviceCopies.js';
 import { useLiveProjects } from '../src/store/live.js';
 import { openStore, useStore } from '../src/store/useStore.js';
 import { chatExportFile, takeShare, useShareIntake, useWaitingShares } from '../src/share/incoming.js';
 import { Button, EmptyState, Screen } from '../src/ui/components.js';
-import { colors, fonts, scheme } from '../src/ui/theme.js';
+import { colors, fonts } from '../src/ui/theme.js';
 import { followLinks } from './+native-intent.js';
 
 /** A link straight to a screen still has the tabs behind it to go back to. */
 export const unstable_settings = { anchor: '(tabs)' };
 
 export default function RootLayout() {
-  // Fraunces sets the titles and DM Sans everything else. Holding the first
-  // frame until they load avoids a flash of the system font, which is still a
-  // better thing to show than nothing if they never do.
+  // Bricolage Grotesque sets the titles and Figtree everything else. Holding
+  // the first frame until they load avoids a flash of the system font, which is
+  // still a better thing to show than nothing if they never do.
   const [fontsLoaded, fontsFailed] = useFonts({
-    Fraunces_600SemiBold,
-    DMSans_400Regular,
-    DMSans_600SemiBold,
-    DMSans_700Bold,
+    BricolageGrotesque_700Bold,
+    BricolageGrotesque_800ExtraBold,
+    Figtree_400Regular,
+    Figtree_600SemiBold,
+    Figtree_700Bold,
   });
 
   const status = useStore((s) => s.status);
@@ -71,6 +75,7 @@ export default function RootLayout() {
   if (status === 'failed') {
     return (
       <SafeAreaProvider>
+        <StatusBar style="light" />
         <Screen noHeader>
           <EmptyState
             title="Hane could not open"
@@ -84,20 +89,22 @@ export default function RootLayout() {
 
   if (!open) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator color={colors.accent} />
+      <View style={{ flex: 1, backgroundColor: colors.roof, alignItems: 'center', justifyContent: 'center' }}>
+        <StatusBar style="light" />
+        <ActivityIndicator color={colors.onRoofMuted} />
       </View>
     );
   }
 
   return (
     <SafeAreaProvider>
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      {/* The clock is always on the roof, which is dark in either appearance. */}
+      <StatusBar style="light" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: colors.bg },
-          headerTintColor: colors.text,
-          headerTitleStyle: { fontFamily: fonts.heading, fontSize: 17 },
+          headerStyle: { backgroundColor: colors.roof },
+          headerTintColor: colors.onRoof,
+          headerTitleStyle: { fontFamily: fonts.title, fontSize: 19 },
           headerShadowVisible: false,
           // The back button is a chevron, not the name of the route behind it.
           headerBackButtonDisplayMode: 'minimal',

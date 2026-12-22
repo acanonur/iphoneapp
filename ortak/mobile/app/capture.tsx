@@ -29,15 +29,23 @@ import {
   useWaitingShares,
   type Destination,
 } from '../src/share/incoming.js';
-import { Button, Card, Tag, Field, Muted, NoticeCard, Row, Screen } from '../src/ui/components.js';
-import { spacing, typography } from '../src/ui/theme.js';
+import { Button, Card, Tag, Field, Muted, NoticeCard, Row, Screen, Section } from '../src/ui/components.js';
+import {
+  FileTextIcon,
+  LinkIcon,
+  ListChecksIcon,
+  MessageIcon,
+  ShoppingCartIcon,
+  type IconProps,
+} from '../src/ui/icons.js';
+import { colors, spacing, typography } from '../src/ui/theme.js';
 
-const DESTINATIONS: { value: Destination; label: string }[] = [
-  { value: 'note', label: '📝 Note' },
-  { value: 'link', label: '🔗 Link' },
-  { value: 'task', label: '✅ To-do' },
-  { value: 'shopping', label: '🛒 Shopping' },
-  { value: 'archive', label: '💬 Keep message' },
+const DESTINATIONS: { value: Destination; label: string; Icon: (p: IconProps) => React.ReactElement }[] = [
+  { value: 'note', label: 'Note', Icon: FileTextIcon },
+  { value: 'link', label: 'Link', Icon: LinkIcon },
+  { value: 'task', label: 'To-do', Icon: ListChecksIcon },
+  { value: 'shopping', label: 'Shopping', Icon: ShoppingCartIcon },
+  { value: 'archive', label: 'Keep message', Icon: MessageIcon },
 ];
 
 /** As much of a text as makes a readable to-do. */
@@ -225,34 +233,43 @@ export default function CaptureScreen() {
 
   return (
     <Screen scroll>
-      <Text style={[typography.heading, { marginBottom: spacing.sm }]}>Save this</Text>
+      <Section title="Save this">
+        <View style={{ gap: spacing.lg }}>
+          {next && occupied ? (
+            <NoticeCard kicker={`${waiting.length} more to save`}>
+              <Text style={typography.body}>Once this is saved, the next one comes up.</Text>
+              <Button
+                label="Leave this one out"
+                variant="secondary"
+                small
+                disabled={busy}
+                onPress={showNext}
+                style={{ marginTop: spacing.xs, alignSelf: 'flex-start' }}
+              />
+            </NoticeCard>
+          ) : null}
 
-      {next && occupied ? (
-        <NoticeCard kicker={`${waiting.length} more to save`} style={{ marginBottom: spacing.md }}>
-          <Text style={typography.body}>Once this is saved, the next one comes up.</Text>
-          <Button
-            label="Leave this one out"
-            variant="secondary"
-            disabled={busy}
-            onPress={showNext}
-            style={{ marginTop: spacing.sm, alignSelf: 'flex-start' }}
-          />
-        </NoticeCard>
-      ) : null}
+          {all.length > 1 ? (
+            <Row style={{ flexWrap: 'wrap' }}>
+              {all.map(({ id, name }) => (
+                <Tag key={id} label={name} selected={projectId === id} onPress={() => setProjectId(id)} />
+              ))}
+            </Row>
+          ) : null}
 
-      {all.length > 1 ? (
-        <Row style={{ flexWrap: 'wrap', marginBottom: spacing.md }} gap={spacing.xs}>
-          {all.map(({ id, name }) => (
-            <Tag key={id} label={name} selected={projectId === id} onPress={() => setProjectId(id)} />
-          ))}
-        </Row>
-      ) : null}
-
-      <Row style={{ flexWrap: 'wrap', marginBottom: spacing.md }} gap={spacing.xs}>
-        {DESTINATIONS.map(({ value, label }) => (
-          <Tag key={value} label={label} selected={destination === value} onPress={() => setDestination(value)} />
-        ))}
-      </Row>
+          <Row style={{ flexWrap: 'wrap' }}>
+            {DESTINATIONS.map(({ value, label, Icon }) => (
+              <Tag
+                key={value}
+                label={label}
+                selected={destination === value}
+                onPress={() => setDestination(value)}
+                icon={<Icon size={16} color={destination === value ? colors.onHere : colors.accentText} />}
+              />
+            ))}
+          </Row>
+        </View>
+      </Section>
 
       <Field
         label={destination === 'archive' ? 'Which chat was it from?' : 'Title (optional)'}
@@ -272,33 +289,24 @@ export default function CaptureScreen() {
         style={{ minHeight: 160 }}
       />
 
-      <Row>
-        <View style={{ flex: 1 }}>
-          <Button label="Paste from clipboard" variant="secondary" onPress={() => void paste()} />
-        </View>
-      </Row>
+      <View style={{ gap: spacing.sm }}>
+        <Button label="Paste from clipboard" variant="secondary" block onPress={() => void paste()} />
+        <Button label="Save" block onPress={() => void save()} busy={busy} disabled={!text.trim()} />
 
-      <Button
-        label="Save"
-        onPress={() => void save()}
-        busy={busy}
-        disabled={!text.trim()}
-        style={{ marginTop: spacing.md }}
-      />
-
-      {destination === 'shopping' ? (
-        <Muted>Each line becomes its own item on the shopping list.</Muted>
-      ) : destination === 'archive' ? (
-        <Muted>
-          Kept with your imported chats and searchable alongside them — handy for the one message
-          worth remembering out of a whole group.
-        </Muted>
-      ) : null}
+        {destination === 'shopping' ? (
+          <Muted>Each line becomes its own item on the shopping list.</Muted>
+        ) : destination === 'archive' ? (
+          <Muted>
+            Kept with your imported chats and searchable alongside them — handy for the one message
+            worth remembering out of a whole group.
+          </Muted>
+        ) : null}
+      </View>
 
       {/* The iPhone build has no share extension yet (see app.base.json). */}
       {Platform.OS === 'android' ? (
-        <Card style={{ marginTop: spacing.lg }}>
-          <Text style={[typography.small, { marginBottom: spacing.xs }]}>Getting here faster</Text>
+        <Card>
+          <Text style={typography.subheading}>Getting here faster</Text>
           <Muted>
             Share into Hane from any app — long-press a WhatsApp message, tap Share, pick Hane. Sharing
             a whole exported chat opens the importer instead.

@@ -29,8 +29,8 @@ export function privacyPage({ contact, whereKept, logs, keepsChats, backups }: P
 
   return page(
     'Privacy policy – Hane',
-    `<h1>Privacy policy</h1>
-<p>Last changed on ${LAST_CHANGED}</p>
+    'Privacy policy',
+    `<p>Last changed on ${LAST_CHANGED}</p>
 
 <p><strong>In short:</strong> what you write in Hane stays on your phone, unless you share it. What you share can be seen by the people you share it with. There is no account, no advertising and no tracking.</p>
 

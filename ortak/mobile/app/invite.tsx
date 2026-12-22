@@ -7,7 +7,7 @@
  */
 
 import { useState } from 'react';
-import { Alert, Share, Text } from 'react-native';
+import { Alert, Share, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { buildInviteMessage } from '../../shared/src/invite.js';
@@ -15,8 +15,8 @@ import { isShared } from '../../shared/src/projects.js';
 import { explain } from '../src/projects/words.js';
 import { serviceUrl, signupSecretFor } from '../src/store/service.js';
 import { projects, useStore } from '../src/store/useStore.js';
-import { Button, Card, EmptyState, Field, Muted, Screen } from '../src/ui/components.js';
-import { colors, spacing, typography } from '../src/ui/theme.js';
+import { Button, EmptyState, Field, Muted, Screen } from '../src/ui/components.js';
+import { spacing, typography } from '../src/ui/theme.js';
 import { useBusy } from '../src/util/useBusy.js';
 
 export default function InviteScreen() {
@@ -73,7 +73,7 @@ function FirstInvite({ serverUrl }: { serverUrl: string }) {
 
   return (
     <Screen scroll>
-      <Text style={[typography.body, { marginBottom: spacing.lg }]}>
+      <Text style={typography.body}>
         So far {project.name} is only on this phone. With an invite it is also kept online, so that
         everyone in it sees the same. Your other projects stay where they are.
       </Text>
@@ -147,28 +147,36 @@ function TheInvite() {
   }
 
   return (
-    <Screen scroll>
-      <Card style={{ alignItems: 'center', paddingVertical: spacing.xl }}>
-        <Muted>Invite code for {project.name}</Muted>
-        <Text style={[typography.title, { letterSpacing: 3, color: colors.accent }]} selectable>
-          {share.inviteCode}
-        </Text>
-      </Card>
+    <Screen
+      scroll
+      roof={
+        <View style={{ gap: 2 }}>
+          <Muted style={{ textAlign: 'center' }}>Invite code for {project.name}</Muted>
+          <Text
+            style={[
+              typography.title,
+              { fontSize: 40, lineHeight: 48, letterSpacing: 2, textAlign: 'center' },
+            ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            maxFontSizeMultiplier={1.6}
+            selectable
+          >
+            {share.inviteCode}
+          </Text>
+        </View>
+      }
+    >
+      <View style={{ gap: spacing.sm }}>
+        <Button label="Send invite" block onPress={() => void send()} />
+        <Button label="Copy invite" variant="secondary" block onPress={() => void copy()} />
+      </View>
 
-      <Button label="Send invite" block onPress={() => void send()} style={{ marginTop: spacing.sm }} />
-      <Button
-        label="Copy invite"
-        variant="secondary"
-        block
-        onPress={() => void copy()}
-        style={{ marginTop: spacing.sm }}
-      />
-
-      <Muted style={{ marginTop: spacing.lg }}>
+      <Muted>
         Whoever has the code can join, up to 20 people, and sees everything in {project.name}. Once
         everybody is in, you can make a new one, and the old one stops working.
       </Muted>
-      <Button label="Make a new code" variant="ghost" busy={busy} onPress={replaceCode} style={{ alignSelf: 'flex-start' }} />
+      <Button label="Make a new code" variant="ghost" busy={busy} onPress={replaceCode} />
     </Screen>
   );
 }

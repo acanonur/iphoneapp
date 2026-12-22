@@ -7,14 +7,14 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import type { ArchiveMessageRow } from '../../../shared/src/chatArchive.js';
 import { explain } from '../../src/projects/words.js';
 import { projects, useStore } from '../../src/store/useStore.js';
-import { Button, Card, Muted, Row } from '../../src/ui/components.js';
+import { Body, Button, Card, IconButton, Muted, Roof, Row } from '../../src/ui/components.js';
 import { Findable, FindablePage } from '../../src/ui/Findable.js';
-import { TrashIcon } from '../../src/ui/icons.js';
+import { BanIcon, PaperclipIcon, TrashIcon } from '../../src/ui/icons.js';
 import { clockTime, colors, fonts, relativeDay, spacing, typography } from '../../src/ui/theme.js';
 
 const PAGE_SIZE = 80;
@@ -60,14 +60,11 @@ export default function ChatScreen() {
       title: chatName || 'Chat',
       headerRight: archive.remove
         ? () => (
-            <Pressable
+            <IconButton
+              label="Delete this chat"
+              icon={<TrashIcon size={23} color={colors.onRoof} strokeWidth={2.1} />}
               onPress={remove}
-              hitSlop={12}
-              accessibilityRole="button"
-              accessibilityLabel="Delete this chat"
-            >
-              <TrashIcon size={20} color={colors.textMuted} />
-            </Pressable>
+            />
           )
         : undefined,
     });
@@ -112,95 +109,93 @@ export default function ChatScreen() {
   let lastDay = '';
 
   return (
-    <FindablePage
-      style={{ flex: 1, backgroundColor: colors.bg }}
-      contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
-    >
-      {earlier ? (
-        <Button
-          label={loading ? 'Loading…' : 'Load earlier messages'}
-          variant="secondary"
-          busy={loading}
-          onPress={() => void load({ before: messages[0]?.sentAt })}
-          style={{ marginBottom: spacing.md }}
-        />
-      ) : null}
+    <FindablePage>
+      <Roof />
+      <Body gap={6}>
+        {earlier ? (
+          <Button
+            label={loading ? 'Loading…' : 'Load earlier messages'}
+            variant="secondary"
+            busy={loading}
+            onPress={() => void load({ before: messages[0]?.sentAt })}
+          />
+        ) : null}
 
-      {loading && messages.length === 0 ? <ActivityIndicator color={colors.accent} /> : null}
+        {loading && messages.length === 0 ? <ActivityIndicator color={colors.accentText} /> : null}
 
-      {problem ? <Muted>{problem}</Muted> : null}
-      {!loading && !problem && messages.length === 0 ? <Muted>Nothing here.</Muted> : null}
+        {problem ? <Muted>{problem}</Muted> : null}
+        {!loading && !problem && messages.length === 0 ? <Muted>Nothing here.</Muted> : null}
 
-      {messages.map((message) => {
-        const day = relativeDay(message.sentAt);
-        const showDay = day !== lastDay;
-        lastDay = day;
+        {messages.map((message) => {
+          const day = relativeDay(message.sentAt);
+          const showDay = day !== lastDay;
+          lastDay = day;
 
-        if (message.kind === 'system') {
+          if (message.kind === 'system') {
+            return (
+              <View key={message.id}>
+                <Findable id={message.id} />
+                {showDay ? <DayDivider label={day} /> : null}
+                <Text style={[typography.tiny, styles.system]}>{message.body}</Text>
+              </View>
+            );
+          }
+
           return (
             <View key={message.id}>
               <Findable id={message.id} />
               {showDay ? <DayDivider label={day} /> : null}
-              <Text style={[typography.tiny, { textAlign: 'center', marginVertical: spacing.xs }]}>
-                {message.body}
-              </Text>
+              <Card style={{ ...styles.message, ...(message.id === sought?.id ? styles.sought : null) }}>
+                <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <Text style={[typography.tiny, styles.author]}>{message.author ?? 'Unknown'}</Text>
+                  <Text style={typography.tiny}>{clockTime(message.sentAt)}</Text>
+                </Row>
+                {message.kind === 'media' ? (
+                  <Row gap={6}>
+                    <PaperclipIcon size={15} color={colors.textMuted} />
+                    <Text style={[typography.body, { flexShrink: 1 }]}>
+                      {message.mediaName ?? 'attachment (not exported)'}
+                    </Text>
+                  </Row>
+                ) : message.kind === 'deleted' ? (
+                  <Row gap={6}>
+                    <BanIcon size={15} color={colors.textMuted} />
+                    <Text style={[typography.body, { flexShrink: 1 }]}>deleted message</Text>
+                  </Row>
+                ) : (
+                  <Text style={typography.body}>{message.body}</Text>
+                )}
+              </Card>
             </View>
           );
-        }
+        })}
 
-        return (
-          <View key={message.id}>
-            <Findable id={message.id} />
-            {showDay ? <DayDivider label={day} /> : null}
-            <Card
-              style={{
-                marginBottom: spacing.xs,
-                ...(message.id === sought?.id ? { borderColor: colors.accent } : null),
-              }}
-            >
-              <Row style={{ justifyContent: 'space-between' }}>
-                <Text style={[typography.tiny, { color: colors.accent, fontFamily: fonts.headingSemi }]}>
-                  {message.author ?? 'Unknown'}
-                </Text>
-                <Text style={typography.tiny}>{clockTime(message.sentAt)}</Text>
-              </Row>
-              <Text style={typography.body}>
-                {message.kind === 'media'
-                  ? `📎 ${message.mediaName ?? 'attachment (not exported)'}`
-                  : message.kind === 'deleted'
-                    ? '🚫 deleted message'
-                    : message.body}
-              </Text>
-            </Card>
-          </View>
-        );
-      })}
-
-      {later ? (
-        <>
-          <Button
-            label={loading ? 'Loading…' : 'Load later messages'}
-            variant="secondary"
-            busy={loading}
-            onPress={() => void load({ after: messages[messages.length - 1]?.sentAt })}
-            style={{ marginTop: spacing.md }}
-          />
-          {problem ? <Muted style={{ marginTop: spacing.sm }}>{problem}</Muted> : null}
-        </>
-      ) : null}
+        {later ? (
+          <>
+            <Button
+              label={loading ? 'Loading…' : 'Load later messages'}
+              variant="secondary"
+              busy={loading}
+              onPress={() => void load({ after: messages[messages.length - 1]?.sentAt })}
+              style={{ marginTop: spacing.sm }}
+            />
+            {problem ? <Muted>{problem}</Muted> : null}
+          </>
+        ) : null}
+      </Body>
     </FindablePage>
   );
 }
 
 function DayDivider({ label }: { label: string }) {
-  return (
-    <Text
-      style={[
-        typography.tiny,
-        { textAlign: 'center', marginTop: spacing.md, marginBottom: spacing.sm, color: colors.textMuted },
-      ]}
-    >
-      {label}
-    </Text>
-  );
+  return <Text style={[typography.tiny, styles.day]}>{label}</Text>;
 }
+
+const styles = StyleSheet.create({
+  day: { textAlign: 'center', paddingTop: 10, paddingBottom: spacing.sm },
+  system: { textAlign: 'center', paddingVertical: spacing.xs },
+  message: { paddingVertical: 12, paddingHorizontal: 14, gap: 2 },
+  // Its words stay where those of the others are.
+  sought: { paddingVertical: 10, paddingHorizontal: 12, borderWidth: 2, borderColor: colors.accentText },
+  author: { flexShrink: 1, fontFamily: fonts.semi, color: colors.accentText },
+});

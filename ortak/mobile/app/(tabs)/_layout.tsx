@@ -10,7 +10,7 @@ import {
   WalletIcon,
   type IconProps,
 } from '../../src/ui/icons.js';
-import { colors, elevation, fonts, radius } from '../../src/ui/theme.js';
+import { COLUMN, colors, elevation, fonts } from '../../src/ui/theme.js';
 
 const TABS: { name: string; label: string; Icon: (p: IconProps) => React.ReactElement }[] = [
   { name: 'index', label: 'Today', Icon: SunIcon },
@@ -21,8 +21,8 @@ const TABS: { name: string; label: string; Icon: (p: IconProps) => React.ReactEl
 ];
 
 /**
- * The tab bar: a rounded bar floating a little above the bottom edge, with the
- * active tab picked out as a coral-tinted pill.
+ * The tab bar: a white card a little above the bottom edge, with butter yellow
+ * behind the tab you are on.
  *
  * Five destinations, not six — the chat archive is reached from Notes and from
  * Search, because "too many options" is the standing complaint about apps in
@@ -32,16 +32,24 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
 
   return (
-    <View style={{ backgroundColor: colors.bg, paddingHorizontal: 12, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 10) }}>
+    <View
+      style={{
+        backgroundColor: colors.bg,
+        paddingHorizontal: 12,
+        paddingTop: 6,
+        // The bar at the bottom of an iPhone leaves more room than there has to be.
+        paddingBottom: Math.max(insets.bottom - 10, 14),
+      }}
+    >
       <View
         style={[
+          COLUMN,
           {
             flexDirection: 'row',
             backgroundColor: colors.surface,
-            borderRadius: radius.pill,
-            padding: 5,
-            borderWidth: 1,
-            borderColor: colors.dividerSoft,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            padding: 6,
           },
           elevation.card,
         ]}
@@ -49,7 +57,7 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
         {TABS.map((tab) => {
           const routeIndex = state.routes.findIndex((r) => r.name === tab.name);
           const focused = state.index === routeIndex;
-          const tint = focused ? colors.accent700 : colors.textMuted;
+          const tint = focused ? colors.onHere : colors.textMuted;
 
           return (
             <Pressable
@@ -74,20 +82,22 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
                 flex: 1,
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 2,
-                paddingVertical: 7,
-                borderRadius: radius.pill,
-                backgroundColor: focused ? colors.accent100 : 'transparent',
+                gap: 3,
+                minHeight: 54,
+                borderRadius: 20,
+                borderCurve: 'continuous',
+                backgroundColor: focused ? colors.here : 'transparent',
               }}
             >
-              <tab.Icon size={21} color={tint} strokeWidth={focused ? 2.2 : 1.8} />
+              <tab.Icon size={23} color={tint} strokeWidth={focused ? 2.3 : 1.9} />
               <Text
                 numberOfLines={1}
+                adjustsFontSizeToFit
                 maxFontSizeMultiplier={1.2}
                 style={{
-                  fontFamily: focused ? fonts.heading : fonts.headingSemi,
-                  fontSize: 10.5,
-                  lineHeight: 13,
+                  fontFamily: focused ? fonts.bold : fonts.semi,
+                  fontSize: 11.5,
+                  lineHeight: 14,
                   color: tint,
                 }}
               >

@@ -7,11 +7,12 @@
  */
 
 import Svg, { Path, Rect } from 'react-native-svg';
-import { colors } from './theme.js';
+import { memberInk } from './theme.js';
 
 export function Logo({ size = 64, tile = true }: { size?: number; tile?: boolean }) {
-  const coral = tile ? '#f0704f' : colors.accent;
-  const teal = tile ? '#4cb7b1' : colors.accent2;
+  // The first two people in a household.
+  const coral = memberInk(0);
+  const teal = memberInk(1);
 
   return (
     <Svg width={size} height={size} viewBox="0 0 100 100">

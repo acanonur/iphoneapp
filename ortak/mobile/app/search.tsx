@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { planHere } from '../../shared/src/calendarWork.js';
 import type { ChatArchive } from '../../shared/src/chatArchive.js';
@@ -16,9 +16,19 @@ import { searchProjects, type ProjectHit } from '../../shared/src/search.js';
 import type { EntityKind, EventItem, NoteItem, ShoppingItem, TaskItem } from '../../shared/src/types.js';
 import { count, hoursOf, saidIn } from '../src/projects/words.js';
 import { memberName, projects, useStore } from '../src/store/useStore.js';
-import { Button, Card, Tag, Field, Muted, Row, Screen } from '../src/ui/components.js';
-import { FileTextIcon } from '../src/ui/icons.js';
-import { colors, dueHour, fullDate, relativeDay, spacing, typography } from '../src/ui/theme.js';
+import { Button, Card, Tag, Field, Muted, Row, Screen, useRoomFor } from '../src/ui/components.js';
+import {
+  BroomIcon,
+  CalendarIcon,
+  FileTextIcon,
+  LinkIcon,
+  ListChecksIcon,
+  MessageIcon,
+  ShoppingCartIcon,
+  WalletIcon,
+  type IconProps,
+} from '../src/ui/icons.js';
+import { colors, dueHour, fullDate, radius, relativeDay, spacing, typography } from '../src/ui/theme.js';
 
 const FILTERS: { label: string; kinds: EntityKind[] | undefined }[] = [
   { label: 'Everything', kinds: undefined },
@@ -30,16 +40,16 @@ const FILTERS: { label: string; kinds: EntityKind[] | undefined }[] = [
   { label: 'Money', kinds: ['expenses', 'trips'] },
 ];
 
-const KIND_LABELS: Partial<Record<EntityKind, string>> = {
-  events: '📅 Plan',
-  notes: '📝 Note',
-  tasks: '✅ To-do',
-  chores: '🧹 Chore',
-  shoppingItems: '🛒 Shopping',
-  links: '🔗 Link',
-  archiveMessages: '💬 Message',
-  trips: '💶 Ledger',
-  expenses: '💶 Expense',
+const KINDS: Partial<Record<EntityKind, { label: string; Icon: (p: IconProps) => React.ReactElement }>> = {
+  events: { label: 'Plan', Icon: CalendarIcon },
+  notes: { label: 'Note', Icon: FileTextIcon },
+  tasks: { label: 'To-do', Icon: ListChecksIcon },
+  chores: { label: 'Chore', Icon: BroomIcon },
+  shoppingItems: { label: 'Shopping', Icon: ShoppingCartIcon },
+  links: { label: 'Link', Icon: LinkIcon },
+  archiveMessages: { label: 'Message', Icon: MessageIcon },
+  trips: { label: 'Ledger', Icon: WalletIcon },
+  expenses: { label: 'Expense', Icon: WalletIcon },
 };
 
 const SHOWN = 80;
@@ -158,17 +168,20 @@ export default function SearchScreen() {
       : undefined;
 
   return (
-    <Screen scroll>
-      <Field
-        placeholder="Search everything"
-        value={query}
-        onChangeText={setQuery}
-        autoFocus
-        autoCapitalize="none"
-        hint="Accents do not matter — “sut” finds “süt”."
-      />
-
-      <Row style={{ flexWrap: 'wrap', marginBottom: spacing.md }} gap={spacing.xs}>
+    <Screen
+      scroll
+      roof={
+        <Field
+          placeholder="Search everything"
+          value={query}
+          onChangeText={setQuery}
+          autoFocus
+          autoCapitalize="none"
+          hint="Accents do not matter — “sut” finds “süt”."
+        />
+      }
+    >
+      <Row style={{ flexWrap: 'wrap' }}>
         {FILTERS.map((option, index) => (
           <Tag
             key={option.label}
@@ -179,10 +192,10 @@ export default function SearchScreen() {
         ))}
       </Row>
 
-      {query.trim() && !results ? <ActivityIndicator color={colors.accent} /> : null}
+      {query.trim() && !results ? <ActivityIndicator color={colors.accentText} /> : null}
 
       {results?.incomplete ? (
-        <Card style={{ borderColor: colors.accent }}>
+        <Card>
           <Muted>
             Chats that are kept on a server could not be searched just now. Everything else is here.
           </Muted>
@@ -192,28 +205,25 @@ export default function SearchScreen() {
       {results && hits.length === 0 ? <Muted>Nothing matches “{query.trim()}”.</Muted> : null}
 
       {results && hits.length > 0 ? (
-        <Text style={[typography.tiny, { marginBottom: spacing.sm }]}>
-          {results.more ? `The first ${hits.length} results` : count(hits.length, 'result')}
-        </Text>
+        <View style={{ gap: 10 }}>
+          <Muted>{results.more ? `The first ${hits.length} results` : count(hits.length, 'result')}</Muted>
+          {hits.map((hit) => (
+            <Result
+              // Messages have the same id in two chats if the same thing was sent to both.
+              key={`${hit.projectId}-${hit.kind}-${hit.entityId}-${hit.title}`}
+              hit={hit}
+              projectName={projectName(hit)}
+              onOpen={() => open(hit)}
+            />
+          ))}
+        </View>
       ) : null}
 
-      {hits.map((hit) => (
-        <Result
-          // Messages have the same id in two chats if the same thing was sent to both.
-          key={`${hit.projectId}-${hit.kind}-${hit.entityId}-${hit.title}`}
-          hit={hit}
-          projectName={projectName(hit)}
-          onOpen={() => open(hit)}
-        />
-      ))}
-
       {query.trim() ? null : (
-        <View style={{ marginTop: spacing.lg }}>
-          <Muted>
-            One box over every plan, note, to-do, shopping item, saved link and archived WhatsApp
-            message{all.length > 1 ? ', in all your projects' : ''}.
-          </Muted>
-        </View>
+        <Muted>
+          One box over every plan, note, to-do, shopping item, saved link and archived WhatsApp
+          message{all.length > 1 ? ', in all your projects' : ''}.
+        </Muted>
       )}
     </Screen>
   );
@@ -229,19 +239,26 @@ function Result({
   onOpen: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const origin = useRoomFor(80);
+  const kind = KINDS[hit.kind];
   const dueAt = hit.kind === 'tasks' ? (recordOf(hit) as unknown as TaskItem).dueAt : null;
 
   const head = (
     <>
-      <Row>
-        <Text style={[typography.tiny, { flex: 1 }]} numberOfLines={1}>
-          {[KIND_LABELS[hit.kind], projectName].filter(Boolean).join(' · ')}
+      <Row style={{ flexWrap: 'wrap', marginBottom: 6 }}>
+        {kind ? (
+          <View style={styles.kind}>
+            <kind.Icon size={16} color={colors.onAccentSoft} />
+          </View>
+        ) : null}
+        <Text style={[typography.tiny, origin]} numberOfLines={2}>
+          {[kind?.label, projectName].filter(Boolean).join(' · ')}
         </Text>
         <Text style={typography.tiny}>
           {[relativeDay(hit.sortAt), dueAt && dueHour(dueAt)].filter(Boolean).join(', ')}
         </Text>
       </Row>
-      <Text style={[typography.subheading, { marginTop: spacing.xs }]} numberOfLines={isOpen ? undefined : 1}>
+      <Text style={typography.subheading} numberOfLines={isOpen ? undefined : 1}>
         {hit.kind === 'archiveMessages' ? saidIn(hit) : hit.title || '(untitled)'}
       </Text>
     </>
@@ -249,7 +266,7 @@ function Result({
   const preview = (
     <>
       {hit.snippet ? (
-        <Text style={[typography.small, { marginTop: spacing.xs }]} numberOfLines={3}>
+        <Text style={typography.small} numberOfLines={3}>
           {hit.snippet.replace(/⟦|⟧/g, '')}
         </Text>
       ) : null}
@@ -262,12 +279,12 @@ function Result({
   // What is over is on no list any more, so it opens right here.
   if ((hit.kind === 'events' || hit.kind === 'shoppingItems') && !listOf(hit)) {
     return (
-      <Card>
+      <Card style={{ gap: spacing.sm }}>
         <Pressable
           onPress={() => setIsOpen(!isOpen)}
           accessibilityRole="button"
           accessibilityState={{ expanded: isOpen }}
-          style={styles.wholeCard}
+          style={({ pressed }) => [styles.wholeCard, pressed && { backgroundColor: colors.pressed }]}
         >
           {head}
           {!isOpen ? preview : hit.kind === 'events' ? <PastPlan hit={hit} /> : <Bought hit={hit} />}
@@ -277,7 +294,7 @@ function Result({
     );
   }
   return (
-    <Card onPress={onOpen}>
+    <Card onPress={onOpen} style={{ gap: 2 }}>
       {head}
       {preview}
     </Card>
@@ -338,17 +355,32 @@ function AttachedNotes({ hit }: { hit: ProjectHit }) {
         key={note.id}
         label={note.title || 'Untitled'}
         variant="ghost"
+        small
         onPress={() => {
           projects.activate(hit.projectId);
           router.push(`/note/${note.id}`);
         }}
-        icon={<FileTextIcon size={13} color={colors.accent700} />}
-        style={{ minHeight: 32, alignSelf: 'flex-start' }}
+        icon={<FileTextIcon size={17} color={colors.accentText} />}
+        style={{ alignSelf: 'flex-start' }}
       />
     ));
 }
 
-const styles = {
+const styles = StyleSheet.create({
+  kind: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.accentSoft,
+  },
   /** Reaches to the edges of its card. */
-  wholeCard: { margin: -spacing.lg, padding: spacing.lg, gap: spacing.sm - 2 },
-};
+  wholeCard: {
+    margin: -spacing.lg,
+    padding: spacing.lg,
+    gap: 2,
+    borderRadius: radius.card,
+    borderCurve: 'continuous',
+  },
+});
