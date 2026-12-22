@@ -102,6 +102,12 @@ describe('parseAmountToCents', () => {
     expect(parseAmountToCents('1.500', 'JPY')).toBe(1500);
   });
 
+  it('refuses what is too big to calculate with', () => {
+    expect(parseAmountToCents('90000000000000')).toBe(9_000_000_000_000_000);
+    expect(parseAmountToCents('900000000000000')).toBeNull();
+    expect(parseAmountToCents('9'.repeat(400))).toBeNull();
+  });
+
   it('rejects junk', () => {
     expect(parseAmountToCents('')).toBeNull();
     expect(parseAmountToCents('abc')).toBeNull();
@@ -249,7 +255,32 @@ describe('computeBalances', () => {
   });
 });
 
+it('leaves out an expense nobody can calculate with, and keeps the rest', () => {
+  const members = [member('a', 'Ada'), member('b', 'Ben')];
+  const splits = [{ memberId: 'a' }, { memberId: 'b' }];
+  const summary = summarizeTrip(
+    members,
+    [
+      expense({ id: 'e1', amountCents: 1000, paidBy: 'a', splits }),
+      expense({ id: 'e2', amountCents: 9e15, paidBy: 'a', splits: splits.map((split) => ({ ...split, weight: 1e300 })), splitMode: 'shares' }),
+      expense({ id: 'e3', amountCents: 9e15, paidBy: 'b', splits, currency: 'USD', rateToTrip: 1e300 }),
+    ],
+    [],
+    'EUR',
+  );
+  expect(summary.totalCents).toBe(1000);
+  expect(summary.transfers).toEqual([{ fromMemberId: 'b', toMemberId: 'a', amountCents: 500 }]);
+  expect(summary.problems.map(({ expenseId }) => expenseId)).toEqual(['e2', 'e3']);
+});
+
 describe('simplifyDebts', () => {
+  it('comes to an end whatever the numbers are', () => {
+    const balance = (memberId: string, netCents: number) => ({
+      memberId, netCents, paidCents: 0, owedCents: 0, settledOutCents: 0, settledInCents: 0,
+    });
+    expect(simplifyDebts([balance('a', Infinity), balance('b', -Infinity), balance('c', NaN)])).toHaveLength(1);
+  });
+
   it('settles a three-way holiday in two transfers', () => {
     const members = [member('a', 'Ada'), member('b', 'Deniz'), member('c', 'Ali')];
     const expenses = [

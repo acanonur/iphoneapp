@@ -85,7 +85,7 @@ const MONTHS: Record<string, number> = {
 const RELATIVE_DAYS: Record<string, number> = {
   today: 0, bugün: 0, bugun: 0, heute: 0,
   tomorrow: 1, tomorow: 1, tommorow: 1, tommorrow: 1, tomoz: 1, tmrw: 1, tmr: 1, '2moro': 1, '2morrow': 1, yarın: 1, yarin: 1, morgen: 1,
-  'day after tomorrow': 2, 'öbür gün': 2, 'obur gun': 2, öbürgün: 2, oburgun: 2, 'ertesi gün': 2, übermorgen: 2, uebermorgen: 2,
+  'day after tomorrow': 2, 'öbür gün': 2, 'obur gun': 2, öbürgün: 2, oburgun: 2, übermorgen: 2, uebermorgen: 2,
 };
 
 /** "in two weeks". An hour is never said this way. */
@@ -245,7 +245,7 @@ const DAY_WORD = new RegExp(
 const A_WEEKDAY = new RegExp(`${BEGIN}(?:${anyOf(WEEKDAYS)})${END}`, 'u');
 /** The hour in "um 5 Mo", "akşam 7 cum" and "abends Fr" is only read once the day is known. */
 const HOUR_BEFORE = new RegExp(
-  `(?:^|\\s)(?:(?:at|around|um|gegen|saat|${anyOf(TURKISH_PARTS)})\\s+\\d{1,2}|${anyOf(GERMAN_PARTS)})\\s+$`,
+  `(?:^|\\s)(?:(?:at|around|um|gegen|saat|${anyOf(TURKISH_PARTS)})\\s+\\d{1,2}(?:['’]?[dt][ae])?|\\d{1,2}['’]?[dt][ae]|${anyOf(GERMAN_PARTS)})\\s+$`,
   'u',
 );
 /** All there may be between "friday" and "in two weeks". */
@@ -301,18 +301,20 @@ const LEADS: Record<string, RegExp> = {
   weekday: leads(WEEKDAY_LEADS),
   daypart: leads('this|in the|at|on|am|in der|gegen|bu'),
 };
-/** "am Fr" and "in zwei Wochen Fr". */
-const SHORT_DAY_LEADS = leads(`${WEEKDAY_LEADS}|wochen?`);
+/** "am Fr", "in zwei Wochen Fr" and "next week sat". */
+const SHORT_DAY_LEADS = leads(`${WEEKDAY_LEADS}|wochen?|weeks?`);
+/** Behind "this" and "next", "sat" and "sun" are days as well, but not in these. */
+const SUN_THINGS = /^\s+(?:cream|screen|hats?|glasses|loungers?|navs?|exposure|protection|dried|tan)(?!\p{L})/u;
 /**
  * Words that say more than when: "return the books by friday", "yoga every
  * friday". A plan has no place for that, so it stays in the title, date and all.
  */
 const TELLING = new RegExp(
-  `${BEGIN}(?:(?:by|for|to|until|till|through|thru|before|after|from|about|due|starting|every|every other|each|bis|bis zum|zum|vor|nach|ab|von|vom|für|fuer|jeden|jede|jedes|her|and|und|ve|or|oder|veya)\\s+(?:(?:the|den|dem|der|next|nächsten|kommenden|this|diesen)\\s+)?)$`,
+  `${BEGIN}(?:(?:by|for|to|until|till|through|thru|before|after|from|about|due|starting|every|every other|each|bis|bis zum|zum|vor|nach|ab|von|vom|für|fuer|jeden|jede|jedes|her|and|und|ve|or|oder|veya|ya da|yada)\\s+(?:(?:the|den|dem|der|next|nächsten|kommenden|this|diesen)\\s+)?)$`,
   'u',
 );
 const TELLING_BEHIND = new RegExp(`^\\s+(?:kadar|önce|sonra|itibaren)${END}`, 'u');
-const JOINT = `(?:[/&+,]|${UNTIL}|(?:and|und|ve|or|oder|veya|ile)(?=\\s))`;
+const JOINT = `(?:[/&+,]|${UNTIL}|(?:and|und|ve|or|oder|veya|ya da|yada|ile)(?=\\s))`;
 const AND_THEN = new RegExp(`^\\s*${JOINT}\\s*(?:(?:zum|the|de[rnm])\\s+)?`, 'u');
 /** "friday and saturday", "24.12.-27.12.", "8:00 and 20:00": a plan has one of them, the title says the rest. */
 const MORE_DAYS = new RegExp(
@@ -338,7 +340,7 @@ const SOME_OTHER = new RegExp(
 /** Neither are "the first friday" and "öbür cuma", nor Black Friday and Frau Freitag. */
 const SOME_OTHER_WEEKDAY = new RegExp(
   `${BEGIN}(?:some|any|first|second|third|following|irgendein(?:en)?|(?:erste|zweite|dritte|vierte)[rn]|[1-4]\\.|[1-4](?:st|nd|rd|th)|(?:darauf)?folgenden|übernächste[nr]?|ilk|son|sonraki|öbür` +
-    '|black|cyber|freaky|easter|palm|ash|schwarze[rn]|kara|efsane|mrs?|ms|frau|herrn?)\\s+$',
+    '|black|cyber|freaky|easter|palm|ash|maundy|shrove|schwarze[rn]|kara|efsane|mrs?|ms|frau|herrn?)\\s+$',
   'u',
 );
 /** Nor "friday week" and "today in a month". But "friday week 12 plan" is. */
@@ -350,8 +352,8 @@ const SOME_OTHER_BEHIND = new RegExp(
 /** Holidays have a name, but no date here. The party and the shopping are before Christmas. */
 const HOLIDAYS = [
   '(?:christmas|xmas)(?! (?:party|market|shopping|trees?|presents?|cards?|concert|play))|boxing day|easter|halloween|thanksgiving|bank holiday',
-  "new year(?:['’]?s)?|nye|valentine['’]?s|(?:mother|father)['’]?s day|on \\S+ birthday",
-  'heiligabend|weihnachten|(?:weihnachts|\\p{L}*feier|mutter|vater)tag|advent|nikolaus|ostern|pfingsten|himmelfahrt|(?:silvester|neujahr)\\p{L}*|an \\S+ geburtstag',
+  "new year(?:['’]?s)?|nye|hogmanay|valentine['’]?s|(?:mother|father)['’]?s day|on \\S+ birthday",
+  'heiligabend|weihnachten|(?:weihnachts|\\p{L}*feier|mutter|vater)tag|advent|nikolaus|dreikönig|fasching|karneval|ostern|pfingsten|himmelfahrt|(?:silvester|neujahr)\\p{L}*|an \\S+ geburtstag',
   '(?:yılbaşı|bayram|ramazan)\\p{L}*|ar[ie]fe|(?:anneler|babalar|sevgililer) günü',
 ].join('|');
 /** Weeks and months that are not this one. The friday that goes with them is not the coming one. */
@@ -385,6 +387,7 @@ const WEEKDAY_BEFORE = new RegExp(`${BEGIN}(${anyOf(ALL_WEEKDAYS)})[\\s.,(]+(?:(
  * Days that a text names, but that are not looked up: what is over, holidays,
  * whole weeks and months, and dates that do not exist.
  */
+const TURKISH_MONTHS = 'ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık';
 const OTHER_DAYS = [
   HOLIDAYS,
   OTHER_WEEKS,
@@ -393,17 +396,19 @@ const OTHER_DAYS = [
   'this (?:week|month|year)|diese[nrs]? (?:woche|monat|jahr)|der woche|bu (?:hafta|ay|yıl|sene)|weekends?|weekdays?|wochenenden?|werktags|wochentags|hafta ?(?:son(?:u|ları)\\p{L}*|içi)',
   `end of (?:the )?(?:week|month|year)|ende des (?:monats|jahres)|(?:monats|jahres)ende|(?:ay|yıl) sonu\\p{L}*`,
   DATES,
-  `(?:in|im|early|mid|late|anfang|mitte|ende|end of) (?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)}) ayı\\p{L}*|january|february|october|november|december|januar|februar|oktober|dezember|şubat|ağustos`,
-  "(?:(?:on|am|den) (?:the )?\\d{1,2}(?:st|nd|rd|th|\\.)|the \\d{1,2}th)(?! (?:floor|level|street|avenue|stock|etage|gleis))|[0-3]?\\d(?:st|nd|rd|th)(?= (?:at )?\\d)",
-  '(?<=\\d(?: ?[ap]m)? )[0-3]?\\d(?:st|nd|rd|th)$|(?<=(?: uhr|:\\d\\d) )[0-3]?\\d\\.$',
-  "[0-3]?\\d\\.(?= (?:um )?\\d{1,2}(?::\\d\\d| uhr))|(?:ayın )?\\d{1,2}['’]?(?:[ıiuü]n?d[ae]|[ıiuü]nc[ıiuü])|(?:ayın )?\\d{1,2}['’]\\p{L}{1,2}nd[ae]|ayın \\d{1,2}['’]\\p{L}+|(?:pazartesi|sal[ıi]|çarşamba|carsamba|perşembe|persembe|cumartesi|cuma|yar[ıi]n)(?:y?[ae]|k[ıi]|[dt][ae]n?|n[ıi]n)",
+  `(?:in|im|early|mid|late|anfang|mitte|ende|end of) (?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)}) ayı\\p{L}*|(?:${TURKISH_MONTHS})(?:['’]?[dt]a|['’]?[dt]e| (?:sonu|başı|ortası)\\p{L}*)|january|february|october|november|december|januar|februar|oktober|dezember|şubat|ağustos`,
+  "(?:(?:on|am|den) (?:the )?\\d{1,2}(?:st|nd|rd|th|\\.)|the \\d{1,2}th)(?! (?:floor|level|street|avenue|stock|etage|gleis))|[0-3]?\\d(?:st|nd|rd|th)(?= (?:(?:at|from|between|around|after|before|by|until|till) )?\\d)",
+  "(?<=^)(?:[4-9]|[12]\\d|3[01])(?:st|nd|rd|th)(?! (?:birthday|anniversary|grade|floor|level|street|avenue))(?= )",
+  '(?<=^)(?:[5-9]|[12]\\d|3[01])\\.(?! (?:klasse|stock|etage|geburtstag|hochzeitstag|runde|spieltag))(?= \\p{L})',
+  '(?<=\\d(?: ?[ap]m)? )[0-3]?\\d(?:st|nd|rd|th)$|(?<=(?: uhr|[:.]\\d\\d| um \\d\\d?) )[0-3]?\\d\\.$',
+  "[0-3]?\\d\\.(?= um \\d| \\d{1,2}(?:[:.]\\d\\d| uhr))|(?:ayın )?\\d{1,2}['’]?(?:[ıiuü]n?d[ae]|[ıiuü]nc[ıiuü])|(?:ayın )?\\d{1,2}['’]\\p{L}{1,2}nd[ae]|ayın \\d{1,2}['’]\\p{L}+|(?:pazartesi|sal[ıi]|çarşamba|carsamba|perşembe|persembe|cumartesi|cuma|yar[ıi]n)(?:y?[ae]|k[ıi]|[dt][ae]n?|n[ıi]n)",
   `${anyOf(WEEKDAYS)}|(?!morgen)(?:${anyOf(RELATIVE_DAYS)})|\\p{L}*(?:${GERMAN_DAYS})\\p{L}*|(?<=^)(?:${anyOf(WEEKDAYS)}|tomorrow)['’]s|so (?:um|gegen) \\d+`,
   `(?:${anyOf(SHORT_WEEKDAYS)})\\.?\\s*(?:[/&+,]|${DASH}|und|bis|and|ve)\\s*(?:${anyOf(SHORT_WEEKDAYS)})`,
 ].join('|');
 const OTHER_DAY = new RegExp(`${BEGIN}(?:${OTHER_DAYS})${END}`, 'u');
 /** "Do Elternabend 19 Uhr" is on a Thursday, though only the reader can tell. "Do homework 18:00" is not. */
 const LONELY_SHORT_DAY =
-  /(?<!\S)(?:(?:So|Mo|Di|Mi|Do|Sa)\.?|Fr)\s+\p{Lu}|^(?:[Mm]o|[Dd]i|[Mm]i|[Ff]r|[Ss]at?|[Ss]un)\s+[\p{L}\d]|(?<!\S)(?:(?:So|Mo|Di|Mi|Do|Fr|Sa)[.,]?\s+\d{1,2}\.(?!\d)|(?:[Pp]az|[Ss]al|[Çç]ar|[Pp]er|[Cc]um)\s+\d)|^(?:so|do)\s.*\suhr|(?<=\S\s+)(?:So|Mo|Di|Mi|Do|Sa|Fr(?!\.))(?!\p{L}|\s+at\s)|^(?:So|Mo|Di|Mi|Do|Fr|Sa|[Ss]at|[Ss]un)\s*[:,–—-]|(?<=\S\s+)(?:sat|sun)\s+(?:after|before|from|until|till|around|\d)|(?<=\d(?:\s*[ap]m)?\s+)(?:[Ss]at|[Ss]un|[Pp]az|[Çç]ar|[Cc]um)(?!\p{L})/u;
+  /(?<!\S)(?:(?:So|Mo|Di|Mi|Do|Sa)\.?|Fr)\s+\p{Lu}|^(?:[Mm]o|[Dd]i|[Mm]i|[Ff]r|[Ss]at?|[Ss]un|[Pp]az|[Çç]ar|[Pp]er(?!\s+(?:e-?)?(?:[Mm]ail|[Pp]ost|[Tt]elefon|[Ww]hats))|[Cc]um)\s+[\p{L}\d]|^(?:So|Mo|Di|Mi|Do|Sa)\.?\s+(?:ab|nach|vor|bis)\s|(?<!\S)(?:(?:So|Mo|Di|Mi|Do|Fr|Sa)[.,]?\s+\d{1,2}\.(?!\d)|(?:[Pp]az|[Ss]al|[Çç]ar|[Pp]er|[Cc]um)\s+\d)|^(?:so|do)\s.*\suhr|(?<=\S\s+)(?:So|Mo|Di|Mi|Do|Sa|Fr(?!\.))(?!\p{L}|\s+at\s)|^(?:So|Mo|Di|Mi|Do|Fr|Sa|[Ss]at|[Ss]un)\s*[:,–—-]|(?<=\S\s+)(?:[Ss]at|[Ss]un)\s+(?:after|before|by|from|until|till|around|\d)|(?<=\d(?:\s*[ap]m)?\s+)(?:[Ss]at|[Ss]un|[Pp]az|[Çç]ar|[Cc]um)(?!\p{L})/u;
 const SAYS_TODAY = new RegExp(`${BEGIN}(?:tonight|akşama|aksama|(?:this|bu)\\s+(?:${anyOf(PARTS)}))${END}`, 'u');
 
 /** The "am" in "um 7 am Bahnhof" is German, and an "on". */
@@ -716,6 +721,12 @@ function readLooseTimes(reading: Reading, hasDay: boolean): Times | null {
   return null;
 }
 
+/** "5.1 ab 15 Uhr", "5.1 15.30" and "5.1 öğleden sonra 3". */
+const SOME_HOUR_BEHIND = new RegExp(
+  `^\\s+(?:(?:(?:ab|nach|vor|bis|after|before|by|until|till)\\s+)?\\d{1,2}(?:[:.]\\d\\d|\\s*(?:uhr|[ap]m)${END})|(?:${anyOf(PARTS)})\\s+\\d)`,
+  'u',
+);
+
 /** "look at 3 flats" is not a time, "meeting at 3 with Cem" is. */
 const standsAlone = (reading: Reading, hour: Span): boolean =>
   reading.isLast(hour) || /^\s*(?:[,;.!?)]|(?:with|on|for|mit|im|am|für|zum)\s)/.test(reading.after(hour));
@@ -898,7 +909,9 @@ function* dayWords(reading: Reading, today: number): Generator<DayWord> {
       yield { ...numbered, at: numbered.at, kind: 'weekday', more: MORE_DAYS.test(reading.after(numbered)) };
       continue;
     }
-    if (name! in SHORT_WEEKDAYS && !isShortDay(reading, found)) continue;
+    // In "next week on sat" the name is not where it begins.
+    const start = week === undefined ? found.start : reading.lower.indexOf(name!, found.start + week.length);
+    if (name! in SHORT_WEEKDAYS && !isShortDay(reading, { start, end: found.end })) continue;
     const isDescribing = TURKISH_DAYS.test(name!) && !/günü/.test(reading.lower.slice(found.start, found.end)) && DESCRIBED.test(reading.after(found));
     yield { ...found, at, kind: 'weekday', more: more || isDescribing || always !== undefined || DAYS_BEFORE.test(before) };
   }
@@ -954,19 +967,20 @@ function isShortDay(reading: Reading, found: Span): boolean {
   // "so um 10 Uhr" is around ten, and "can we do 3pm" on no particular day.
   if (A_WORD_AFTER_ALL.test(reading.text.slice(found.start)) || ENGLISH_DO.test(reading.text.slice(0, found.end))) return false;
   if (isBeforeTime(reading, found) || SHORT_DAY_AND_WEEKS.test(reading.lower.slice(found.start))) return true;
+  const word = /^\p{L}+/u.exec(reading.lower.slice(found.start))![0];
   const isLed = SHORT_DAY_LEADS.test(reading.before(found));
   const isCapital = /\p{Lu}/u.test(reading.text[found.start]!);
   // "3pm sat" and "um 5 Mo". But "abends so" is no sunday.
-  const isBehindHour = HOUR_BEFORE.test(reading.before(found)) && (isCapital || !reading.lower.startsWith('so', found.start));
+  const isBehindHour = HOUR_BEFORE.test(reading.before(found)) && (isCapital || word !== 'so');
   if (reading.isLast(found) && (isBehindHour || reading.isBehind(found))) return true;
   const hour = SHORT_DAY_AND_HOUR.test(reading.lower.slice(found.start)) ? hourBehind(reading, found) : null;
   if (hour) {
     // "so um 8" is around eight, and "we sat at 3 tables" goes on behind the number.
-    const word = reading.lower.slice(found.start, found.end);
     const isWord = word === 'so' || (/^(?:sat|sun)$/.test(word) && !standsAlone(reading, hour));
     if (isCapital || isLed || !isWord) return true;
   }
-  return isLed && (reading.isLast(found) || isCapital);
+  const isEnglish = /^(?:sat|sun)$/.test(word) && !SUN_THINGS.test(reading.after(found));
+  return isLed && (reading.isLast(found) || isCapital || isEnglish);
 }
 
 /** "24.12.", "3 january", "2026-12-24". */
@@ -1026,7 +1040,11 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
       const isAmountLike = mark === '.' ? b!.length === 1 || reading.isMoney(found) : Number(a) < Number(b) && Number(b) <= 10;
       const isBeside =
         reading.isBeside(found) || hourBehind(reading, found) !== null || (word !== null && reading.areTogether(found, word));
-      if (isAmountLike && !isBeside && !isLed(found)) continue;
+      if (isAmountLike && !isBeside && !isLed(found)) {
+        // "5.1 Zahnarzt 15 Uhr" is on that day, or about 5.1 of something, but not about today.
+        if (reading.isFirst(found) || reading.isLast(found) || SOME_HOUR_BEHIND.test(reading.after(found))) reading.hasOtherDay = true;
+        continue;
+      }
     }
     return asDate(found, at, first !== undefined);
   }

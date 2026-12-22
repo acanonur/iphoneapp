@@ -61,7 +61,7 @@ export function parseAmountToCents(input: string, currency = 'EUR'): number | nu
 
   const padded = (fraction + '0'.repeat(exponent)).slice(0, exponent);
   const cents = Number(whole || '0') * 10 ** exponent + Number(padded || '0');
-  if (!Number.isFinite(cents)) return null;
+  if (!Number.isSafeInteger(cents)) return null;
   return negative ? -cents : cents;
 }
 

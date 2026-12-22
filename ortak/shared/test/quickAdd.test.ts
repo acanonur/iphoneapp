@@ -394,7 +394,19 @@ describe('days', () => {
       'Yoga abends Do': 'Yoga | Thu 24 Dec 19:00-20:00',
       'diş 17:00 cum': 'diş | Fri 25 Dec 17:00-18:00',
       'spor akşam 7 cum': 'spor | Fri 25 Dec 19:00-20:00',
+      "dişçi saat 3'te per": 'dişçi | Thu 24 Dec 15:00-16:00',
       'geht es abends so': 'to-do',
+    });
+  });
+
+  it('knows "next sat" and "nächste Woche Mi", wherever they stand', () => {
+    check({
+      'next sat dentist 3pm': 'dentist | Sat 02 Jan 2027 15:00-16:00',
+      'this sun brunch with Mia': 'brunch with Mia | Sun 27 Dec',
+      'on sat dentist at 3': 'dentist | Sat 26 Dec 15:00-16:00',
+      'next week on sat party 8pm': 'party | Sat 02 Jan 2027 20:00-21:00',
+      'nächste Woche Mi Zahnarzt': 'Zahnarzt | Wed 30 Dec',
+      'this sun cream is empty': 'to-do',
     });
   });
 
@@ -433,6 +445,9 @@ describe('days', () => {
       'ayın 24ünde 10:00 diş', '24unde 15:00 dis', 'persembeye 15:00 dis', 'yarinki 10:00 toplantisi',
       'jeden 2. Montag 18 Uhr Chor', 'erster Montag im Januar 10 Uhr', 'her 2. pazartesi koro 18:00',
       '1st friday of the month drinks 7pm', 'choir 2nd monday 6pm',
+      '24th dentist 3pm', '24. Zahnarzt 15 Uhr', 'Zahnarzt 5. um 15', '5.1 Zahnarzt 15 Uhr', 'dişçi 5.1 15.30',
+      'Sa. ab 15 Uhr Party', 'dentist Sat after 3pm', 'per dişçi 15:00', 'dişçi ocak sonunda 15:00', 'ertesi gün 10:00 dişçi',
+      'maundy thursday 3pm church', 'nächste Woche so gegen 15 Uhr Zahnarzt',
     ];
     check(Object.fromEntries(texts.map((text) => [text, 'to-do'])));
   });
@@ -448,6 +463,9 @@ describe('days', () => {
       'komme so gegen 18 Uhr': 'to-do',
       'can we do 3pm': 'can we do | Tue 22 Dec 15:00-16:00',
       'so 3pm works': 'so works | Tue 22 Dec 15:00-16:00',
+      '30th birthday party 8pm': '30th birthday party | Tue 22 Dec 20:00-21:00',
+      '5. Klasse Elternabend 19 Uhr': '5. Klasse Elternabend | Tue 22 Dec 19:00-20:00',
+      'per Mail nachfragen 15 Uhr': 'per Mail nachfragen | Tue 22 Dec 15:00-16:00',
       'Fr um 5 vor 12 Ben treffen': 'to-do',
     });
   });
