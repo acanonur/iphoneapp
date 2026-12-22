@@ -38,7 +38,7 @@ export function describeProject(project: Project, link: Link): string {
   if (!isShared(project)) return 'Only on this phone so far';
   if (link.shutOut) return 'You are not in it any more';
   const others = project.members.filter((member) => member.id !== project.user.id);
-  return others.length > 0 ? `With ${nameList(others.map((member) => member.name))}` : 'Nobody else has joined yet';
+  return others.length > 0 ? `With ${nameList(others.map((member) => member.name))}` : 'Nobody else is in it';
 }
 
 /** "Ben · Weekend trip": who wrote an archived message, and in which chat. */

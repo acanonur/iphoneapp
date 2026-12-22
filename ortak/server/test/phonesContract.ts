@@ -9,9 +9,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, ProjectClient, type PullAnswer, type PushAnswer, type Session } from '../../shared/src/client.js';
 import { Documents } from '../../shared/src/documents.js';
+import { deletePayment, guestFor, participantFor, payDebt, renameOnLedgers } from '../../shared/src/ledger.js';
 import { LiveProjects } from '../../shared/src/live.js';
 import { Projects, pendingCount, type Project } from '../../shared/src/projects.js';
-import type { EntityKind } from '../../shared/src/types.js';
+import { summarizeTrip } from '../../shared/src/split.js';
+import type { EntityKind, Expense, Settlement, TripMember } from '../../shared/src/types.js';
 import { Folder } from '../../shared/test/folder.js';
 
 let nextId = 0;
@@ -710,6 +712,102 @@ export function phonesContract(server: { url: () => string }): void {
       expect(asked).toBeGreaterThan(1);
       expect(most).toBe(1);
       expect(pendingCount(ada.active)).toBe(0);
+    });
+  });
+
+  describe('sharing costs', () => {
+    const rows = <T,>(phone: Phone, kind: EntityKind) => Object.values(phone.active.entities[kind]) as unknown as T[];
+    const onIt = (phone: Phone) => rows<TripMember>(phone, 'tripMembers');
+    const payments = (phone: Phone) => rows<Settlement>(phone, 'settlements');
+    const debts = (phone: Phone) =>
+      summarizeTrip(onIt(phone), rows<Expense>(phone, 'expenses'), payments(phone), 'EUR').transfers.map((debt) => ({
+        ...debt,
+        from: onIt(phone).find((entry) => entry.id === debt.fromMemberId)?.userId,
+      }));
+    const pay = (phone: Phone) => payDebt(phone.projects, 'pot', debts(phone)[0]!);
+    const add = (phone: Phone, name: string) => {
+      const { members } = phone.active;
+      phone.edit('tripMembers', participantFor('pot', members.find((m) => m.name === name)!, onIt(phone), members));
+    };
+
+    /** Ada has paid the rent, so Deniz owes her half of it. */
+    async function withDebt(): Promise<{ ada: Phone; deniz: Phone }> {
+      const { ada, deniz } = await together();
+      ada.edit('trips', { id: 'pot', name: 'Everyday', currency: 'EUR' });
+      add(ada, 'Ada');
+      add(ada, 'Deniz');
+      const [paidBy, other] = onIt(ada).map((entry) => entry.id);
+      ada.edit('expenses', {
+        id: 'rent', tripId: 'pot', description: 'Rent', amountCents: 10_000, currency: 'EUR', rateToTrip: 1, paidBy,
+        spentAt: 1, splitMode: 'equal', splits: [{ memberId: paidBy }, { memberId: other }],
+      });
+      await settle(ada, deniz);
+      expect(debts(deniz)).toMatchObject([{ from: deniz.active.user.id, amountCents: 5000 }]);
+      return { ada, deniz };
+    }
+
+    it('counts a payment once that both of them note down', async () => {
+      const { ada, deniz } = await withDebt();
+      expect(pay(ada)).toBe(true);
+      expect(pay(deniz)).toBe(true);
+      await settle(ada, deniz);
+      for (const phone of [ada, deniz]) {
+        expect(payments(phone)).toHaveLength(1);
+        expect(debts(phone)).toEqual([]);
+      }
+      expect(ada.contents).toEqual(deniz.contents);
+    });
+
+    it('can pay again after a payment was deleted, on a phone whose clock is behind', async () => {
+      const { ada, deniz } = await withDebt();
+      for (let i = 0; i < 2; i++) {
+        pay(i ? deniz : ada);
+        await settle(ada, deniz);
+        deletePayment(ada.projects, payments(ada)[0]!);
+        await settle(ada, deniz);
+        expect(debts(deniz)).toHaveLength(1);
+      }
+      const real = Date.now;
+      Date.now = () => real() - 60_000;
+      expect(pay(deniz)).toBe(true);
+      Date.now = real;
+      await settle(deniz, ada);
+      for (const phone of [ada, deniz]) {
+        expect(payments(phone)).toHaveLength(1);
+        expect(debts(phone)).toEqual([]);
+      }
+    });
+
+    it('puts somebody on a ledger once, however many add them', async () => {
+      const { ada, deniz } = await withDebt();
+      await join(await buy(), ada.active.share!.inviteCode, 'Eva');
+      await settle(ada, deniz);
+      for (const phone of [ada, deniz]) {
+        add(phone, 'Eva');
+        phone.edit('tripMembers', guestFor('pot', 'Tom', onIt(phone), ''));
+      }
+      await settle(ada, deniz);
+      for (const phone of [ada, deniz]) expect(phone.titles('tripMembers')).toEqual(['Ada', 'Deniz', 'Eva', 'Tom']);
+    });
+
+    it('knows somebody who comes back on a new phone, with what they owe', async () => {
+      const { ada, deniz } = await withDebt();
+      await deniz.projects.renameSelf(deniz.active.id, 'Deniz K');
+      renameOnLedgers(deniz.projects, deniz.active.id);
+      await settle(deniz, ada);
+      await ada.projects.removeMember(ada.active.id, deniz.active.user.id);
+      expect(ada.titles('tripMembers')).toEqual(['Ada', 'Deniz K']);
+
+      const next = await buy();
+      await join(next, ada.active.share!.inviteCode, 'deniz k');
+      await settle(ada, next);
+      add(next, 'deniz k');
+      add(ada, 'deniz k');
+      await settle(ada, next);
+      for (const phone of [ada, next]) {
+        expect(phone.titles('tripMembers')).toEqual(['Ada', 'deniz k']);
+        expect(debts(phone)).toMatchObject([{ from: next.active.user.id, amountCents: 5000 }]);
+      }
     });
   });
 

@@ -6,6 +6,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { renameOnLedgers } from '../../../shared/src/ledger.js';
+import { sameName } from '../../../shared/src/people.js';
 import { isShared, pendingCount } from '../../../shared/src/projects.js';
 import type { Member } from '../../../shared/src/types.js';
 import { lettingGo } from '../../src/calendar/useDeviceCopies.js';
@@ -15,6 +17,7 @@ import { projects, useStore } from '../../src/store/useStore.js';
 import { Button, Card, Divider, Field, MemberSquare, Muted, Row, Screen } from '../../src/ui/components.js';
 import { ChevronRightIcon } from '../../src/ui/icons.js';
 import { clockTime, colors, relativeDayInText, spacing, typography } from '../../src/ui/theme.js';
+import { useBusy } from '../../src/util/useBusy.js';
 
 export default function SettingsScreen() {
   const { project, members, link, projects: all } = useStore();
@@ -64,7 +67,10 @@ export default function SettingsScreen() {
           placeholder="For the people you share a project with"
           value={project.user.name}
           hint={all.filter(isShared).length > 1 ? `This only changes it in ${project.name}.` : undefined}
-          save={(name) => projects.renameSelf(project.id, name)}
+          save={async (name) => {
+            await projects.renameSelf(project.id, name);
+            renameOnLedgers(projects, project.id);
+          }}
         />
       )}
 
@@ -121,6 +127,7 @@ function NameField({
 }) {
   const [draft, setDraft] = useState(value);
   const unsaved = useRef<(() => void) | null>(null);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
 
   // Android does not end the editing when the back key closes the keyboard, nor
   // when the screen is left.
@@ -130,10 +137,13 @@ function NameField({
     unsaved.current = null;
     const name = text.trim();
     if (!name || name === value) return setDraft(value);
+    // One after the other, or the older of two names could be the last to arrive.
+    const turn = saving.current.then(() => save(name));
+    saving.current = turn.catch(() => undefined);
     try {
-      await save(name);
+      await turn;
     } catch (error) {
-      setDraft(value);
+      setDraft((shown) => (shown === text ? value : shown));
       Alert.alert('Could not change it', explain(error));
     }
   }
@@ -156,21 +166,29 @@ function NameField({
 function Person({ member }: { member: Member }) {
   const project = useStore((s) => s.project);
   const isMe = member.id === project.user.id;
+  const { busy, begin, end } = useBusy();
 
-  function remove() {
+  // Somebody with a new phone is in here twice, and one of the two can go.
+  const twice = project.members.some((other) => other.id !== member.id && sameName(other.name, member.name));
+  const since = twice ? `since ${relativeDayInText(member.createdAt)}, ${clockTime(member.createdAt)}` : '';
+
+  async function takeOut() {
+    if (!begin()) return;
+    try {
+      await projects.removeMember(project.id, member.id);
+    } catch (error) {
+      Alert.alert('That did not work', explain(error));
+    }
+    end();
+  }
+
+  function ask() {
     Alert.alert(
       `Take ${member.name} out?`,
-      `They can no longer see ${project.name}. What they added stays. If they should not come back, make a new invite code afterwards.`,
+      `${since ? `In it ${since}. ` : ''}They can no longer see ${project.name}. What they added stays. If they should not come back, make a new invite code afterwards.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Take out',
-          style: 'destructive',
-          onPress: () =>
-            void projects
-              .removeMember(project.id, member.id)
-              .catch((error: unknown) => Alert.alert('That did not work', explain(error))),
-        },
+        { text: 'Take out', style: 'destructive', onPress: () => void takeOut() },
       ],
     );
   }
@@ -178,11 +196,21 @@ function Person({ member }: { member: Member }) {
   return (
     <Row style={{ minHeight: 34 }}>
       <MemberSquare name={member.name || 'Me'} color={member.color} size={26} />
-      <Text style={[typography.body, { flex: 1 }]} numberOfLines={1}>
-        {member.name ? `${member.name}${isMe ? ' (you)' : ''}` : 'You'}
-      </Text>
+      <View style={{ flex: 1 }}>
+        <Text style={typography.body} numberOfLines={1}>
+          {member.name ? `${member.name}${isMe ? ' (you)' : ''}` : 'You'}
+        </Text>
+        {since ? <Text style={typography.tiny}>{since}</Text> : null}
+      </View>
       {isMe ? null : (
-        <Pressable onPress={remove} hitSlop={10} accessibilityRole="button">
+        <Pressable
+          onPress={ask}
+          disabled={busy}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={`Take ${member.name} out${since ? `, ${since}` : ''}`}
+          style={{ opacity: busy ? 0.45 : 1 }}
+        >
           <Text style={typography.small}>Take out</Text>
         </Pressable>
       )}
@@ -219,21 +247,22 @@ function WayOut() {
   const alone = useStore((s) => s.alone);
   const shutOut = useStore((s) => s.link.shutOut);
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const { busy, begin, end } = useBusy();
   const onlyHere = !isShared(project) || shutOut;
 
   async function forget() {
+    if (!begin()) return;
     await lettingGo(project, () => projects.forget(project.id));
     router.dismissTo('/');
   }
 
   async function leave(removeMine: boolean) {
-    setBusy(true);
+    if (!begin()) return;
     try {
       await lettingGo(project, () => projects.leave(project.id, removeMine));
       router.dismissTo('/');
     } catch (error) {
-      setBusy(false);
+      end();
       Alert.alert(
         'Could not leave',
         `${explain(error)} You can also take it off this phone only, but then the others still see you in it.`,

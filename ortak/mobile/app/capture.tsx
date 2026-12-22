@@ -7,9 +7,9 @@
  * A shared chat export skips this screen and goes straight to the importer.
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Text, View } from 'react-native';
-import { useNavigation, useRouter } from 'expo-router';
+import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { TEXT_LIMITS, cutTo } from '../../shared/src/limits.js';
 import { addressIn, extractUrl } from '../../shared/src/linkMetadata.js';
@@ -19,8 +19,16 @@ import { newTodo } from '../src/store/create.js';
 import { saveLink } from '../src/store/links.js';
 import { projects, useStore } from '../src/store/useStore.js';
 import { newId } from '../src/util/id.js';
-import { chatExportFile, classifyShare, useSharedPayload } from '../src/share/incoming.js';
-import { Button, Card, Tag, Field, Muted, Row, Screen } from '../src/ui/components.js';
+import { useBusy } from '../src/util/useBusy.js';
+import {
+  chatExportFile,
+  classifyShare,
+  giveBackShare,
+  takeShare,
+  textOf,
+  useWaitingShares,
+} from '../src/share/incoming.js';
+import { Button, Card, Tag, Field, Muted, NoticeCard, Row, Screen } from '../src/ui/components.js';
 import { spacing, typography } from '../src/ui/theme.js';
 
 type Destination = 'note' | 'link' | 'task' | 'shopping' | 'archive';
@@ -42,36 +50,55 @@ export default function CaptureScreen() {
   const all = useStore((s) => s.projects);
   const router = useRouter();
   const navigation = useNavigation();
-  const { payload, clear } = useSharedPayload();
+  // The root layout takes the exported chats out.
+  const waiting = useWaitingShares().filter((share) => !chatExportFile(share));
+  const next = waiting[0];
 
   const [projectId, setProjectId] = useState(() => projects.active.id);
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
   const [destination, setDestination] = useState<Destination>('note');
-  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const { busy, begin, end } = useBusy();
+  /** How many things have been on this page, so as to tell the next from the last. */
+  const shown = useRef(0);
+  const unsaved = !busy && !saved && Boolean(text.trim() || title.trim());
+  /** Not to be replaced by the next thing yet. */
+  const occupied = unsaved || (busy && !saved);
 
-  // Prefill from whatever was shared in.
-  useEffect(() => {
-    if (!payload) return;
+  /** Start over with the next thing that was shared. */
+  const showNext = useCallback(() => {
+    if (!next) return;
+    takeShare(next);
+    shown.current += 1;
+    setProjectId(projects.active.id);
+    setText(textOf(next));
+    setTitle(next.title ?? '');
+    setDestination(classifyShare(next));
+    setSaved(false);
+    end();
+  }, [next]);
 
-    // A shared WhatsApp export is a whole conversation, not a note — hand it
-    // straight to the importer, which knows how to preview and parse it.
-    const exportFile = chatExportFile(payload);
-    if (exportFile) {
-      clear();
-      router.replace({
-        pathname: '/import',
-        params: { fileUri: exportFile.path, fileName: exportFile.fileName },
-      });
-      return;
-    }
+  useFocusEffect(
+    useCallback(() => {
+      if (!next) return;
+      if (!occupied) showNext();
+      // A link without anything in it only asks for this page.
+      else if (!textOf(next)) takeShare(next);
+    }, [next, occupied, showNext]),
+  );
 
-    const body = [payload.text, payload.url].filter(Boolean).join('\n');
-    setText(body);
-    const guess = classifyShare(payload);
-    setDestination(guess === 'chat-import' ? 'note' : guess);
-    clear();
-  }, [payload, clear, router]);
+  // Whoever joins a project from a link lands on Today, and all pages in between
+  // are closed. What is on this one then comes up again there.
+  useEffect(
+    () =>
+      navigation.addListener('beforeRemove', ({ data }) => {
+        if (unsaved && data.action.type === 'POP_TO') {
+          giveBackShare({ title, text, url: null, files: [], source: null });
+        }
+      }),
+    [navigation, unsaved, title, text],
+  );
 
   async function paste() {
     const clipboard = await Clipboard.getStringAsync();
@@ -146,12 +173,12 @@ export default function CaptureScreen() {
 
   async function save() {
     const body = text.trim();
-    if (!body) return;
-    setBusy(true);
+    if (!body || !begin()) return;
+    const nth = shown.current;
     try {
       await put(body, title.trim());
     } catch (error) {
-      setBusy(false);
+      end();
       Alert.alert('Could not save it', explain(error));
       return;
     }
@@ -159,11 +186,12 @@ export default function CaptureScreen() {
       {
         text: 'Done',
         onPress: () => {
-          // Unless this was swiped away while it waited.
-          if (navigation.isFocused()) router.back();
+          // Unless this was swiped away while it waited, or the next thing is on it.
+          if (navigation.isFocused() && shown.current === nth) router.back();
         },
       },
     ]);
+    setSaved(true);
   }
 
   /** It is with the others once it has been sent, and not before. */
@@ -197,6 +225,19 @@ export default function CaptureScreen() {
   return (
     <Screen scroll>
       <Text style={[typography.heading, { marginBottom: spacing.sm }]}>Save this</Text>
+
+      {next && occupied ? (
+        <NoticeCard kicker={`${waiting.length} more to save`} style={{ marginBottom: spacing.md }}>
+          <Text style={typography.body}>Once this is saved, the next one comes up.</Text>
+          <Button
+            label="Leave this one out"
+            variant="secondary"
+            disabled={busy}
+            onPress={showNext}
+            style={{ marginTop: spacing.sm, alignSelf: 'flex-start' }}
+          />
+        </NoticeCard>
+      ) : null}
 
       {all.length > 1 ? (
         <Row style={{ flexWrap: 'wrap', marginBottom: spacing.md }} gap={spacing.xs}>

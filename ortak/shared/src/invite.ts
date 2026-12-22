@@ -20,6 +20,8 @@ const CODE_LENGTH = 8;
 export interface JoinDetails {
   inviteCode: string | null;
   serverUrl: string | null;
+  /** There are codes of more than one project in it, so none was taken. */
+  several?: true;
 }
 
 /**
@@ -126,42 +128,77 @@ export function buildInviteMessage(
   ].join('\n');
 }
 
+const CHAR = `[${CODE_ALPHABET}]`;
+const HALF = `${CHAR}{4}`;
+/** With what phones and chat apps make of a plain one. */
+const DASH = '\\u2010-\\u2015\\u2212-';
+
+/** A code and nothing else, in one go or spaced out around the middle. */
+const TYPED_CODE = new RegExp(
+  `^[^\\p{L}\\p{N}]*(${CHAR}{8}|(?:${CHAR}[\\s${DASH}]*){3}${CHAR}[\\s${DASH}]+(?:${CHAR}[\\s${DASH}]*){3}${CHAR})[^\\p{L}\\p{N}]*$`,
+  'iu',
+);
+
+/** A code among other words, written as Hane shows it, and not part of an address or a longer number. */
+const WRITTEN_CODE = new RegExp(
+  `(?<![\\p{L}\\p{N}/=@#&]|[\\p{L}\\p{N}][._${DASH}])(${HALF})[${DASH}](${HALF})(?![\\p{L}\\p{N}/=@#]|[._${DASH}][\\p{L}\\p{N}])`,
+  'giu',
+);
+
+/**
+ * Whether people write that for other reasons: “hand-made”, “3hrs-4hrs”,
+ * “22nd-24th”, or half a phone number.
+ */
+function saysSomethingElse(first: string, second: string, around: string): boolean {
+  const both = first + second;
+  if (!/[a-z]/i.test(both)) return true;
+  if (!/\d/.test(both)) {
+    // One code in eleven is like that. In capitals it stands out, unless everything is.
+    const shouting = around === around.toUpperCase() && around !== around.toLowerCase();
+    return shouting || both !== both.toUpperCase();
+  }
+  const [from, to] = [first, second].map((half) => half.toLowerCase().replace(/\d/g, '#'));
+  return from === to || [from, to].some((half) => /^##(st|nd|rd|th)$/.test(half!));
+}
+
 /**
  * Read an invite out of whatever someone pasted.
  *
- * Accepts an invite page, an app link, a whole forwarded message with either
- * somewhere in it, or a bare code. Either field may come back null: a bare code
- * carries no server, and a link missing its code is still worth the address it
- * has.
+ * Accepts an invite page, an app link, a whole message with any of these or the
+ * code somewhere in it, or a bare code. Either field may come back null: a bare
+ * code carries no server, and a link missing its code is still worth the address
+ * it has.
  */
 export function parseJoinInput(raw: string): JoinDetails {
   const text = raw.trim();
-  if (!text) return { inviteCode: null, serverUrl: null };
+  const links: JoinDetails[] = [];
 
-  const link = /ortak:\/\/join\?[^\s<>"']+/i.exec(text);
-  if (link) {
-    const query = link[0].slice(link[0].indexOf('?') + 1);
-    const params = new URLSearchParams(query);
-    return {
+  for (const [link] of text.matchAll(/ortak:\/\/join\?[^\s<>"']+/gi)) {
+    const params = new URLSearchParams(link.slice(link.indexOf('?') + 1));
+    links.push({
       inviteCode: normaliseInviteCode(params.get('code') ?? ''),
       serverUrl: normaliseServerUrl(params.get('server') ?? ''),
-    };
+    });
+  }
+  // Exactly a code, because other places have pages at /j/ too.
+  const page = new RegExp(`(https?://[^\\s<>"']+?)/j/(${HALF}-?${HALF})(?![a-z0-9-])`, 'gi');
+  for (const [, address, code] of text.matchAll(page)) {
+    links.push({ inviteCode: normaliseInviteCode(code!), serverUrl: normaliseServerUrl(address!) });
   }
 
-  const page = /(https?:\/\/[^\s<>"']+?)\/j\/([a-z0-9-]+)/i.exec(text);
-  if (page) {
-    return {
-      inviteCode: normaliseInviteCode(page[2]!),
-      serverUrl: normaliseServerUrl(page[1]!),
-    };
-  }
+  // A pasted paragraph should not be mistaken for an invite because it happens
+  // to contain eight usable letters.
+  const written = [...text.matchAll(WRITTEN_CODE)]
+    .filter(([code, first, second]) => !saysSomethingElse(first!, second!, text.split(code).join('')))
+    .map(([code]) => normaliseInviteCode(code));
+  const typed = TYPED_CODE.exec(text);
+  if (typed) written.push(normaliseInviteCode(typed[1]!));
 
-  // No link: treat the text as a code, but only if it is plausibly one. A
-  // pasted paragraph should not be mistaken for an invite because it happens to
-  // contain eight usable letters.
-  const looksLikeACode = /^[A-Za-z0-9\s-]{8,20}$/.test(text);
+  const codes = new Set([...links.map((link) => link.inviteCode), ...written].filter((code) => code !== null));
+  if (codes.size > 1) return { inviteCode: null, serverUrl: null, several: true };
+  const [inviteCode = null] = codes;
   return {
-    inviteCode: looksLikeACode ? normaliseInviteCode(text) : null,
-    serverUrl: null,
+    inviteCode,
+    serverUrl: links.find((link) => link.inviteCode === inviteCode)?.serverUrl ?? null,
   };
 }

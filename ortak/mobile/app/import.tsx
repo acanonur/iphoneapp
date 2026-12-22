@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Platform, ScrollView, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { NotAChatError, type ImportPreview } from '../../shared/src/chatArchive.js';
@@ -29,6 +29,7 @@ export default function ImportScreen() {
   const archive = useStore((s) => projects.archive(s.project.id));
   const projectName = useStore((s) => s.project.name);
   const router = useRouter();
+  const navigation = useNavigation();
   // Set when a chat export was shared into Hane rather than picked by hand.
   const { fileUri, fileName } = useLocalSearchParams<{ fileUri?: string; fileName?: string }>();
 
@@ -127,7 +128,15 @@ export default function ImportScreen() {
           (result.duplicateCount > 0
             ? `\n\n${result.duplicateCount.toLocaleString()} ${result.duplicateCount === 1 ? 'was' : 'were'} here already.`
             : ''),
-        [{ text: 'Done', onPress: () => router.back() }],
+        [
+          {
+            text: 'Done',
+            onPress: () => {
+              // Unless something has been shared since, and is on top of this.
+              if (navigation.isFocused()) router.back();
+            },
+          },
+        ],
       );
     } catch (error) {
       // Trying again never adds anything twice.

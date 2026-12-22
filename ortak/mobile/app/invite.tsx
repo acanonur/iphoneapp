@@ -17,6 +17,7 @@ import { serviceUrl, signupSecretFor } from '../src/store/service.js';
 import { projects, useStore } from '../src/store/useStore.js';
 import { Button, Card, EmptyState, Field, Muted, Screen } from '../src/ui/components.js';
 import { colors, spacing, typography } from '../src/ui/theme.js';
+import { useBusy } from '../src/util/useBusy.js';
 
 export default function InviteScreen() {
   const router = useRouter();
@@ -54,11 +55,10 @@ export default function InviteScreen() {
 function FirstInvite({ serverUrl }: { serverUrl: string }) {
   const project = useStore((s) => s.project);
   const [name, setName] = useState(useStore.getState().userName);
-  const [busy, setBusy] = useState(false);
+  const { busy, begin, end } = useBusy();
 
   async function create() {
-    if (!name.trim()) return;
-    setBusy(true);
+    if (!name.trim() || !begin()) return;
     try {
       await projects.share(project.id, {
         serverUrl,
@@ -68,7 +68,7 @@ function FirstInvite({ serverUrl }: { serverUrl: string }) {
     } catch (error) {
       Alert.alert('Could not create an invite', explain(error));
     }
-    setBusy(false);
+    end();
   }
 
   return (
@@ -101,7 +101,7 @@ function FirstInvite({ serverUrl }: { serverUrl: string }) {
 
 function TheInvite() {
   const project = useStore((s) => s.project);
-  const [busy, setBusy] = useState(false);
+  const { busy, begin, end } = useBusy();
   const { share } = project;
   if (!share) return null;
 
@@ -134,13 +134,13 @@ function TheInvite() {
       {
         text: 'New code',
         onPress: async () => {
-          setBusy(true);
+          if (!begin()) return;
           try {
             await projects.rotateInvite(project.id);
           } catch (error) {
             Alert.alert('Could not make a new code', explain(error));
           }
-          setBusy(false);
+          end();
         },
       },
     ]);

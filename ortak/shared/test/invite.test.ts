@@ -133,6 +133,18 @@ describe('parseJoinInput on bare text', () => {
     expect(parseJoinInput(paragraph)).toEqual({ inviteCode: null, serverUrl: null });
   });
 
+  it('takes it however it is spaced out, and with a full stop after it', () => {
+    for (const typed of ['fgeg 82cf', 'F G E G 8 2 C F', 'FG EG 82 CF', 'FGEG - 82CF', 'FGEG–82CF', '“fgeg82cf”.', 'XWVU YZAB']) {
+      expect(parseJoinInput(typed).inviteCode, typed).toMatch(/^(FGEG-82CF|XWVU-YZAB)$/);
+    }
+  });
+
+  it('does not make one out of a few words, a longer number or a code with something missing', () => {
+    for (const typed of ['how are you all', 'the party', 'party at 8', 'FGEG-82C', 'FGEG-82CFX', '0234 5678', 'FGEG-8OCF']) {
+      expect(parseJoinInput(typed).inviteCode, typed).toBeNull();
+    }
+  });
+
   it('returns nulls for empty input', () => {
     expect(parseJoinInput('   ')).toEqual({ inviteCode: null, serverUrl: null });
   });
@@ -143,5 +155,62 @@ describe('parseJoinInput on bare text', () => {
       inviteCode: null,
       serverUrl: 'https://ortak.example.com',
     });
+  });
+});
+
+describe('parseJoinInput on a message somebody wrote by hand', () => {
+  const read = (text: string) => parseJoinInput(text).inviteCode;
+
+  it('finds the code in it', () => {
+    for (const text of [
+      'the code is FGEG-82CF',
+      'Code: FGEG-82CF',
+      'Code:fgeg-82cf.',
+      'Hey! Here is the code for our home app: FGEG-82CF 😊',
+      'Hier der Code: fgeg-82cf, bis gleich',
+      '[22/12, 10:05] Ada: \u200eFGEG-82CF',
+      'It is “FGEG-82CF”.',
+      '*FGEG-82CF* or _FGEG-82CF_, both are the same',
+      'type FGEG–82CF', // a dash as a phone corrects it
+      'type FGEG\u201182CF',
+      'Or open Hane, choose “Join with an invite” and type FGEG-82CF',
+      'Join Home on Hane, as we said on 22-24 December.\n\nFGEG-82CF\n\nAda',
+    ]) {
+      expect(read(text), text).toBe('FGEG-82CF');
+    }
+    // Without a digit in it, and that also in a script that has no capitals.
+    for (const text of ['the code is FGEG-XWCF', 'الرمز FGEG-XWCF']) expect(read(text), text).toBe('FGEG-XWCF');
+  });
+
+  it('takes none when there are two in it', () => {
+    const link = 'https://hane.example.com/j/FGEG-82CF';
+    for (const text of ['FGEG-82CF or ABCD-2345', `${link}\nno, wait, ABCD-2345`, `${link} https://hane.example.com/j/ABCD-2345`]) {
+      expect(parseJoinInput(text), text).toEqual({ inviteCode: null, serverUrl: null, several: true });
+    }
+    expect(read(`${link} (that is fgeg-82cf)`)).toBe('FGEG-82CF');
+  });
+
+  it('is not misled by an ordinary sentence', () => {
+    for (const text of [
+      'A long-term plan for a well-kept flat, with a hand-made table and a back-seat.',
+      'Hand-made, and rent-free at that',
+      'WE HAVE A HAND-MADE TABLE',
+      'We are away 22nd-24th and back for the 25th-anniversary party',
+      'It takes 3hrs-4hrs, 25km-35km a day, and the train is the 6h45-7h55',
+      'Tonight we watch S3E4-S3E6',
+      'Ring 2345-6789 or 0171-2345-6789',
+      'The key is ABCD-2345-EFGH-6789',
+      'The file is IMG_ABCD-2345.jpg, on example.com/files/ABCD-2345 or from abcd-2345@example.com',
+      'https://example.com/watch?v=ABCD-2345',
+      'code FGEG-82CFX',
+    ]) {
+      expect(parseJoinInput(text), text).toEqual({ inviteCode: null, serverUrl: null });
+    }
+  });
+
+  it('is not misled by the address of something else', () => {
+    // A video call: ten or eleven digits, and dropping the noughts and ones would leave eight.
+    expect(read('https://zoom.example.com/j/84731056209?pwd=x')).toBeNull();
+    expect(read('https://example.com/j/how-are-you-all')).toBeNull();
   });
 });

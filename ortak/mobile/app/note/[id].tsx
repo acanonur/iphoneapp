@@ -338,7 +338,8 @@ function OpenNote({ id }: { id: string }) {
           onPress={() =>
             askToDelete('Delete this note?', title || 'Untitled', () => {
               store.remove('notes', note.id);
-              navigation.goBack();
+              // Unless something has been shared since, and is on top of this.
+              if (navigation.isFocused()) navigation.goBack();
             })
           }
         />
