@@ -440,6 +440,26 @@ export function phonesContract(server: { url: () => string }): void {
       expect(ada.active.share!.refused).toBeNull();
     });
 
+    it('says which change it was, as well as it can', async () => {
+      const { ada } = await together();
+      const said = async (): Promise<string> => {
+        await ada.sync();
+        const text = ada.active.share!.refused!;
+        ada.projects.noted(ada.active.id);
+        return text.slice(0, text.indexOf(' The reason'));
+      };
+      ada.edit('links', { id: 'l1', url: `https://example.com/${'x'.repeat(5000)}` });
+      expect(await said()).toBe(`The others will not see “https://example.com/${'x'.repeat(40)}”.`);
+      ada.edit('settlements', { id: 'no name', amountCents: 100 });
+      expect(await said()).toBe('The others will not see one of your changes.');
+      ada.edit('settlements', { id: 'no name', amountCents: 100 });
+      ada.edit('settlements', { id: 'nor here', amountCents: 200 });
+      expect(await said()).toBe('The others will not see 2 of your changes.');
+      ada.edit('notes', { id: 'has one', title: 'Boiler' });
+      ada.edit('notes', { id: 'has one too', title: 'Radiators' });
+      expect(await said()).toBe('The others will not see “Boiler” and 1 more.');
+    });
+
     it('has the same text on both phones, however long it is', async () => {
       const { ada, deniz } = await together();
       // An emoji is two characters, and must not be cut in half.

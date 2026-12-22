@@ -1148,8 +1148,10 @@ function withRefusal(project: Project, errors: PushAnswer['errors']): Project {
   if (!first || !project.share) return project;
 
   const row = first.id === null ? undefined : project.entities[first.kind]?.[first.id];
-  const name = String(row?.title || row?.name || row?.description || '').slice(0, 60);
-  const what = `${name ? `“${name}”` : 'One change'}${others.length > 0 ? ` and ${others.length} more` : ''}`;
+  const name = String(row?.title || row?.name || row?.description || row?.url || '').slice(0, 60);
+  const what = name
+    ? `“${name}”${others.length > 0 ? ` and ${others.length} more` : ''}`
+    : `${others.length > 0 ? errors.length : 'one'} of your changes`;
   const text = `The others will not see ${what}. The reason given was: ${first.message}.`;
 
   const unread = project.share.refused;
