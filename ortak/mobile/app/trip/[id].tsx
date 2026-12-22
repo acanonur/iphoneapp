@@ -10,6 +10,7 @@ import { Alert, Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { count } from '../../src/projects/words.js';
 import { memberColor, memberName, projects, useRecords, useStore } from '../../src/store/useStore.js';
+import { askToDelete } from '../../src/util/askToDelete.js';
 import { newId } from '../../src/util/id.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { deletePayment, guestFor, participantFor, payDebt } from '../../../shared/src/ledger.js';
@@ -106,26 +107,13 @@ export default function TripScreen() {
     ]);
   }
 
-  function askToDelete() {
-    Alert.alert(
-      `Delete ${trip!.name}?`,
-      store.alone ? 'Its expenses go with it.' : 'Its expenses go with it, for everybody in the project.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            const all = { trips: [trip!], tripMembers: members, expenses, settlements };
-            for (const [kind, rows] of Object.entries(all)) {
-              projects.edit(store.project.id, kind as keyof typeof all, [], rows.map((row) => row.id));
-            }
-            // Unless something has been shared since, and is on top of this.
-            if (navigation.isFocused()) navigation.goBack();
-          },
-        },
-      ],
-    );
+  function deleteLedger() {
+    const all = { trips: [trip!], tripMembers: members, expenses, settlements };
+    for (const [kind, rows] of Object.entries(all)) {
+      projects.edit(store.project.id, kind as keyof typeof all, [], rows.map((row) => row.id));
+    }
+    // Unless something has been shared since, and is on top of this.
+    if (navigation.isFocused()) navigation.goBack();
   }
 
   return (
@@ -336,7 +324,7 @@ export default function TripScreen() {
       <Button
         label="Delete this ledger"
         variant="ghost"
-        onPress={askToDelete}
+        onPress={() => askToDelete(`Delete ${trip.name}?`, 'Its expenses go with it.', deleteLedger)}
         style={{ marginTop: spacing.xl }}
       />
     </FindablePage>
@@ -357,12 +345,7 @@ function DeleteLink({
       hitSlop={8}
       accessibilityRole="button"
       style={{ marginTop: spacing.xs }}
-      onPress={() =>
-        Alert.alert(question, what, [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Delete', style: 'destructive', onPress: onDelete },
-        ])
-      }
+      onPress={() => askToDelete(question, what, onDelete)}
     >
       <Text style={{ color: colors.textFaint, fontSize: 12 }}>Delete</Text>
     </Pressable>

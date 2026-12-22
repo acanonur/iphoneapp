@@ -10,7 +10,7 @@ import { renameOnLedgers } from '../../../shared/src/ledger.js';
 import { sameName } from '../../../shared/src/people.js';
 import { isShared, pendingCount } from '../../../shared/src/projects.js';
 import type { Member } from '../../../shared/src/types.js';
-import { lettingGo } from '../../src/calendar/useDeviceCopies.js';
+import { lettingGo, useCopyTrouble } from '../../src/calendar/useDeviceCopies.js';
 import { count, describeProject, explain } from '../../src/projects/words.js';
 import { privacyUrl } from '../../src/store/service.js';
 import { projects, useStore } from '../../src/store/useStore.js';
@@ -24,7 +24,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const shared = isShared(project);
   const waiting = pendingCount(project);
-  const { calendarId, reminderListId } = project.phone.settings;
+  const copying = useCopyingInWords();
 
   return (
     // Keyed, so that the name fields start afresh when there is another project.
@@ -87,11 +87,7 @@ export default function SettingsScreen() {
         ) : null}
         <GoTo
           title="Your calendar"
-          detail={
-            calendarId || reminderListId
-              ? `${!reminderListId ? 'Plans' : !calendarId ? 'To-dos' : 'Plans and to-dos'} are copied into your phone’s own apps`
-              : 'See what is in Hane in your phone’s own apps too'
-          }
+          detail={copying}
           onPress={() => router.push('/settings/calendar')}
         />
         <Divider style={{ marginVertical: 0 }} />
@@ -111,6 +107,18 @@ export default function SettingsScreen() {
       {project.personal ? null : <WayOut />}
     </Screen>
   );
+}
+
+/** What gets from here into the phone's own apps. */
+function useCopyingInWords(): string {
+  const { calendarId, reminderListId } = useStore((state) => state.project.phone.settings);
+  const plansTrouble = useCopyTrouble('calendar');
+  const todosTrouble = useCopyTrouble('reminders');
+  if (plansTrouble) return 'Not all of your plans are copied. Calendar says why.';
+  if (todosTrouble) return 'Not all of your to-dos are copied. Lists says why.';
+  if (!calendarId && !reminderListId) return 'See what is in Hane in your phone’s own apps too';
+  const what = !reminderListId ? 'Plans' : !calendarId ? 'To-dos' : 'Plans and to-dos';
+  return `${what} are copied into your phone’s own apps`;
 }
 
 /** A name, saved when the keyboard goes away, or the screen does. */
