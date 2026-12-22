@@ -354,6 +354,43 @@ describe('parts of the day', () => {
     check({ 'gece 3 uçuş': 'uçuş | Tue 22 Dec 03:00-04:00' }, { now: at(0, 30) });
   });
 
+  it('takes no other number next to them for the hour', () => {
+    check({
+      'table for 2 tonight at 8': 'table for 2 | Tue 22 Dec 20:00-21:00',
+      'table for 4 tonight at 7': 'table for 4 | Tue 22 Dec 19:00-20:00',
+      'dinner for 6 tonight': 'dinner for 6 | Tue 22 Dec 19:00-20:00',
+      'movie with 3 tonight at 8': 'movie with 3 | Tue 22 Dec 20:00-21:00',
+      'take 2 tonight': 'take 2 | Tue 22 Dec 19:00-20:00',
+      'Formula 1 tonight': 'Formula 1 | Tue 22 Dec 19:00-20:00',
+      'channel 5 tonight at 9': 'channel 5 | Tue 22 Dec 21:00-22:00',
+      'watch ep 3 tonight': 'watch ep 3 | Tue 22 Dec 19:00-20:00',
+      'friday night 2 pizzas': '2 pizzas | Fri 25 Dec 21:00-22:00',
+      'abends 2 Tabletten': '2 Tabletten | Tue 22 Dec 19:00-20:00',
+      "bu akşam 6 kişilik masa saat 8'de": '6 kişilik masa | Tue 22 Dec 20:00-21:00',
+      '3 gece otel ayırt': 'to-do',
+      '7 tonight cards': 'cards | Tue 22 Dec 19:00-20:00',
+      '3 in the morning alarm': 'alarm | Wed 23 Dec 03:00-04:00',
+    });
+  });
+
+  it('knows by them which seven is meant, even where they stay in the title', () => {
+    check({
+      'run every morning at 7': 'run every morning | Wed 23 Dec 07:00-08:00',
+      'jeden Morgen um 7 laufen': 'jeden Morgen laufen | Wed 23 Dec 07:00-08:00',
+      "her sabah 7'de koşu": 'her sabah koşu | Wed 23 Dec 07:00-08:00',
+      'medicine every night at 11': 'medicine every night | Tue 22 Dec 23:00-00:00',
+      'every evening 8:30 pills': 'every evening pills | Tue 22 Dec 20:30-21:30',
+      "her gece 3'te mama": 'her gece mama | Wed 23 Dec 03:00-04:00',
+      'morning run at 7': 'morning run | Wed 23 Dec 07:00-08:00',
+      'evening class friday at 7': 'evening class | Fri 25 Dec 19:00-20:00',
+      "sabah koşusu 7'de": 'sabah koşusu | Wed 23 Dec 07:00-08:00',
+      'evening train 6:20': 'evening train | Tue 22 Dec 18:20-19:20',
+      // No such hour in that part of the day.
+      'morning coat at 3': 'morning coat | Tue 22 Dec 15:00-16:00',
+      'every morning 7pm': 'every morning | Tue 22 Dec 19:00-20:00',
+    });
+  });
+
   it('means the rest of this evening when it is evening', () => {
     check(
       {

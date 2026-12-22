@@ -102,6 +102,11 @@ const PART_HOURS: Record<Part, [from: number, until: number]> = {
   morning: [9, 12], noon: [12, 14], afternoon: [15, 18], evening: [19, 24], night: [21, 28], midnight: [24, 24],
 };
 
+/** The first and the last hour that people say with it. "take 2 tonight" is not at two in the morning. */
+const SAID_WITH: Record<Part, [from: number, to: number]> = {
+  morning: [4, 11], noon: [11, 14], afternoon: [12, 18], evening: [17, 23], night: [19, 23], midnight: [24, 24],
+};
+
 /** Parts of the day that count on their own. */
 const CLEAR_PARTS: Record<string, Part> = {
   noon: 'noon', midday: 'noon', tonight: 'evening', akşama: 'evening', aksama: 'evening',
@@ -184,14 +189,14 @@ const SHORT_DAY_AND_HOUR =
 const UNITS = [
   'kgs?|gr?|grams?|gramm|mg|kilos?|lt?|ltr|lit(?:er|re)s?|ml|cl|dl|[ckm]?m|m[²2]|inch|zoll|%|percent|prozent|°c?',
   'cups?|tsp|tbsp|el|x|times|mal|kez|kere|defa|stück|stk|packs?|packung(?:en)?|pakete?|adet|tane|bottles?|flaschen?|cans?|dosen?|box(?:es)?|bags?|pieces?',
-  'people|persons?|personen|leute|kişi|kids|kinder|guests|gäste|points?|punkte',
+  'people|persons?|personen|leute|kişi(?:lik)?|kids|kinder|guests|gäste|points?|punkte',
   '[€$£₺]|euros?|eur|usd|dollars?|pounds?|gbp|chf|tl|lira|cents?|ct',
   'h|hrs?|hours?|std|stunden?|saat(?!\\s*\\d)|mins?|minutes?|minuten?|dk|dakika|days?|tagen?|tage|gün|weeks?|wochen?|hafta|months?|monate?n?|ay|years?|jahren?|jahre|yıl',
 ].join('|');
 const AMOUNT = new RegExp(`^\\s*(?:(?:buçuk\\s*)?(?:${UNITS}))(?![\\p{L}\\p{N}])`, 'u');
 /** What makes the number behind it a name. */
 const LABEL = new RegExp(
-  `${BEGIN}(?:room|raum|zimmer|oda|saal|salon|chapters?|kapitel|bölüm|pages?|seiten?|sayfa|sizes?|größe|groesse|beden|ages?|number|nummer|numara|nr|no|version|ios|ipados|macos|android|windows|bus|tram|line|linie|hat|gate|platform|gleis|peron|flat|apartment|apt|house|haus|daire|kat|floor|level|unit|lessons?|lektion|ders|episodes?|folge|staffel|season|sezon|part|teil|block|exit|step|route)\\.?\\s+$`,
+  `${BEGIN}(?:room|raum|zimmer|oda|saal|salon|chapters?|kapitel|bölüm|pages?|seiten?|sayfa|sizes?|größe|groesse|beden|ages?|number|nummer|numara|nr|no|version|ios|ipados|macos|android|windows|bus|tram|line|linie|hat|gate|platform|gleis|peron|flat|apartment|apt|house|haus|daire|kat|floor|level|unit|lessons?|lektion|ders|episodes?|folge|staffel|season|sezon|part|teil|block|exit|step|route|channel|kanal|formula|formel)\\.?\\s+$`,
   'u',
 );
 /** With these around, 12.50 is money. */
@@ -562,14 +567,17 @@ function hourBehind(reading: Reading, day: Span): Span | null {
 }
 
 /** "at 5", "um 8", "saat 5'te", and "akşam 8" with the part of the day right there. */
-function readLooseHour(reading: Reading, day: Span | null, part: Span | null): Times | null {
-  for (const found of reading.all(LOOSE_HOUR)) {
+function readLooseHour(reading: Reading, day: Span | null, part: FoundPart | null): Times | null {
+  const saysSo = ({ groups }: Found) => (groups.lead ?? groups.suffix ?? groups.oclock) !== undefined;
+  // "table for 2 tonight at 8" has two numbers next to the evening.
+  const hours = [...reading.all(LOOSE_HOUR)];
+  for (const found of [...hours.filter(saysSo), ...hours.filter((hour) => !saysSo(hour))]) {
     const { lead, hour1, half, suffix, oclock } = found.groups;
     const from = readClock(found.groups, 1);
     if (!from || Number(hour1) < 1 || reading.isAmount(found)) continue;
 
     const isWritten = /^(?:um|saat|gegen)$/.test(lead ?? '') || oclock !== undefined || /^['’]/.test(suffix ?? '');
-    const isByPart = part !== null && reading.areTogether(found, part);
+    const isByPart = part !== null && reading.areTogether(found, part) && (saysSo(found) || isHourOf(reading, found, part));
     const isByDay = day !== null && reading.areTogether(found, day) && (lead !== undefined || suffix !== undefined);
     const isLed = lead !== undefined && (reading.isFirst(found) || standsAlone(reading, found));
     if (!isWritten && !isByPart && !isByDay && !isLed) continue;
@@ -581,12 +589,33 @@ function readLooseHour(reading: Reading, day: Span | null, part: Span | null): T
   return null;
 }
 
+interface FoundPart extends Span {
+  part: Part;
+}
+
+/** Whether a bare number next to a part of the day is its hour: "7 tonight" and "gece 3", but not "dinner for 6 tonight". */
+function isHourOf(reading: Reading, found: Found, { part }: FoundPart): boolean {
+  const before = reading.before(found);
+  if (/(?:^|\s)(?:for|für|fuer|with|mit)\s+$/.test(before)) return false;
+  return isSaidWith(part, Number(found.groups.hour1)) || /(?:^|\s)gece\s+$/.test(before) || /^\s+in the\s/.test(reading.after(found));
+}
+
+function isSaidWith(part: Part, hour: number): boolean {
+  const [from, to] = SAID_WITH[part];
+  return hourInPart(hour, part) >= from && hourInPart(hour, part) <= to;
+}
+
+/** "Every morning" is no time by itself, but tells seven in the morning from seven in the evening. */
+const EVERY = /(?:^|\s)(?:every|each|jeden|jede|her)\s+$/;
+
 /** The part of the day that is meant, if one is. */
-function readPart(reading: Reading, day: Span | null): (Span & { part: Part }) | null {
+function readPart(reading: Reading, day: Span | null): FoundPart | null {
   for (const found of reading.all(PART_WORD)) {
     const word = found.groups.part!;
     const [before, after] = [reading.before(found), reading.after(found)];
-    if (/(?:^|\s)(?:every|each|jeden|jede|her|good|guten|gute|iyi)\s+$/.test(before)) continue;
+    if (EVERY.test(before) || /(?:^|\s)(?:good|guten|gute|iyi)\s+$/.test(before)) continue;
+    // "otel 2 gece" is a hotel for two nights.
+    if (word === 'gece' && /(?<!\S|saat\s+)\d{1,2}\s+$/.test(before)) continue;
 
     const isNumber = /(?<!\S)\d{1,2}\s+$/.test(before) || /^\s+(?:(?:um|gegen)\s+)?\d{1,2}(?!\S)/.test(after);
     const isMeant =
@@ -598,6 +627,16 @@ function readPart(reading: Reading, day: Span | null): (Span & { part: Part }) |
 
     reading.take(found, 'daypart');
     return { ...found, part: PARTS[word]! };
+  }
+  return null;
+}
+
+/** The part of the day that the title speaks of: "run every morning at 7", "evening class at 7". */
+function partInTitle(reading: Reading, { hour, half, bare, exact }: Clock): Part | null {
+  if (half || exact) return null;
+  for (const found of reading.all(PART_WORD)) {
+    const part = PARTS[found.groups.part!]!;
+    if (EVERY.test(reading.before(found)) || ((bare || hour < 10) && isSaidWith(part, hour))) return part;
   }
   return null;
 }
@@ -862,7 +901,7 @@ export function parseQuickAdd(input: string, options: QuickAddOptions = {}): Eve
   const isToday = !day || day.at === today;
   let start: number;
   if (times) {
-    start = minutesOf(times.from, part?.part ?? null, reading.lower, day !== null, recently);
+    start = minutesOf(times.from, part?.part ?? partInTitle(reading, times.from), reading.lower, day !== null, recently);
   } else {
     const [from, until] = PART_HOURS[part!.part];
     start = from * 60;
