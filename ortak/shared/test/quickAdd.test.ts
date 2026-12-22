@@ -70,6 +70,15 @@ describe('what stays a to-do, with every word', () => {
       'geçen cuma 20:00 yemek', 'two days ago 3pm', 'vor 2 Tagen um 15 Uhr', 'iki gün önce 15:00', 'concert 20.12.2026 20:00',
       'photo 2019-12-24 18:30', 'concert december 20, 2026 8pm', 'dentist monday 21/12/2026 3pm', 'Ihr Termin: Montag, 14.12.2026, 9 Uhr',
       'Randevunuz: 14.12.2026 Pazartesi 09:00', 'Mon 21 Dec dentist 3pm', 'Monday December 21 dentist 3pm',
+      'fridge broken since friday', 'krank seit Montag 8 Uhr', 'no internet since 3pm', 'geschlossen seit 1.12.',
+      'Quittung von letztem Freitag', 'vorigen Montag Zahnarzt',
+    ],
+    'days that have begun': [
+      'Ben away 20-27 december', 'Ben away from dec 20 to jan 3', 'Urlaub 20.12. - 03.01.', 'Schulferien 21.12.2026 - 02.01.2027',
+      'okul tatili 20 aralık - 3 ocak', 'closed the 20th to the 27th',
+    ],
+    'days counted from another one': [
+      '3 days before 24.12. buy gifts', 'two weeks after 3 january', 'the day before friday', 'eine Woche vor Freitag', '3 Tage nach dem 4.1.',
     ],
     'weekdays with a date that is another day': [
       'Dienstag 24.12. Zahnarzt', 'tuesday the 24th dentist 3pm', 'friday november 6 dentist', 'salı 24 aralık diş', 'Montag 31.2. Zahnarzt',
@@ -286,6 +295,13 @@ describe('days', () => {
     });
   });
 
+  it('looks past a day that something has been going on since', () => {
+    check({
+      'no water since monday, call plumber tomorrow 9am': 'no water since monday, call plumber | Wed 23 Dec 09:00-10:00',
+      'Klempner morgen anrufen, kein Wasser seit 15 Uhr': 'Klempner anrufen, kein Wasser seit 15 Uhr | Wed 23 Dec',
+    });
+  });
+
   it('reads short names next to a time, or after a word like "next"', () => {
     check({
       'so 10:00 Brunch': 'Brunch | Sun 27 Dec 10:00-11:00',
@@ -429,6 +445,11 @@ describe('days', () => {
       'Urlaub 24.12.-27.12.': 'Urlaub 24.12.-27.12. | Thu 24 Dec',
       'Urlaub 24.-27.12.': 'Urlaub 24.-27.12. | Thu 24 Dec',
       'trip dec 28 - jan 3': 'trip dec 28 - jan 3 | Mon 28 Dec',
+      'trip dec 28 through jan 3': 'trip dec 28 through jan 3 | Mon 28 Dec',
+      'Urlaub 24.12. - 02.01.': 'Urlaub 24.12. - 02.01. | Thu 24 Dec',
+      'Urlaub 24.12. bis zum 2.1.': 'Urlaub 24.12. bis zum 2.1. | Thu 24 Dec',
+      'Müllabfuhr 05.01., 12.01.': 'Müllabfuhr 05.01., 12.01. | Tue 05 Jan 2027',
+      'sale through dec 31': 'sale through dec 31 | Thu 31 Dec',
       'trip december 24/25 7pm': 'trip december 24/25 | Thu 24 Dec 19:00-20:00',
       'pills 8:00 and 20:00': 'pills 8:00 and 20:00 | Wed 23 Dec 08:00-09:00',
       'run 30 min tomorrow': 'run 30 min | Wed 23 Dec',
