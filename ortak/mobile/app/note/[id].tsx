@@ -9,6 +9,7 @@ import { isShared } from '../../../shared/src/projects.js';
 import { memberName, projects, usePlans, useRecords, useStore } from '../../src/store/useStore.js';
 import { copyNote, noteTextUrl, openNotesApp, shareNote } from '../../src/notes/appleNotes.js';
 import { SharedInput, useNoteEditor } from '../../src/notes/editing.js';
+import { askToDelete } from '../../src/util/askToDelete.js';
 import { newId } from '../../src/util/id.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { parseTags, buildBacklinkIndex } from '../../../shared/src/tags.js';
@@ -335,17 +336,10 @@ function OpenNote({ id }: { id: string }) {
           variant="ghost"
           style={{ marginTop: spacing.lg }}
           onPress={() =>
-            Alert.alert('Delete this note?', title || 'Untitled', [
-              { text: 'Cancel', style: 'cancel' },
-              {
-                text: 'Delete',
-                style: 'destructive',
-                onPress: () => {
-                  store.remove('notes', note.id);
-                  navigation.goBack();
-                },
-              },
-            ])
+            askToDelete('Delete this note?', title || 'Untitled', () => {
+              store.remove('notes', note.id);
+              navigation.goBack();
+            })
           }
         />
       </ScrollView>

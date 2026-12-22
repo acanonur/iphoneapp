@@ -226,8 +226,10 @@ Hane still opens on an iPad then, at the size of an iPhone.
    start at once. For anybody else, Apple looks at the build first.
 5. **Take pictures** of the app in use, with made-up plans and names in it. Apple
    asks for an iPhone with a 6.3-inch screen, such as the iPhone 18 Pro, and for a
-   13-inch iPad if Hane is to run on it. The simulators of both will do. This takes a
-   picture of the one that is running, without the transparency that Apple refuses:
+   13-inch iPad if Hane is to run on it. From April 2027 it also wants both screens
+   of the iPhone Duo, if you build with the iOS 27.1 SDK or later. The simulators
+   will do. This takes a picture of the one that is running, without the
+   transparency that Apple refuses:
 
    ```bash
    xcrun simctl io booted screenshot --type=jpeg ~/Desktop/hane.jpeg
