@@ -14,6 +14,7 @@ import {
   ENGLISH_ORDER,
   fold,
   type Lang,
+  LEAD_UNIT,
   leadingAmount,
   listenFor,
   namedLikeOrder,
@@ -69,6 +70,7 @@ const nameWords = (item: string) =>
     .split(/[^a-z]+/)
     .filter((w) => w.length >= 3 && !ONLY_UNIT.test(w) && !SMALL_WORD.test(w));
 
+const SAYS_THE_YIELD = /^(?:das )?(?:ergibt|yields?|makes|reicht fur)(?![a-z])/;
 /** "5 quick summer drinks", "3 Rezepte" */
 const SEVERAL =
   /(?:^|[^\d.,/])(?:[2-9]|1\d|two|three|four|five|zwei|drei|vier|funf|iki|uc|dort|bes)\s+(?:[a-z-]+\s+){0,3}(?:recipes|cocktails|drinks|rezepte|tarif)(?![a-z])/;
@@ -83,7 +85,8 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
     notes: number[] = [];
   let heat = -1,
     over = false,
-    gap = false; // over: something else has followed the steps; gap: or the list
+    gap = false, // over: something else has followed the steps; gap: or the list
+    yielded = false;
   let state: 'before' | 'food' | 'steps' | 'between' | 'skip' = 'before';
   let headed = false,
     stepsHeaded = false,
@@ -118,12 +121,17 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
     }
     return false;
   };
+  /** Between two ingredients, with no empty line on either side. */
+  const isBetweenFoods = (i: number) =>
+    kinds[i - 1] === 'food' && kinds[i + 1] === 'food' && !lines[i]!.blankBefore && !lines[i + 1]!.blankBefore;
+  /** Behind it comes an empty line, the first step, or nothing. */
+  const isLast = (i: number) => !lines[i + 1] || lines[i + 1]!.blankBefore || kinds[i + 1] === 'do';
   /** "Salt and freshly ground black pepper to taste": a long line without an amount, in the middle of the list or at its end. */
   const isInside = (i: number) =>
     !lines[i]!.blankBefore &&
     !/[.!:]$/.test(lines[i]!.text) &&
     wordCount(lines[i]!.text) <= 16 &&
-    (foodAhead(i + 1, 1) || closed(i + 1));
+    (foodAhead(i + 1, 1) || closed(i + 1) || (!!foodLang(lines[i]!.f) && isLast(i)));
   /** Under a heading: does the list, or the method, go on behind this line? */
   const goesOn = (i: number) => {
     const next = kinds.slice(i + 1).find((k) => k !== 'chat' && !(k === 'name' && state === 'steps'));
@@ -161,6 +169,12 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
       sure,
     });
     prefix = '';
+  };
+  /** Does the numbering go on right behind this line? */
+  const isBetweenNumbers = (i: number) => {
+    const before = lines[steps[steps.length - 1]!.at]!.number,
+      after = lines[i + 1]?.number ?? null;
+    return before !== null && after === before + 1;
   };
   const isPlainSentence = (i: number) => /[\p{L})][.…]$/u.test(lines[i]?.text ?? '');
   /**
@@ -283,7 +297,10 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
           else ingredients[last] += ` ${l.text}`;
           break;
         }
-        if ((state === 'food' && ingredients.length >= 3) || (state === 'steps' && steps.length && !stepsHeaded))
+        if (
+          (state === 'food' && ingredients.length >= 3 && !isBetweenFoods(i)) ||
+          (state === 'steps' && steps.length && !stepsHeaded)
+        )
           state = 'between';
         if (steps.length) over = true;
         if (ingredients.length >= 2 && LINK.test(l.text)) gap = true;
@@ -322,6 +339,12 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
         if (ingredients.length >= 2) gap = true;
         break;
       case 'food': {
+        // "Das ergibt 1 l", "und eine 0,3 l Flasche": what came out, below the method.
+        if (steps.length && SAYS_THE_YIELD.test(l.f)) {
+          yielded = over = true;
+          state = 'between';
+          break;
+        }
         const items = commaItems(l.text, headed && !ingredients.length && !l.bullet);
         // "3 EASY SUMMER DRINKS" above the first drink is no ingredient.
         if (
@@ -342,7 +365,7 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
           break;
         }
         if (state !== 'food') {
-          const start = !!items || l.number !== null || foodAhead(i, state === 'skip' ? 3 : 2);
+          const start = !!items || l.number !== null || foodAhead(i, state === 'skip' || yielded ? 3 : 2);
           if (!start) {
             if (steps.length && state === 'steps') addStep(i, false);
             break;
@@ -375,6 +398,8 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
           l.number === null &&
           !/[.!]$/.test(l.text) &&
           ((headed && wordCount(l.text) <= 10 && closed(i)) ||
+            // "saft von 3 gepressten limetten": in small letters it looks like a verb.
+            (LEAD_UNIT.test(l.f) && wordCount(l.text) <= 8 && isBetweenFoods(i)) ||
             // "Roast chicken" between two ingredients is one, too.
             (namedLikeOrder(l.f) &&
               !l.blankBefore &&
@@ -443,7 +468,13 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
           state === 'steps' &&
           !over &&
           !/\?$/.test(l.text) &&
-          (l.number !== null || (stepsHeaded && (l.bullet || wordCount(l.text) >= 4 || /\.$/.test(l.text))))
+          (l.number !== null ||
+            (stepsHeaded &&
+              (l.bullet ||
+                wordCount(l.text) >= 4 ||
+                /\.$/.test(l.text) ||
+                // "Sear the steak", "Abschmecken": no list of verbs is ever complete.
+                (!l.blankBefore && steps[steps.length - 1]?.at === i - 1))))
         )
           addStep(i, stepsHeaded);
         break;
@@ -460,6 +491,12 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
           addStep(i, true);
           break;
         }
+        const lastStep = steps[steps.length - 1];
+        // "3. Cook for 15 minutes.", "Be patient, it thickens late …", "4. Serve.": it goes with the third.
+        if (state === 'steps' && stepsHeaded && !over && l.number === null && lastStep && isBetweenNumbers(i)) {
+          if (!PROMO.test(l.f) && !/\?$/.test(l.text)) lastStep.text += ` ${l.text}`;
+          break;
+        }
         const numbered = steps.length >= 2 && lines[steps[steps.length - 1]!.at]!.number !== null;
         if (
           state === 'steps' &&
@@ -473,7 +510,11 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
         else if (
           state === 'food' &&
           !/\?$/.test(l.text) &&
-          ((headed && describes(l.text)) ||
+          // "Onions sliced (I take 2-3)", "6 cups of broth. I would make it …" between two others.
+          ((isBetweenFoods(i) &&
+            (leadingAmount(l.f)?.unit || wordCount(l.text.replace(/\([^)]*\)/g, ' ')) <= 7) &&
+            !PROMO.test(l.f)) ||
+            (headed && describes(l.text)) ||
             (headed &&
               (l.bullet || leadingAmount(l.f) || isInside(i)) &&
               !CHATTY.test(l.f) &&
@@ -481,7 +522,7 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
             (kinds[i - 1] === 'component' && !commands(l.text) && l.text.split(',').length >= 3))
         )
           addFood(i, l.text);
-        else if (state === 'food') state = 'between';
+        else if (state === 'food' && !isBetweenFoods(i)) state = 'between';
         break;
       }
     }
@@ -505,10 +546,27 @@ export function extractRecipe(text: string): ExtractedRecipe | null {
       !(SENTENCE.test(l.f) && n <= 1)
     );
   };
-  let chosen = steps.filter((s) => s.sure || readsLikeStep(s.at)).map((s) => s.text);
+  const isStep = (at: number | undefined) => at !== undefined && !lines[at]!.blankBefore && readsLikeStep(at);
+  let chosen = steps
+    .filter(
+      (s, i) =>
+        s.sure ||
+        readsLikeStep(s.at) ||
+        // In the middle of a paragraph of steps, whatever it sounds like.
+        (!lines[s.at]!.blankBefore &&
+          steps[i - 1]?.at === s.at - 1 &&
+          readsLikeStep(s.at - 1) &&
+          steps[i + 1]?.at === s.at + 1 &&
+          isStep(s.at + 1)),
+    )
+    .map((s) => s.text);
   if (!stepsHeaded && ingredients.length >= 2) {
     const before = early.filter((i) => readsLikeStep(i) && !SENTENCE.test(lines[i]!.f) && !PROMO.test(lines[i]!.f));
-    if (before.length >= 2 || (!chosen.length && before.some((i) => commands(lines[i]!.text) >= 4)))
+    // Told twice, at length above the list and in short below it: the second one belongs to the list.
+    const below = new Set(chosen.flatMap(nameWords).map((w) => w.slice(0, 5))),
+      above = before.flatMap((i) => nameWords(lines[i]!.text)).map((w) => w.slice(0, 5));
+    const isTwice = above.filter((w) => below.has(w)).length >= above.length * 0.6;
+    if (!isTwice && (before.length >= 2 || (!chosen.length && before.some((i) => commands(lines[i]!.text) >= 4))))
       chosen = [...before.map((i) => lines[i]!.text), ...chosen];
   }
   if (!chosen.length && ingredients.length >= 2)

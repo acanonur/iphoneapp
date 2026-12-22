@@ -109,6 +109,19 @@ describe('alcohol', () => {
     expect(drink('Virgin Mojito', '4 cl white rum', 'soda')).toBe(true);
   });
 
+  it('is not ruled out by the shelf of a site that holds both, nor by its keywords', () => {
+    const both = { category: 'Cocktails & Mocktails' };
+    expect(of('Jack and Coke', both, ["2 oz Jack Daniel's", '4 oz cola']).alcoholic).not.toBe(false);
+    expect(of('Mimosa', both, ['100 ml orange juice', 'bubbly']).alcoholic).not.toBe(false);
+    expect(of('Aperol Spritz', both).alcoholic).toBe(true);
+    expect(of('Mojito', { keywords: 'mojito, mocktail' }, ['5 cl Havana Club', '1 Limette']).alcoholic).not.toBe(false);
+    expect(of('Sangria', { keywords: 'summer, non-alcoholic option' }, ['1 bottle Rioja', '2 oranges']).alcoholic).toBe(true);
+    // The name of the drink says it, or a shelf with nothing else on it.
+    expect(of('Virgin Mojito', both, ['1 lime', 'mint', 'soda']).alcoholic).toBe(false);
+    expect(of('Strawberry Cooler', { category: 'Mocktails' }, ['200 g strawberries', 'soda']).alcoholic).toBe(false);
+    expect(of('Erdbeer-Limes', { category: 'Alkoholfreie Getränke' }, ['200 g Erdbeeren']).alcoholic).toBe(false);
+  });
+
   it('is found under more names', () => {
     for (const line of ['2 cl Maraschino', '30 ml crème de cassis', '1 Flasche Weißwein', '1 shot of rum', '4 cl Limoncello', '1 bardak kırmızı şarap']) {
       expect(drink('Getränk', line, '200 ml Soda'), line).toBe(true);
@@ -127,5 +140,55 @@ describe('alcohol', () => {
 
   it('is never said about food', () => {
     expect(of('Coq au vin', {}, ['1 chicken', '500 ml red wine']).alcoholic).toBeNull();
+  });
+
+  it('files a sandwich with doner under main dishes, and a dip under sides', () => {
+    expect(classifyRecipe('Ekmek Arası Tavuk Döner', ['500 g tavuk göğsü', '3 ekmek']).category).toBe('main');
+    expect(classifyRecipe('Bayat Ekmek Köftesi', ['1 bayat ekmek', '1 soğan']).category).toBe('main');
+    expect(classifyRecipe('Olive Oil Bread Dip', ['¾ cup olive oil', '2 garlic cloves']).category).toBe('side');
+    expect(classifyRecipe('Tavuklu Börek', ['3 yufka', '300 g tavuk']).category).toBe('baking');
+    expect(classifyRecipe('Chicken Pot Pie', ['2 cups chicken', '1 pie crust']).category).toBe('baking');
+  });
+
+  it.each([
+    ['Wiener Schnitzel mit Kartoffelsalat', 'main'],
+    ['Kabeljau mit Gurkensalat', 'main'],
+    ['Buntes Kartoffelgratin mit grünem Salat', 'main'],
+    ['Pancakes with vanilla sauce', 'breakfast'],
+    ['Hot Cross Buns', 'baking'],
+    ['Focaccia', 'baking'],
+    ['Çikolatalı Ekler', 'baking'],
+    ['Apple Crumble', 'dessert'],
+    ['Pavlova', 'dessert'],
+    ['Lokum Gibi Kurabiye', 'baking'],
+    ['Birchermüsli', 'breakfast'],
+    ['Pişi', 'breakfast'],
+    ['Kısır', 'salad'],
+    ['Cacık', 'side'],
+    ['Humus', 'side'],
+    ['Salatalık Turşusu', 'side'],
+    ['Gazpacho', 'soup'],
+    ['Kahveli Truf', 'dessert'],
+    ['Kaffeeeis', 'dessert'],
+    ['Affogato', 'dessert'],
+    ['Tepside Köfte', 'main'],
+  ])('files %s under %s', (title, category) => {
+    expect(of(title)).toMatchObject({ kind: 'food', category });
+  });
+
+  it('believes the label of the site before the word beside the dish', () => {
+    expect(of('Räucherlachs auf Brot', { category: 'Hauptspeise' }).category).toBe('main');
+  });
+
+  it('knows hot drinks by their Turkish names', () => {
+    for (const title of ['Sahlep', 'Salep', 'Ihlamur']) expect(of(title), title).toMatchObject({ kind: 'drink', category: 'hot' });
+  });
+
+  it('knows fruit that steeps in a spirit from food cooked with it', () => {
+    expect(of('Sloe Gin', {}, ['500 g sloes', '700 ml gin'])).toMatchObject({ kind: 'drink', alcoholic: true });
+    expect(of('Cranberry Vodka', {}, ['300 g cranberries', '700 ml vodka'])).toMatchObject({ kind: 'drink', alcoholic: true });
+    expect(of('Penne alla Vodka', {}, ['400 g penne', '50 ml vodka']).kind).toBe('food');
+    expect(of('Elderflower Cordial', {}, ['20 elderflower heads', '1 kg sugar']).kind).toBe('drink');
+    expect(of('Vişne Suyu', {}, ['1 kg vişne', '2 su bardağı şeker']).kind).toBe('drink');
   });
 });

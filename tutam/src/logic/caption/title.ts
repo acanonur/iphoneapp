@@ -10,6 +10,7 @@ import {
   EN_DE_FOR,
   fold,
   H_INGREDIENTS,
+  leadingAmount,
   PART,
   PICTURE,
   PICTURES,
@@ -63,6 +64,10 @@ function tidyTitle(text: string): string | null {
     );
   if (making && DISH.test(fold(making[1]!))) t = making[1]!;
   t = t.replace(/^[\s*"'“”„:;,.!|~–-]+|[\s*"'“”„:;,.!?‼⁉|~–(-]+$/g, '').trim();
+  // 'Onion tart from "My Kitchen"' keeps the mark that closes the quotation.
+  if (/“[^“”]*$/.test(t)) t += '”';
+  else if (/„[^“”]*$/.test(t)) t += '“';
+  else if ((t.match(/"/g)?.length ?? 0) % 2) t += '"';
   return t.length >= 3 &&
     wordCount(t) <= 14 &&
     !/^(?:ve|ile|und|and|mit|with)\s/i.test(t) &&
@@ -99,6 +104,11 @@ const FOR_DISH = [
   /^(.{3,50}?)\s+(?:için|İçin|İÇİN|icin)\s+(?:gerekli\s+|gereken\s+)?malzemeler/i,
   /^(?:die\s+)?(?:zutaten|ingredients)\s+(?:für|for)\s+(?:(?:den|die|das|einen|eine|ein|the|a|an)\s+)?(\p{L}[^\d(:]{3,50})/iu,
 ];
+/** "Zutaten für den Biskuitteig" stands above a part of the dish. */
+const PART_OF_DISH = /[a-z]{3}(?:teig|boden|fullung|belag|streusel|glasur|guss|gus|creme|deko|dekoration)$/;
+/** "Kuchenrezept", "Çorba tarifi": a kind of dish, and the name comes later. */
+const ONLY_A_KIND =
+  /^(?:kuchen|torte|suppe|salat|auflauf|brot|kekse|platzchen|nudeln?|cake|cookies?|soup|stew|bread|pie|salad|pasta|pizza|corba|kofte|borek|kek|kurabiye|salata|pilav|makarna|tatli|pogaca|ekmek|dessert|snack|smoothie|cocktail)$/;
 /** "Dieser Apfel-Nuss-Kuchen ist ...", "This Roasted Pepper Dip is ...". */
 const THIS_DISH = [
   /\b[Dd]ies(?:er|e|es|en)\s+(?:\p{Ll}+e[rsn]?\s+){0,2}((?:\p{Lu}[\p{L}'’-]{3,})(?:\s+(?:im|mit|und|&|aus|vom|von|nach|auf|in|ohne|\p{Lu}[\p{L}'’-]+))*)/u,
@@ -113,9 +123,10 @@ const THIS_DISH = [
 
 export function findTitle(lines: readonly Line[], kinds: readonly Kind[], first: number): string | null {
   for (const l of lines) {
-    const m = /^(?:evde )?(.{4,50}?)\s+(?:tarifi\s+)?nas[ıi]l\s+(?:yap[ıi]l[ıi]r|haz[ıi]rlan[ıi]r)\s*\??$/i.exec(
-      l.text,
-    );
+    const m =
+      /^(?:evde )?(.{4,50}?)\s+(?:tarifi\s+)?nas[ıi]l\s+(?:yap[ıi]l[ıi]r|haz[ıi]rlan[ıi]r|pi[şs]iril[iı]r)(?:\s*\??|\s+ve\s.{0,40})$/i.exec(
+        l.text,
+      );
     if (m && !l.noise && DISH.test(fold(m[1]!)) && !PROMO.test(l.f)) return tidyTitle(m[1]!);
   }
   for (const l of lines.slice(0, first + 2))
@@ -124,6 +135,7 @@ export function findTitle(lines: readonly Line[], kinds: readonly Kind[], first:
       if (
         m &&
         !PART.test(plain(fold(m[1]!))) &&
+        !PART_OF_DISH.test(plain(fold(m[1]!))) &&
         !/^(?:eine?|einen|den|die|das|an?|the|ca\.?)$/i.test(m[1]!.trim()) &&
         !/person|portion|gläser|stück|people|serving|form|blech|cake pan|tin\b/i.test(m[1]!)
       )
@@ -138,9 +150,26 @@ export function findTitle(lines: readonly Line[], kinds: readonly Kind[], first:
     kinds[first] === 'component' && !TR_FOR.test(plain(lines[first]!.f)) && !EN_DE_FOR.test(plain(lines[first]!.f))
       ? first + 1
       : first;
+  /** "3 Ingredient Pancakes", "3 Malzemeli Kurabiye" above the heading of the list: a number, and no amount. */
+  const isCounted = (i: number) =>
+    kinds[i] === 'food' &&
+    kinds[first] === 'ingredients' &&
+    !leadingAmount(lines[i]!.f)?.unit &&
+    (DISH.test(lines[i]!.f) || /ingredient|zutaten|malzemeli/.test(lines[i]!.f));
+  /** Right above the list, and written like a name: "Creamy Mushroom Orzo", "Fırında Sebzeli Orzo". */
+  const isNamed = (t: string) => {
+    const long = t.split(/\s+/).filter((w) => /\p{L}{4}/u.test(w));
+    return (
+      wordCount(t) >= 2 &&
+      wordCount(t) <= 7 &&
+      long.length > 0 &&
+      // Not "bei 1 Tag Einlegezeit".
+      [t, ...long].every((w) => /^[^\p{L}]*\p{Lu}/u.test(w))
+    );
+  };
   lines.slice(0, upTo).forEach((l, i) => {
     if (
-      !['name', 'chat', 'do', 'promo', 'recipe', 'component', 'time'].includes(kinds[i]!) ||
+      !(['name', 'chat', 'do', 'promo', 'recipe', 'component', 'time'].includes(kinds[i]!) || isCounted(i)) ||
       (kinds[i] === 'component' && COMPONENT_WORD.test(l.f))
     )
       return;
@@ -157,8 +186,11 @@ export function findTitle(lines: readonly Line[], kinds: readonly Kind[], first:
         f = fold(t);
       let s = words <= 8 ? 2 : words <= 11 ? 0.5 : -2;
       if (j === 0 && (i === 0 || talk === 1)) s += 1.5;
-      if (i === first - 1 && (words > 1 || DISH.test(f))) s += 1;
-      if (DISH.test(f)) s += 2;
+      if (i === first - 1 && (words > 1 || DISH.test(f))) s += kinds[i] === 'name' && isNamed(t) ? 2 : 1;
+      // One word right above the list, on a line of its own: "Eierlikör".
+      else if (i === first - 1 && kinds[i] === 'name' && l.blankBefore && /^\p{Lu}\p{Ll}{4}/u.test(t)) s += 1.5;
+      if (ONLY_A_KIND.test(f)) s -= 1;
+      else if (DISH.test(f)) s += 2;
       if (asRecipe) s += 1.5;
       if (/\?$/.test(piece)) s -= 3;
       if (/…$/.test(piece) || (/\.$/.test(piece) && !asRecipe && !(i === 0 && j === 0 && words <= 5))) s -= 1.5;

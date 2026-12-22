@@ -29,6 +29,15 @@ describe('dishName', () => {
     ['How to make perfect rice', 'Perfect rice'],
     ['Gin & Tonic', 'Gin & Tonic'],
     ['Rezept', 'Rezept'],
+    ['Rezept: Haferflockenbrot', 'Haferflockenbrot'],
+    ['[Recipe] Lemon Iced Tea', 'Lemon Iced Tea'],
+    ['Karnıyarık Tarif', 'Karnıyarık'],
+    ['Lahmacun Tarifi ve Videosu', 'Lahmacun'],
+    ['Currant Buns (Makes 12)', 'Currant Buns'],
+    ['Reçelli Kurabiye Tarifi (24 adet)', 'Reçelli Kurabiye'],
+    ['Tiramisu (ohne Ei)', 'Tiramisu (ohne Ei)'],
+    ['Peynirli 15 Kolay Tarif', 'Peynirli 15 Kolay Tarif'],
+    ['Kusursuz Tarif', 'Kusursuz Tarif'],
   ])('%s', (title, name) => expect(dishName(title)).toBe(name));
 });
 

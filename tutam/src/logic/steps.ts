@@ -29,6 +29,9 @@ function withDigits(text: string): string {
     fold(text)
       .replace(/\b(?:eine[rn]?\s+)?(drei)?viertelstunden?\b/g, (_, three?: string) => (three ? '45 min' : '15 min'))
       .replace(/\b(?:a\s+)?(half|quarter)\s+(?:of\s+)?(?:an?\s+)?(?=hour|minute)/g, (_, part: string) => `${WORDS[part]} `)
+      // "1h30min", "1 h 5m", "1h30"
+      .replace(/\b(\d+)\s*h\s*(\d\d?)\s*(?:min[a-z]*|m)\b/g, '$1 h $2 min')
+      .replace(/\b(\d+)h(\d\d)\b/g, '$1 h $2 min')
       .replace(/\b(\d+)\s*h\s*(\d\d)\b/g, '$1 h $2')
       // "1 hour hr 30 minutes mins", "1 Stunde Std. 30 Minuten Min.": some recipe cards say it once more for screen readers.
       .replace(/\b(hours?|stunden?|saat)\s+(?:hours?|hrs?|h|stdn?|stunden?|saat|sa)\b\.?/g, '$1')
@@ -49,7 +52,7 @@ const NUMBER = '\\d+(?:[.,]\\d+)?';
 const HOUR = 'hours?|hrs?|h|stunden?|stdn?|saat\\w*|sa';
 const MINUTE = 'minut\\w*|mins?|dakk?i?ka\\w*|dk|dak';
 /** The 30 of "1 saat 30 dakika" and "1 hour 30", but not of "1 hour, 350°F" or "1 hour. 30 minutes before …"; "on a rack" is "10 1 rack" by now. */
-const AND_MINUTES = `(?<!(?:hours?|stunden?|saat)\\.)\\s*(?:,|and|und|ve)?\\s*(\\d+)(?:\\s*(?:${MINUTE})\\b|(?<=\\D[1-5]?\\d)(?![\\d/%'’–—-]|[.,]\\d|\\s*(?:[\\d°º%–—-]|\\p{L})))`;
+const AND_MINUTES = `(?<!(?:hours?|stunden?|saat)\\.)\\s*(?:,?\\s*(?:and|und|ve|&|plus|\\+)|,)?\\s*(\\d+)(?:\\s*(?:${MINUTE})\\b|(?<=\\D[1-5]?\\d)(?![\\d/%'’–—-]|[.,]\\d|\\s*(?:[\\d°º%–—-]|\\p{L})))`;
 const DURATION = new RegExp(
   // "every 5 minutes" says how often and "within an hour" how soon, not how long.
   `(\\b(?:every|each|alle|her|within|innerhalb|binnen)\\s+)?(?<![\\d.,/])(?:(\\d+):(\\d\\d)|(${NUMBER}))` +

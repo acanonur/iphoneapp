@@ -257,6 +257,14 @@ describe('displayQuantity', () => {
     expect(displayQuantity({ qty: 2, unit: 'cl' }, us).unit).toBe('floz');
   });
 
+  it('keeps a quarter of an ounce in ounces', () => {
+    const us = { factor: 1, system: 'us', lang: 'en' } as const;
+    expect(displayQuantity({ qty: 0.25, unit: 'oz' }, us)).toEqual({ text: '0.25', qty: 0.25, unit: 'oz' });
+    expect(displayQuantity({ qty: 0.5, unit: 'oz' }, { ...us, factor: 0.5 })).toEqual({ text: '0.25', qty: 0.25, unit: 'oz' });
+    // Seven grams of yeast are read off a scale.
+    expect(displayQuantity({ qty: 7, unit: 'g' }, us)).toEqual({ text: '7', qty: 7, unit: 'g' });
+  });
+
   it('grows grams into kilograms when scaled far enough', () => {
     expect(displayQuantity({ qty: 400, unit: 'g' }, { ...metric, factor: 3, lang: 'tr' })).toEqual({ text: '1,2', qty: 1.2, unit: 'kg' });
   });

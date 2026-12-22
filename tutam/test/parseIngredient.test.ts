@@ -442,3 +442,85 @@ describe('parseIngredient in Turkish', () => {
     expect(parseIngredient('1,5 kg kuzu eti, kuşbaşı')).toEqual({ qty: 1.5, unit: 'kg', name: 'kuzu eti', note: 'kuşbaşı' });
   });
 });
+
+describe('parseIngredient on lines that say the amount late, twice or carelessly', () => {
+  it('reads what stands behind an amount behind the name', () => {
+    expect(parseIngredient('Un 500 gr (elenmiş)')).toEqual({ qty: 500, unit: 'g', name: 'Un', note: 'elenmiş' });
+    expect(parseIngredient('Mehl 500g, gesiebt')).toEqual({ qty: 500, unit: 'g', name: 'Mehl', note: 'gesiebt' });
+    expect(parseIngredient('Tuz 1 çay kaşığı, silme')).toMatchObject({ qty: 1, unit: 'tsp', name: 'Tuz' });
+    expect(parseIngredient('Havuç 3 adet/300 gr')).toEqual({ qty: 3, unit: 'piece', name: 'Havuç', note: '300 gr' });
+  });
+
+  it('reads a second amount behind a unit of several words', () => {
+    expect(parseIngredient('3 yemek kaşığı/90 gr salça')).toEqual({ qty: 3, unit: 'tbsp', name: 'salça', note: '90 gr' });
+    expect(parseIngredient('2 su bardağı/220 gr un')).toEqual({ qty: 2, unit: 'glass', name: 'un', note: '220 gr' });
+  });
+
+  it('drops "kadar" behind a unit, and reads "yada" as "ya da"', () => {
+    expect(parseIngredient('2,5 tatlı kaşığı kadar toz şeker')).toEqual({ qty: 2.5, unit: 'dessertspoon', name: 'toz şeker' });
+    expect(parseIngredient('3 yada 4 diş sarımsak')).toEqual({ qty: 3, upTo: 4, unit: 'clove', name: 'sarımsak' });
+  });
+
+  it('reads old and short spellings of spoons', () => {
+    expect(parseIngredient('2 Teel. Zimt')).toEqual({ qty: 2, unit: 'tsp', name: 'Zimt' });
+    expect(parseIngredient('3 Eßl. Öl')).toEqual({ qty: 3, unit: 'tbsp', name: 'Öl' });
+    expect(parseIngredient('3 Essl. Öl')).toEqual({ qty: 3, unit: 'tbsp', name: 'Öl' });
+  });
+
+  it('knows a big tin from a gram', () => {
+    expect(parseIngredient('1 gr. Dose Tomaten')).toMatchObject({ qty: 1, name: expect.stringContaining('Tomaten') });
+    expect(parseIngredient('1 gr. Dose Tomaten').unit).not.toBe('g');
+    expect(parseIngredient('2 gr. Zwiebeln')).toMatchObject({ qty: 2, unit: null });
+    expect(parseIngredient('2 gr Zwiebeln')).toMatchObject({ qty: 2, unit: null, name: 'große Zwiebeln' });
+    expect(parseIngredient('1/2 gr. Zwiebel')).toMatchObject({ qty: 0.5, unit: null, name: 'große Zwiebel' });
+    expect(parseIngredient('½ gr. Zwiebel')).toMatchObject({ qty: 0.5, unit: null });
+    expect(parseIngredient('2-3 gr. Kartoffeln')).toMatchObject({ qty: 2, unit: null });
+    expect(parseIngredient('1 gr. Bund Petersilie').name).toBe('großer Bund Petersilie');
+    expect(parseIngredient('1 gr. Ei').name).toBe('großes Ei');
+    expect(parseIngredient('5 gr Paprika edelsüß')).toMatchObject({ qty: 5, unit: 'g' });
+    expect(parseIngredient('2 gr. Salz')).toMatchObject({ qty: 2, unit: 'g' });
+    expect(parseIngredient('250 gr. Kartoffeln')).toMatchObject({ qty: 250, unit: 'g' });
+    expect(parseIngredient('5 gr. Hefe')).toEqual({ qty: 5, unit: 'g', name: 'Hefe' });
+  });
+
+  it('reads a number glued to the name, and the use in front of it in plain letters', () => {
+    expect(parseIngredient('1yumurta')).toEqual({ qty: 1, unit: null, name: 'yumurta' });
+    expect(parseIngredient('uzeri icin:1yumurta sarisi')).toMatchObject({ qty: 1, name: 'yumurta sarisi' });
+    expect(parseIngredient('7UP').name).toBe('7UP');
+  });
+
+  it('reads what the amount behind the name is counted in', () => {
+    expect(parseIngredient('Kartoffeln: 2 Pfund')).toEqual({ qty: 1000, unit: 'g', name: 'Kartoffeln' });
+    expect(parseIngredient('Milch: 2 dl')).toEqual({ qty: 200, unit: 'ml', name: 'Milch' });
+    expect(parseIngredient('Salz: 1 gestr. TL')).toEqual({ qty: 1, unit: 'tsp', name: 'Salz', note: 'gestr.' });
+    expect(parseIngredient('Flour - 2 cups/250g')).toEqual({ qty: 2, unit: 'cup', name: 'Flour', note: '250g' });
+    expect(parseIngredient('Yeast - 7g/1 sachet')).toEqual({ qty: 7, unit: 'g', name: 'Yeast', note: '1 sachet' });
+    // No unit of ours: the words stay together, in front of the name.
+    expect(parseIngredient('Chicken: 2 breasts')).toEqual({ qty: 2, unit: null, name: 'breasts Chicken' });
+    expect(parseIngredient('Salat: 1 Kopf')).toEqual({ qty: 1, unit: null, name: 'Kopf Salat' });
+    expect(parseIngredient('Sarımsak - 2 baş')).toEqual({ qty: 2, unit: null, name: 'baş Sarımsak' });
+    // What the thing is like stays a note, and a temperature is no amount.
+    expect(parseIngredient('Onions: 2 medium')).toEqual({ qty: 2, unit: null, name: 'Onions', note: 'medium' });
+    expect(parseIngredient('Oven: 180 degrees').qty).toBeNull();
+  });
+
+  it('does not lose the "each" behind several names', () => {
+    expect(parseIngredient('Butter und Zucker: je 200 g')).toEqual({ qty: 200, unit: 'g', name: 'Butter und Zucker', note: 'jeweils' });
+    expect(parseIngredient('Soy sauce, honey, vinegar: 1 tbsp each')).toMatchObject({ qty: 1, unit: 'tbsp', note: 'each' });
+    expect(parseIngredient('Tuz, karabiber, kimyon: birer çay kaşığı')).toMatchObject({ qty: 1, unit: 'tsp', note: 'her birinden' });
+    expect(parseIngredient('je nach Geschmack Salz')).toEqual({ qty: null, unit: null, name: 'je nach Geschmack Salz' });
+  });
+
+  it('does not take a mixture for an amount, nor words that say there is none', () => {
+    expect(parseIngredient('80/20 ground beef')).toEqual({ qty: null, unit: null, name: '80/20 ground beef' });
+    expect(parseIngredient('1 lb 80/20 ground beef')).toEqual({ qty: 1, unit: 'lb', name: '80/20 ground beef' });
+    expect(parseIngredient('11/2 cups flour')).toEqual({ qty: 1.5, unit: 'cup', name: 'flour' });
+    for (const line of ['BİR MİKTAR TUZ', 'YARIM YAĞLI SÜT', 'Altı İçin']) expect(parseIngredient(line), line).toEqual({ qty: null, unit: null, name: line });
+  });
+
+  it('counts tins with their size, and leaves the letter T alone where it may be a cup', () => {
+    expect(parseIngredient('2x400g Dosen Tomaten')).toEqual({ qty: 2, unit: null, name: 'x400g Dosen Tomaten' });
+    expect(parseIngredient('1 T. Mehl')).toEqual({ qty: 1, unit: null, name: 'T. Mehl' });
+    expect(parseIngredient('2 T sugar')).toEqual({ qty: 2, unit: 'tbsp', name: 'sugar' });
+  });
+});

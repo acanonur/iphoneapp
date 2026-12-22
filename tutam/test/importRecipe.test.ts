@@ -288,6 +288,14 @@ describe('parseYield', () => {
     expect(parseYield(['6', '6 servings (500 g)'])).toBe(6);
   });
 
+  it('is not misled by what the line says about one serving', () => {
+    expect(parseYield('Serves 4 to 6, depending on portion size')).toBe(4);
+    expect(parseYield(['4', '4-6 depending on serving size'])).toBe(4);
+    expect(parseYield('Serves 8 (one slice per person)')).toBe(8);
+    expect(parseYield('Makes 12 (one serving = 2 cookies)')).toBe(12);
+    expect(parseYield('on iki kişilik')).toBe(12);
+  });
+
   it('is null when nothing is said', () => {
     for (const value of [undefined, null, '', 'a loaf', 0, -3, NaN, [], ['some']]) {
       expect(parseYield(value)).toBeNull();

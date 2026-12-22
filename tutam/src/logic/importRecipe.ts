@@ -18,9 +18,20 @@
 import { classifyRecipe, wordsOf } from './classifyRecipe';
 import { decodeEntities, parseHtml, type El } from './page/html';
 import { markupRecipes } from './page/markup';
-import { COUNT, countOf, isForAPart, isNotesHeading, minutesFromWords, pageTitle, textRecipes } from './page/text';
-import type { PageRecipe } from './page/text';
+import {
+  COUNT,
+  countOf,
+  isForAPart,
+  isNotesHeading,
+  minutesFromWords,
+  NOT_TEN,
+  ONLY_THE_PART,
+  pageTitle,
+  textRecipes,
+  type PageRecipe,
+} from './page/text';
 import { calmName, dishName, isTurkish, type RecipeDraft } from './recipeDraft';
+import { parseIngredient } from './parseIngredient';
 import { inSteps, minutesAt } from './steps';
 import { fold } from './search';
 
@@ -70,9 +81,15 @@ function firstPositiveInteger(value: unknown): number | null {
 }
 
 /** "1 Kuchen (12 Stücke)", "4-6 servings", "vier Portionen": a number of helpings, not of cakes. */
-const HELPINGS = new RegExp(
-  `(?<![a-z\\d])${COUNT}(?:\\s*(?:-|–|bis|to|oder|or|ila|veya)\\s*\\d+)?\\s*(?:portion|person|people|serving|slice|stuck|piece|kisi|porsiyon|dilim|muffin|cookie|kekse|platzchen|glas|glaser|glasses)`,
-);
+const helpings = (count: string) =>
+  new RegExp(
+    `(?<![a-z\\d])${NOT_TEN}${count}(?:\\s*(?:-|–|bis|to|oder|or|ila|veya)\\s*\\d+)?\\s*(?:portion|person|people|serving|slice|stuck|piece|kisi|porsiyon|dilim|muffin|cookie|kekse|platzchen|glas|glaser|glasses)`,
+  );
+const HELPINGS = helpings(COUNT);
+const HELPINGS_IN_DIGITS = helpings('(\\d{1,3})');
+/** "(one serving = 2 cookies)", "(one slice per person)", "(1 Portion = 250 ml)" */
+const SAYS_HOW_BIG =
+  /\((?:one|1|a|per|eine?|pro|je|bir|her)\s*(?:serving|portion|porsiyon|slice|piece|stuck|dilim|person|kisi)[^)]*\)/g;
 const DOZENS = new RegExp(
   `(?<![a-z\\d/.,–-])(?:${COUNT}(?:\\s*(?:-|–|to|bis|or|oder)\\s*\\d+)?|a|ein)\\s*(?:dozen|dutzend|duzine)`,
 );
@@ -87,19 +104,20 @@ function dozens(text: string): number {
 /** "1 Blech", "2 loaves": how many people that feeds, nobody says. 24 mince pies are 24 pieces, like four pancakes. */
 const WHOLE_THING =
   /^\D{0,20}[1-4]\s+(?:\S+\s+){0,3}?(?!pfannkuchen|eierkuchen|reibekuchen|kartoffelkuchen|pancakes?|cupcakes?|hotcakes?|cakepops?)\S*(?:kuchen|torten?|brote?|laibe?|blech(?:e|en)?|form(?:en)?|gugelhupf|zopf|zopfe|stollen|cakes?|loaf|loaves|pies?|tarts?|trays?|tins?|pans?|batch(?:es)?|tepsi|tepsilik|kalip|kaliplik|somun|kek|pasta|ekmek)\b/;
-/** The size of the tin, or a weight: "9-inch", "26er Springform", "9x13", "750 g". */
+/** The size of the tin, a weight or a volume: "9-inch", "26er Springform", "9x13", "750 g", "2 pints". */
 const SIZE =
-  /\d+(?:[.,]\d+)?\s*[x×]\s*\d+(?:[.,]\d+)?(?:\s*(?:cm|inch(?:es)?|zoll))?|(\d+(?:[.,]\d+)?)\s*-?\s*(?:(?:cm|inch(?:es)?|zoll|er(?=[ -]?(?:\S*form|blech))|kg|g|gr|gramm?|ml|cl|l|liter|litre|oz|ounces?|lbs?|pounds?)(?![a-z])|["”″])/g;
+  /\d+(?:[.,]\d+)?\s*[x×]\s*\d+(?:[.,]\d+)?(?:\s*(?:cm|inch(?:es)?|zoll))?|(\d+(?:[.,]\d+)?)\s*-?\s*(?:(?:cm|inch(?:es)?|zoll|er(?=[ -]?(?:\S*form|blech))|kg|g|gr|gramm?|ml|cl|l|lit(?:er|re)s?|pints?|quarts?|gallons?|cups?|oz|ounces?|lbs?|pounds?)(?![a-z])|["”″])/g;
 
 /**
  * How many servings a recipe yield means: "Serves 6" -> 6, "4-6 servings" -> 4;
  * null when it says nothing usable. One whole cake is not one serving.
  */
 export function parseYield(value: unknown): number | null {
-  const said = [value].flat().map((one) => (typeof one === 'string' ? fold(one) : one));
+  const said = [value].flat().map((one) => (typeof one === 'string' ? fold(one).replace(SAYS_HOW_BIG, ' ') : one));
   const texts = said.filter((one) => typeof one === 'string');
   for (const text of texts) {
-    const count = dozens(text) || countOf(HELPINGS.exec(text)?.[1]);
+    // Where there is a digit, that is the number, and "one slice per person" is none.
+    const count = dozens(text) || countOf((/\d/.test(text) ? HELPINGS_IN_DIGITS : HELPINGS).exec(text)?.[1]);
     if (count > 0) return count;
   }
   if (texts.some((text) => WHOLE_THING.test(text))) return null;
@@ -198,7 +216,7 @@ export function cleanText(value: unknown): string {
   const stripTags = (text: string) => text.replace(BLOCK_TAG, ' ').replace(ANY_TAG, '');
   // Tags again after decoding, for sites that escape their HTML ("&lt;p&gt;").
   return stripTags(decodeEntities(stripTags(String(value))).replace(ENCODED_TWICE, (letter) => decodeEntities(letter)))
-    .replace(/\u00ad/g, '')
+    .replace(/[\u00ad\ufffc]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -237,6 +255,13 @@ function stepsFromString(text: string): string[] {
 /** A closing greeting, not something to do. */
 const FAREWELL =
   /^(?:afiyet (?:seker )?olsun|guten appetit|lasst es euch schmecken|enjoy(?: your meal)?|bon appetit)[\s.!:)❤️🙂]*$/iu;
+/** The same at the end of the last step: "… auskühlen lassen. Guten Appetit! 😋" */
+const AND_FAREWELL =
+  /(?<=[\p{L}\d)][.!…])\s+(?:af[iİ]yet (?:[şŞ]eker )?olsun|guten appetit|lasst es euch schmecken|enjoy(?: your meal)?|bon app[eé]tit)(?:[\s.!:)…]|\p{Extended_Pictographic}|\uFE0F)*$/iu;
+
+/** "… pişirin. Afiyet olsun! Bu tarifi annemden …": what is said after the wish is talk, or a tip. */
+const AND_THEN_TALK =
+  /^(.*?[\p{L}\d)][.!…]*)\s+((?:af[iİ]yet (?:[şŞ]eker )?olsun|guten appetit|bon app[eé]tit)(?!\p{L}).{25,})$/isu;
 
 interface Instructions {
   steps: string[];
@@ -309,8 +334,11 @@ function shorten(text: string, max: number): string {
 
 /** One entry of an ingredient list, whatever a plugin made of it: text, or an object with the text inside. */
 function ingredientText(value: unknown): string {
-  // Several plugins put brackets around a note that has them already: "1 onion ((diced))".
-  if (!isObject(value)) return cleanText(value).replace(/\(\(([^()]*)\)\)/g, '($1)');
+  // Several plugins put brackets around a note that has them already, "1 onion ((diced))", or that begins with a comma.
+  if (!isObject(value))
+    return cleanText(value)
+      .replace(/\(\(([^()]*)\)\)/g, '($1)')
+      .replace(/\s*\(\s*,\s*([^()]+)\)/g, ', $1');
   // A schema.org PropertyValue or QuantitativeValue says { "value": 200, "unitText": "g" }.
   const plain = (part: unknown): string =>
     isObject(part) ? [part.value, part.unitText].map(cleanText).filter(Boolean).join(' ') : cleanText(part);
@@ -340,7 +368,15 @@ function ingredientLines(node: Json): string[] {
 const isPartName = (line: string) =>
   line.length <= 60 &&
   !/\d|:\s*\S/.test(line) &&
-  (/:$/.test(line) || /^(?:zutaten|ingredients|malzemeler)\b/i.test(line) || isForAPart(line));
+  (/:$/.test(line) ||
+    /^(?:zutaten|ingredients|malzemeler)\b/i.test(line) ||
+    ONLY_THE_PART.test(line) ||
+    isForAPart(line));
+/** "Für 8-12 Stück", "Zutaten für 12 Stück", "Für ca. 20 Plätzchen:" as the first item of the list. */
+const isYieldLine = (line: string) =>
+  /^(?:(?:zutaten|ingredients)\s+)?(?:für|for|ergibt|makes|serves)\s+(?:ca\.?\s*|etwa\s+|about\s+)?\d+(?:\s*[-–]\s*\d+)?(?:\s+\p{L}+)?\s*[.:]?$/iu.test(
+    line,
+  );
 
 /** Hands-on and waiting time from whichever of the three times a page gives. */
 function times(prep: number, cook: number, total: number): { prepMinutes: number; cookMinutes: number } {
@@ -393,7 +429,7 @@ function fromNode(node: Json): Parts {
     prep: minutes(node.prepTime),
     cook: minutes(node.cookTime),
     total: minutes(node.totalTime),
-    lines: ingredientLines(node).filter((line) => !isPartName(line)),
+    lines: ingredientLines(node).filter((line) => !isPartName(line) && !isYieldLine(line)),
     steps: steps.filter(
       (step, i) =>
         step !== steps[i - 1] &&
@@ -407,6 +443,19 @@ function fromNode(node: Json): Parts {
 }
 
 function fromText(recipe: PageRecipe): Parts {
+  let steps = recipe.steps.filter((step) => !FAREWELL.test(fold(step)));
+  const talk: string[] = [];
+  const last = steps.findIndex((step) => AND_THEN_TALK.test(step) || AND_FAREWELL.test(step));
+  if (last >= 0) {
+    const [, done, rest] = AND_THEN_TALK.exec(steps[last]!) ?? [];
+    // A tag or the words under a picture say nothing: "Vişne şurubu".
+    const later = steps.slice(last + 1).filter((step) => step.length > 40 || /[.!?)]$/.test(step));
+    // Wished halfway, with more to do below than above, it ends nothing.
+    const goesOn = later.length > last + 1;
+    const after = [rest ?? '', ...(goesOn ? [] : later)].filter(Boolean).join('\n');
+    if (after) talk.push(shorten(after, 900));
+    steps = [...steps.slice(0, last), done ?? steps[last]!.replace(AND_FAREWELL, ''), ...(goesOn ? later : [])];
+  }
   return {
     title: recipe.title,
     summary: '',
@@ -415,8 +464,8 @@ function fromText(recipe: PageRecipe): Parts {
     cook: recipe.cookMinutes,
     total: recipe.totalMinutes,
     lines: recipe.ingredients,
-    steps: recipe.steps.filter((step) => !FAREWELL.test(fold(step))),
-    notes: recipe.notes,
+    steps,
+    notes: [...recipe.notes, ...talk],
     category: undefined,
     keywords: undefined,
   };
@@ -433,15 +482,17 @@ const isCode = (text: string) => /style=|font-(?:size|family):|<\/?[a-z]+[ >]|\{
 /** The rest of a tag cut in two: 'step-2″ style=“border: 0px“>2. Für die Streusel …'. */
 const BROKEN_TAG = /^[^<>]{0,80}\bstyle=[^<>]*>\s*(?:\d+[.)]\s+)?/i;
 
+/** How many of the lines say how much. */
+const amountsIn = (lines: readonly string[]) => lines.filter((line) => parseIngredient(line).qty !== null).length;
+/** Nothing but names: "Markenbutter", "Weizenmehl Type 550", "Schweinehack". */
+const isOnlyNames = (lines: readonly string[]) => lines.length >= 3 && amountsIn(lines) * 5 < lines.length;
+
 /** What the page's recipe data lacks, or writes in a way nobody could cook from. */
 function gaps(parts: Parts): { ingredients: boolean; steps: boolean } {
   const all = parts.steps.join(' ');
   return {
-    // Names without a single amount: the numbers are on the page, not in the data.
-    ingredients:
-      parts.lines.length < 2 ||
-      parts.lines.some(isGlued) ||
-      (parts.lines.length >= 3 && !parts.lines.some((line) => /[\d½¼¾]/.test(line))),
+    // Names without amounts: the numbers are on the page, not in the data.
+    ingredients: parts.lines.length < 2 || parts.lines.some(isGlued) || isOnlyNames(parts.lines),
     steps: parts.steps.length === 0 || parts.steps.some(isCode) || (parts.steps.length === 1 && all.length > 450),
   };
 }
@@ -490,6 +541,28 @@ function fromNodes(nodes: readonly Json[]): Parts[] {
   return different.length > 0 ? different : all.slice(0, 1);
 }
 
+/**
+ * "For the toffee sauce" and what goes into it, when the page lists it and its recipe data has forgotten it. Only a part
+ * with a name and amounts of its own, and not the same list again in other units.
+ */
+function forgotten(lines: readonly string[], page: PageRecipe): string[] {
+  const keyOf = (line: string) => fold(line).replace(/[^\p{L}\d]+/gu, '');
+  const nameOf = (line: string) => fold(parseIngredient(line).name);
+  const onPage = new Set(page.ingredients.map(keyOf));
+  if (lines.length < 3 || lines.filter((line) => onPage.has(keyOf(line))).length < lines.length * 0.9) return [];
+  const known = new Set(lines.map(keyOf));
+  const names = new Set(lines.map(nameOf));
+  return page.groups.flatMap(({ at }, i) => {
+    const part = page.ingredients.slice(at, page.groups[i + 1]?.at);
+    const isNew =
+      amountsIn(part) >= 2 &&
+      amountsIn(part) * 2 > part.length &&
+      !part.some((line) => known.has(keyOf(line))) &&
+      part.filter((line) => names.has(nameOf(line))).length * 2 <= part.length;
+    return isNew ? part : [];
+  });
+}
+
 /** Every recipe on a page, best first. Empty when the page holds none. */
 export function importAllFromHtml(html: string, sources: Sources = {}): RecipeDraft[] {
   let page: El | null = null;
@@ -502,17 +575,28 @@ export function importAllFromHtml(html: string, sources: Sources = {}): RecipeDr
   const missing = parts ? gaps(parts) : { ingredients: true, steps: true };
   if (parts && !parts.title) parts.title = pageTitle(tree());
   const isTimed = parts && parts.prep + parts.cook + parts.total > 0;
-  if (sources.text === false || (parts && !missing.ingredients && !missing.steps && isTimed && parts.servings !== null))
-    return drafts(found);
+  if (sources.text === false) return drafts(found);
 
-  const read = textRecipes(tree());
+  let read: PageRecipe[] = [];
+  try {
+    read = textRecipes(tree());
+  } catch (error) {
+    // Whatever is wrong with the page's text, the recipe data is still good.
+    if (!parts) throw error;
+  }
   if (!parts) return drafts(read.map(fromText));
 
-  // The recipe data is incomplete: the page's own words fill the gaps.
+  // Where the recipe data is incomplete, the page's own words fill the gaps.
   const match = [...read].sort((a, b) => likeness(parts, b) - likeness(parts, a))[0];
   if (match) {
     const same = likeness(parts, match) >= 0.5;
-    if (missing.ingredients && match.ingredients.length > parts.lines.length) parts.lines = match.ingredients;
+    const { ingredients } = match;
+    const says =
+      ingredients.length === parts.lines.length &&
+      isOnlyNames(parts.lines) &&
+      amountsIn(ingredients) > amountsIn(parts.lines);
+    if (missing.ingredients && (ingredients.length > parts.lines.length || says)) parts.lines = ingredients;
+    if (!missing.ingredients && same) parts.lines = [...parts.lines, ...forgotten(parts.lines, match)];
     if (missing.steps && match.steps.length > parts.steps.length) parts.steps = fromText(match).steps;
     if ((missing.ingredients || missing.steps) && parts.notes.length === 0) parts.notes = match.notes;
     if (missing.ingredients || same) parts.servings ??= match.servings;

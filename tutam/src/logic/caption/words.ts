@@ -60,8 +60,12 @@ export const LEADING_MARK = new RegExp(
   'u',
 );
 
+/** "çırpıyoruz.tavamızı yağlıyoruz.ve ...": no space behind the full stop. Once it may be an address, twice it is a habit. */
+const GLUED_SENTENCES =
+  /(?<![\p{L}\d/@.:-])(\p{Ll}{4,}[.!])(?=(?!(?:com|net|org|info|tv|de|at|ch|eu|io|co|me|ly|tr)(?!\p{L}))\p{Ll}{2,}(?![\p{L}/@.]))/gu;
+
 export function clean(raw: string): string {
-  return raw
+  const text = raw
     .normalize('NFC') // some captions spell "ş" as "s" + a separate cedilla
     .replace(/\r\n?|\u2028|\u2029/g, '\n')
     .replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000\t]/g, ' ')
@@ -74,13 +78,14 @@ export function clean(raw: string): string {
     .replace(/(\b(?:recipe|rezept|tarifi?)\s*:)\s*(?=[\d½¼¾⅓⅔⅛])/gi, '$1\n')
     .replace(/(\d\s?)(kg|g|ml|cl|EL|TL)(?=[A-ZÄÖÜ][a-zäöü])/g, '$1$2 ') // "250 gMehl"
     .replace(/\s*(?:https?:\/\/)?(?:pic\.twitter\.com|t\.co)\/\S+/g, '');
+  return (text.match(GLUED_SENTENCES)?.length ?? 0) >= 2 ? text.replace(GLUED_SENTENCES, '$1 ') : text;
 }
 
 // ---------------------------------------------------------------- amounts
 
 const FRACTION = '[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]';
 const ONE = `(?:\\d+\\s*(?:and\\s|und\\s|-|\\s)\\s*\\d+\\s?/\\s?\\d+|\\d+\\s?${FRACTION}|\\d+\\s?/\\s?\\d+|\\d+(?:[.,]\\d+)?|[.,]\\d+|${FRACTION})`;
-export const NUMBER = `${ONE}(?:\\s*(?:-|to|bis|ila|or|oder|veya|/)\\s*${ONE}|\\s${ONE}(?=\\s(?:su|cay|yemek|tatli|bardak|adet|kasik)))?(?:\\s?bucuk)?(?:'?(?:er|ar|ser|sar)(?![a-z]))?`;
+export const NUMBER = `${ONE}(?:\\s*(?:-|to|bis|ila|or|oder|veya|ya ?da|/)\\s*${ONE}|\\s${ONE}(?=\\s(?:su|cay|yemek|tatli|bardak|adet|kasik)))?(?:\\s?bucuk)?(?:'?(?:er|ar|ser|sar)(?![a-z]))?`;
 const WORD_NUMBER: Readonly<Record<Lang, string>> = {
   en: '(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|half(?: an?)?|quarter|a quarter|a half|some|few|a few|several|a couple(?: of)?|a little|a bit of)',
   tr: '(?:bir(?:er| ?kac| bucuk| miktar)?|iki(?:ser)?|uc(?:er)?|dort|bes|alti|yedi|sekiz|dokuz|on(?! top)|yarim(?:sar)?|ceyrek|biraz|az|cok az(?: miktarda)?)',
@@ -94,7 +99,7 @@ const SIZE =
 const UNITS: Readonly<Record<Lang, string>> = {
   en: 'g|gr|grams?|kg|kilos?|kilograms?|oz\\.?|ounces?|lbs?\\.?|pounds?|ml|milliliters?|millilitres?|cl|dl|l|liters?|litres?|tsps?\\.?|tspn|tea ?spoons?(?:ful)?|coffee spoons?|tbsps?\\.?|tbs\\.?|tbspn|tblsp|table ?spoons?(?:ful)?|cups?|glass(?:es)?|teacups?|pints?|quarts?|gallons?|fl\\.? ?oz\\.?|cloves?|slices?|bunch(?:es)?|sprigs?|stalks?|stems?|heads?|leaf|leaves|pinch(?:es)?|dash(?:es)?|drops?|handfuls?|cans?|tins?|jars?|packs?|packets?|packages?|pkgs?\\.?|bags?|box(?:es)?|bottles?|sticks?|sheets?|pieces?|pcs?\\.?|knobs?|splash(?:es)?|scoops?|shots?|parts?|inch piece|cda|cdta',
   tr: 'g|gr\\.?|gram|kg|kilo|ml|mililitre|cl|lt|l|litre|su bardag[a-z]*|cay bardag[a-z]*|kahve fincan[a-z]*|turk kahvesi fincan[a-z]*|bardak|bardag[a-z]*|fincan|yemek kasi[gk][a-z]*|corba kasi[gk][a-z]*|tatli kasi[gk][a-z]*|cay kasi[gk][a-z]*|kahve kasi[gk][a-z]*|kasik|yk|tk|ck|sb|cb|adet|tane|dis|demet|bas|dal|sap|tutam|cimdik|avuc|paket|pkt?\\.?|poset|kutu|kase|kavanoz|sise|dilim|yaprak|baglam|cubuk|olcek|olcu|kepce|parca|damla|parmak|rulo|top|bardaktan|litrelik',
-  de: 'g|gr\\.?|gramm|kg|kilo|pfund|ml|cl|dl|l|liter|tl|teeloffel|el|essloffel|esloffel|tassen?|becher|glas|glaser|stk?\\.?|stuck(?:e)?|zehen?|knollen?|scheiben?|bund|zweige?|blatt|blatter|stangen?|prisen?|msp\\.?|messerspitzen?|spritzer|schuss|schus|tropfen|dosen?|pck\\.?|pkg\\.?|packchen|packung(?:en)?|pack|p\\.|tuten?|beutel|flaschen?|wurfel|rollen?|kopf|kopfe|hand ?voll|hande voll|loffel|kugeln?|glaschen|streifen',
+  de: 'g|gr\\.?|gramm|kg|kilo|pfund|ml|cl|dl|l|liter|tl|teeloffel|teel\\.?|el|essloffel|esloffel|ess?l\\.?|tassen?|becher|glas|glaser|stk?\\.?|stuck(?:e)?|zehen?|knollen?|scheiben?|bund|zweige?|blatt|blatter|stangen?|prisen?|msp\\.?|messerspitzen?|spritzer|schuss|schus|tropfen|dosen?|pck\\.?|pkg\\.?|packchen|packung(?:en)?|pack|p\\.|tuten?|beutel|flaschen?|wurfel|rollen?|kopf|kopfe|hand ?voll|hande voll|loffel|kugeln?|glaschen|streifen',
 };
 export const UNIT = `(?:${[UNITS.en, UNITS.tr, UNITS.de]
   .join('|')
@@ -104,7 +109,7 @@ export const UNIT = `(?:${[UNITS.en, UNITS.tr, UNITS.de]
   .join('|')})`;
 /** What a number can count that is not an ingredient: time, heat, people, price, size. */
 const NOT_FOOD =
-  '(?:\\s*[-–]?\\s*(?:°|º|%|€|\\$|£|₺|:\\d)|\\s*[-–]?\\s*(?:grad|derece|degrees?|celsius|fahrenheit|f|min|mins|minutes?|minuten?|dk|dakika(?:da|lik)?|sn|saniye|sec|seconds?|sek|sekunden?|saat(?:te|lik)?|sa|hours?|hrs?|h|std|stunden?|days?|tagen?|tage|gun|gunluk|weeks?|wochen?|months?|monate|years?|jahren?|yil|yillik|kisi|kisilik|porsiyon(?:luk)?|portionen|portion|personen|people|persons|servings?|kcal|kalori|calories|cal|kj|cm|mm|inch(?:es)?|euro|eur|lira|zutaten|ingredients|recipes?|rezepte?|tarif|times?|mal|kez|defa|likes?|followers?|follower|views|watt)(?![a-z]))';
+  '(?:\\s*[-–]?\\s*(?:°|º|%|€|\\$|£|₺|:\\d)|\\s*[-–]?\\s*(?:grad|derece|degrees?|celsius|fahrenheit|f|min|mins|minutes?|minuten?|dk|dakika(?:da|lik)?|sn|saniye|sec|seconds?|sek|sekunden?|saat(?:te|lik)?|sa|hours?|hrs?|h|std|stunden?|days?|tagen?|tage|gun|gunluk|weeks?|wochen?|months?|monate|years?|jahren?|yil|yillik|kisi|kisilik|porsiyon(?:luk)?|portionen|portion|personen|people|persons|servings?|kcal|kalori|calories?|cal|kj|cm|mm|inch(?:es)?|euro|eur|lira|zutaten|ingredients|recipes?|rezepte?|tarif|times?|mal|kez|defa|likes?|followers?|follower|views|watt)(?![a-z]))';
 
 const LEAD_NUMBER = new RegExp(`^(?:${APPROX}){0,2}${NUMBER}(?:\\s*${SIZE}(?![a-z])){0,2}(?:\\s*(${UNIT})(?![a-z]))?`);
 const LEAD_NOT_FOOD = new RegExp(`^(?:${APPROX}){0,2}${NUMBER}${NOT_FOOD}`);
@@ -141,7 +146,7 @@ const TR_ENDING =
 export const TR_LINKING =
   /(?:^|[^a-z])[a-z]{3,}(?:ip|up|arak|erek|dikten|diktan|duktan|tikten|tiktan|tuktan|yinca|yince|yunca)(?![a-z])/g;
 const TR_COMMAND =
-  /(?:^|[^a-z])(?:(?:karistir|ekle|pisir|dogra|cirp|yogur|dok|hasla|kavur|serp(?:istir)?|yerlestir|isit|dinlendir|suz|rendele|kaynat|sogut|hazirla|birak|dilimle|erit|yika|susle|beklet|mayalandir|kapat|kapla|cevir|batir|kizart|sotele|ayir|yuvarla|katla|firinla|paylastir|islat|doldur|uygula|gezdir|yagla|karamelize et|marine et|ilave et|servis et|sur|koy|kes|al|sar|ac|bol|diz|ser|ez|sik)(?:y?[iu]n(?:[iu]z)?)?|(?:servis|ilave|marine|ikram|elde) ed[ei]\w*)(?=\s*(?:[.,;!)]|ve(?![a-z])|$))/g;
+  /(?:^|[^a-z])(?:(?:karistir|ekle|pisir|dogra|cirp|yogur|dok|hasla|kavur|serp(?:istir)?|yerlestir|isit|dinlendir|suz|rendele|kaynat|sogut|hazirla|birak|dilimle|erit|yika|susle|beklet|mayalandir|kapat|kapla|cevir|batir|kizart|sotele|ayir|yuvarla|katla|firinla|paylastir|islat|doldur|uygula|gezdir|yagla|karamelize et|marine et|ilave et|servis et|sur|koy|kes|al|sar|ac|bol|diz|ser|ez|sik|gecir|cikar|indir|bula|ele|demle|sirala|bastir|(?:servis|sekil|firina|karisim|hamur|top) (?:yap|ver)|(?:altini|atesi|ocagi) kis)(?:y?[iu]n(?:[iu]z)?)?|(?:servis|ilave|marine|ikram|elde) ed[ei]\w*)(?=\s*(?:[.,;!)]|ve(?![a-z])|$))/g;
 const TR_POLITE =
   /(?:^|[^a-z])(?:karistir|ekley|pisir|dogray|cirp|yogur|dok|haslay|kavur|serp|yerlestir|isit|dinlendir|suz|rendeley|kaynat|sogut|hazirlay|birak|dilimley|erit|yikay|susley|beklet|mayalandir|kapat|cevir|batir|kizart|soteley|ayir|yuvarlay|katlay|firinlay|paylastir|doldur|diz|koy|kes|al|ed)[iu]n(?:[iu]z)?(?![a-z])/g;
 // German: an infinitive at the end of a clause ("Zwiebel schälen und würfeln"), or a command at its start.
@@ -150,9 +155,9 @@ const DE_INFINITIVE =
 const DE_COMMAND =
   /(?:^|[.!?;:,]\s*|(?:und|dann|danach|anschliesend|zuerst|nun|jetzt)\s+)(?:gib|gebt|geben sie|ruhre?|ruhrt|mische?|mischt|vermenge|vermische|verruhre|verknete|backe?|backt|koche?|kocht|brate|bratet|schneide?|schneidet|schale|schalt|wurfle|hacke|hackt|knete|knetet|rolle|rollt|lege|legt|streiche|streicht|bestreiche|streue|streut|bestreue|giese|giest|erhitze|erhitzt|heize|heizt|puriere|puriert|wurze|wurzt|serviere|serviert|lasse?|lasst|stelle|stellt|verteile|verteilt|forme|formt|fulle|fullt|hebe|hebt|schlage|schlagt|halbiere|halbiert|viertele|reibe|reibt|nimm|nehmt|garniere|garniert|belege|belegt|schmecke|schmeckt|schmelze|roste|rostet|dunste|koechle|kochle|wasche|wascht|presse|trenne|decke|bedecke|taste|mixe|mixt|zerkleinere|zerdrucke)(?![a-z])/g;
 const EN_COMMAND =
-  /(?:^|[.!?;:)]\s+|,? (?:and|then|&) |(?:^|[.!?] )(?:then|next|now|finally|first|gently|carefully|slowly|lightly|meanwhile,?|immediately|quickly|just|to serve,?|once [^,]{3,40},)\s+)(?:add|mix|stir|combine|heat|preheat|bake|cook|boil|simmer|fry|whisk|pour|place|put|cut|chop|slice|dice|mince|blend|season|serve|let|remove|drain|bring|melt|knead|roll|spread|sprinkle|top|garnish|cover|transfer|set|refrigerate|chill|freeze|beat|fold|toss|rinse|wash|peel|grate|spoon|brush|turn|reduce|return|take|make|use|start|begin|roast|grill|shake|strain|marinate|rest|allow|repeat|saute|microwave|sift|warm|crack|break|squeeze|press|shape|form|line|grease|dust|arrange|layer|assemble|soak|lay|dip|coat|flip|stuff|fill|wrap|steam|toast|chuck|pop|brown|deglaze|throw|tip|leave|keep|scoop|drizzle|store|prepare|increase|lower|stand|pat|massage|insert|process|dissolve|activate|muddle|stretch|divide|separate|scatter|finish|wait|stick (?:it|them|the|in|everything))(?![a-z:])/g;
+  /(?:^|[.!?;:)]\s+|,? (?:and|then|&) |(?:^|[.!?] )(?:then|next|now|finally|first|gently|carefully|slowly|lightly|meanwhile,?|immediately|quickly|just|to serve,?|once [^,]{3,40},)\s+)(?:add|mix|stir|combine|heat|preheat|bake|cook|boil|simmer|fry|whisk|pour|place|put|cut|chop|slice|dice|mince|blend|season|serve|let|remove|drain|bring|melt|knead|roll|spread|sprinkle|top|garnish|cover|transfer|set|refrigerate|chill|freeze|beat|fold|toss|rinse|wash|peel|grate|spoon|brush|turn|reduce|return|take|make|use|start|begin|roast|grill|shake|strain|marinate|rest|allow|repeat|saute|microwave|sift|warm|crack|break|squeeze|press|shape|form|line|grease|dust|arrange|layer|assemble|soak|lay|dip|coat|flip|stuff|fill|wrap|steam|toast|chuck|pop|brown|deglaze|throw|tip|leave|keep|scoop|drizzle|store|prepare|increase|lower|stand|pat|massage|insert|process|dissolve|activate|muddle|stretch|divide|separate|scatter|finish|wait|decorate|sear|halve|trim|whip|shred|swirl|scrape|skim(?! milk)|mash(?= (?:the|them|it|until|with|up|well|in|everything))|stick (?:it|them|the|in|everything))(?![a-z:])/g;
 export const ENGLISH_ORDER =
-  /^(?:add|mix|stir|combine|heat|preheat|bake|cook|boil|simmer|fry|whisk|pour|place|put|cut|chop|slice|blend|season|let|drain|bring|melt|knead|roll|spread|sprinkle|cover|set|chill|freeze|beat|fold|toss|roast|grill|shake|strain|marinate|stick|chuck|pop|throw)(?![a-z])/;
+  /^(?:add|mix|stir|combine|heat|preheat|bake|cook|boil|simmer|fry|whisk|pour|place|put|cut|chop|slice|blend|season|let|drain|bring|melt|knead|roll|spread|sprinkle|cover|set|chill|freeze|beat|fold|toss|roast|grill|shake|strain|marinate|stick|chuck|pop|throw|decorate|sear|halve|trim|whip|shred|swirl|scrape|skim(?! milk)|mash(?! ?(?:potato|and)))(?![a-z])/;
 /** "Roast chicken", "Cut green beans", "Toast": in a list, the name of something that begins like an order. */
 export function namedLikeOrder(f: string): boolean {
   EN_COMMAND.lastIndex = 0;
@@ -194,8 +199,8 @@ export function listenFor(text: string): void {
 
 /** How many things a line tells the cook to do. */
 export function commands(text: string): number {
-  // "(chopped)" and "zum Bestreichen" describe; they do not tell.
-  const f = fold(text)
+  // "(chopped)" and "zum Bestreichen" describe; they do not tell. "Schale einer Zitrone" is the peel, and "schäle" the order.
+  const f = fold(text.replace(/(?<!\p{L})schalen?(?!\p{L})/giu, ' '))
     .replace(/\([^)]*\)/g, ' ')
     .replace(/(?:^|[^a-z])(?:zum|beim|zur) [a-z]+/g, ' ')
     // "Squeeze of lime" is an amount, "squeeze the lime" an order.
@@ -239,6 +244,21 @@ export const PAN =
   /^(?:\S+ )?(?:form|springform|backform|kastenform|blech|tin|pan|tepsi|kalip|borcam|auflaufform)(?![a-z]).{0,12}\d/;
 export const TR_FOR = /(?:^|\s)(?:icin|ici)$/;
 export const EN_DE_FOR = /^(?:for|fur|furs|zum|zur|to serve|top with)(?: |$)/;
+/** "Zum Bestreuen Sesam", "Für die Form Butter", "For garnish parsley": what it is for, and behind it something to buy. */
+export const USE_AND_FOOD =
+  /^(?:zu[mr] (?!teig|boden)[a-z]+|(?:fur|for) (?:(?:die|den|das|the) )?(?:form|blech|arbeitsflache|pfanne|garnitur|deko|dekoration|garnish(?:ing)?|serving|frying|dusting|greasing|decorating|decoration|pan|tin)) (?!(?:and|und|or|oder|mit|with|the|die|den|das|der|ein|eine|a|an|in|im|auf|on)(?: |$))[a-z]/;
+/** "Ceviz içi", "Fındık içi", "Ekmek içi": kernels and crumbs, and no filling. */
+export const KERNEL =
+  /(?:^|\s)(?:ceviz|findik|badem|fistik|fistigi|cekirdek|cekirdegi|kestane|ekmek|bakla|bezelye|borulce) ici$/;
+
+/** What an ingredient can be for: "un tezgah için", "yağ kızartmak için". */
+const USE = /^(?:\S+m[ae]k?|servis|sunum|garnitur|tezgah\S*|kali[bp]\S*|tepsi\S*|uzer\S*|ust\S*)$/;
+/** "kekin üzeri", "hamuru açmak", "köfteleri kızartmak": the word in front belongs to it. "Tarçın" is no genitive. */
+const BELONGS =
+  /^(?:uzer|ust|ic|ara|hamur|kali[bp]|tepsi)|^(?!(?:tarcin|zeytin|margarin|vanilin|jelatin|protein)$)\S{2,}[iu]n$|l[ae]ri$|^(?!suyu$)\S{2,}y[iu]$|^ve$/;
+/** The words in front of "için", folded: do they end in something to buy and what it is for? */
+export const isThingForUse = (words: readonly string[]): boolean =>
+  words.length > 1 && USE.test(words.at(-1)!) && !BELONGS.test(words.at(-2)!);
 
 export const PROMO = new RegExp(
   [
@@ -249,6 +269,7 @@ export const PROMO = new RegExp(
     'in (?:my )?bio',
     'comment (?:below|recipe|")',
     'let me know',
+    '(?:post|share|send)(?: us| me)? your',
     // "Save it for the sauce" is about the water of the pasta.
     'save (?:this|it(?! for the)|for later(?=[^a-z]*$))',
     'share (?:this|it|with)',
@@ -297,7 +318,10 @@ export const PROMO = new RegExp(
     'videolu',
     'detayli tarif',
     // Into the oven, and an eye on it.
-    '(?<!(?:firin|ocag|dolab|buzlug|dondurucu|izgara|mikrodalga|tava|tencere|sicag)[a-z]* )(?:gonder|takip)',
+    '(?<!(?:firin|ocag|dolab|buzlug|dondurucu|izgara|mikrodalga|tava|tencere|sicag)[a-z]* )gonder',
+    // "Pişmesini takip edin" is a step, "beni takip edin" an advertisement.
+    '(?:beni|bizi|sayfa[a-z]*|hesa[pb][a-z]*|medya[a-z]*|kanal[a-z]*|blog[a-z]*|instagram[a-z]*|youtube[a-z]*|lutfen) (?:[a-z]+ )?takip',
+    'takip(?:te kal| icin| etmeyi| etmek| edersen|ci|lesel|le| ?[+&@]|(?=[^a-z]*$))',
     'tikla',
     'afiyet (?:olsun|sifa|seker)(?=[^a-z]*$)',
     'tarifler icin',
@@ -331,7 +355,8 @@ export const PROMO = new RegExp(
     'kochbuch',
     'gefallt',
     'daumen hoch',
-    'kanal',
+    // "Hamuru kanal kanal çizin" is a step.
+    '(?<!kanal )kanal(?! kanal|lar|li)',
   ]
     .map((p) => `(?:^|[^a-z])${p}`)
     .join('|'),

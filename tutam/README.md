@@ -89,7 +89,7 @@ lifecycle iOS 27 requires. Both can go when the Expo SDK is upgraded.
 dependency set with *Cannot read properties of null (reading 'edgesOut')*.
 
 ```bash
-npm test          # 569 tests over the logic: quantities, parsing, import, search, pantry, the screenshot tooling
+npm test          # 693 tests over the logic: quantities, parsing, import, search, pantry, the screenshot tooling
 npm run typecheck
 ```
 

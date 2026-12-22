@@ -71,8 +71,8 @@ export function convertAmount(amount: Amount, system: UnitSystem): Amount {
   if (grams !== undefined) {
     const total = qty * grams;
     if (system === 'metric') return total >= 1000 ? { qty: total / 1000, unit: 'kg' } : { qty: total, unit: 'g' };
-    // No kitchen scale shows 2 g of salt in quarters of an ounce.
-    if (total < 14) return { qty: total, unit: 'g' };
+    // No kitchen scale shows 2 g of salt in quarters of an ounce; ¼ oz of syrup is what the recipe says.
+    if (total < 14 && unit !== 'oz' && unit !== 'lb') return { qty: total, unit: 'g' };
     const ounces = total / 28.3495;
     return ounces >= 16 ? { qty: ounces / 16, unit: 'lb' } : { qty: ounces, unit: 'oz' };
   }

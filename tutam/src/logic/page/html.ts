@@ -383,6 +383,24 @@ function isPlainRow(row: El): boolean {
   return plain && cells > 1 && amounts <= 1;
 }
 
+/** How a line begins that is no item and no step of its own: "… bake at / 350 degrees". */
+const GOES_ON = /^[ \t]*(?:[^\s\d•*–-]|\d{3} ?(?:°|degrees?\b|grad\b|derece))/i;
+
+/** The lines of a typed text. One broken at a fixed width goes on in the next, as in old recipe collections. */
+function typedLines(text: string): string[] {
+  const typed = text.split(/\r?\n/);
+  // Nobody broke this one: every line is a line.
+  if (typed.some((line) => line.length > 100)) return typed;
+  const lines: string[] = [];
+  let isFull = false;
+  for (const line of typed) {
+    if (isFull && GOES_ON.test(line)) lines.push(`${lines.pop()!} ${line.trim()}`);
+    else lines.push(line);
+    isFull = line.length >= 58;
+  }
+  return lines;
+}
+
 /**
  * The text of an element as lines, the way it breaks on the page. `joins` may
  * keep more rows of a table in one line than those that hold one amount.
@@ -392,11 +410,13 @@ export function textLines(root: El, options?: { skip?: (el: El) => boolean; join
   let text = '';
   let boldLength = 0;
   let bold = 0;
+  /** Inside <pre> a line break in the source is one on the page. */
+  let typed = 0;
 
   const flush = (el: El) => {
     const clean = decodeEntities(text)
       // Soft hyphens inside the words: "Zu\u00adta\u00adten".
-      .replace(/\u00ad/g, '')
+      .replace(/[\u00ad\ufffc]/g, '')
       .replace(/[\s\u00a0\u200b\u200e\u200f\ufeff]+/g, ' ')
       .trim();
     if (clean) {
@@ -410,8 +430,13 @@ export function textLines(root: El, options?: { skip?: (el: El) => boolean; join
   const visit = (el: El, line: El, inRow: boolean) => {
     for (const child of el.children) {
       if (typeof child === 'string') {
-        text += child;
-        if (bold > 0) boldLength += child.replace(/[\s:.;-]+/g, '').length;
+        const parts = typed > 0 && !inRow ? typedLines(child) : [child];
+        parts.forEach((part, i) => {
+          if (i > 0) flush(line);
+          // "Ince Un<em>Çok Amaçlı": two words that only their style keeps apart.
+          text += /[\p{Ll})]$/u.test(text.slice(-2)) && /^\p{Lu}/u.test(part) ? ` ${part}` : part;
+          if (bold > 0) boldLength += part.replace(/[\s:.;-]+/g, '').length;
+        });
         continue;
       }
       const { tag } = child;
@@ -429,8 +454,10 @@ export function textLines(root: El, options?: { skip?: (el: El) => boolean; join
         flush(child);
       } else if (BLOCK.has(tag)) {
         flush(line);
+        if (tag === 'pre') typed++;
         visit(child, child, false);
         flush(child);
+        if (tag === 'pre') typed--;
       } else if (isBold(tag)) {
         bold++;
         visit(child, line, false);

@@ -35,8 +35,15 @@ export interface RecipeDraft {
 export const isWhole = (draft: RecipeDraft): boolean => draft.ingredients.length >= 2 && draft.steps.length > 0;
 
 const RECIPE_WORD = /\b(?:(?:grund|original)?rezepte?|recipes?|tarifi|tarif|tarifleri)\b/i;
-/** "… Tarifi", "… Rezept (mit Video)" at the end of a name. */
-const ENDS_IN_RECIPE = /(?:\s+(?:tar[iİ]f[iİ]|(?:grund|original)?rezept|recipe)(?:\s*\([^)]*\))?)+[\s,;:]*$/i;
+/** "… Tarifi", "… Rezept (mit Video)", "… Recipe & Video" at the end of a name. */
+const ENDS_IN_RECIPE =
+  /(?:\s+(?:tar[iİ]f[iİ]?|(?:grund|original)?rezept|recipe)(?:\s*\([^)]*\)|\s*(?:&|\+|and|und|ve)\s+videos?u?)?)+[\s,;:]*$/i;
+/** "Rezept: …", "[Rezept] …", "Recipe – …", "Tarif: …" in front of a name. */
+const BEGINS_WITH_RECIPE =
+  /^(?:\[(?:rezept|recipe|tar[iİ]f)\]\s*[:–|-]?\s*|(?:rezept|recipe|tar[iİ]f)\s*(?::|\||\s[–-])\s*)(?=\S{2})/i;
+/** "(Makes 12)", "(serves 4-6)", "(für 4 Personen)", "(4 kişilik)": how much it makes is no part of its name. */
+const YIELD_IN_BRACKETS =
+  /\s*\((?:(?:makes|serves|für|for|ergibt|yields?)\s+(?:about\s+|ca\.?\s+)?\d+[^()]{0,20}|\d+(?:\s*[-–]\s*\d+)?\s*(?:kişilik|porsiyon|adet|portionen|personen|stück|servings|pieces))\)/i;
 /** What is left of "Omas Rezept: …", "Günün Tarifi: …", "Healthy Recipe: …" or "Ayşe’nin Tarifi: …" names no dish. In folded text. */
 const NO_DISH = new RegExp(
   `^(?:(?:${[
@@ -45,9 +52,12 @@ const NO_DISH = new RegExp(
     'my|our|the|easy|quick|simple|healthy|secret|favou?rite|family|kids?|restaurant|instant pot|slow cooker|one[- ]pot',
     'breakfast|lunch|dinner|dessert|snack|(?:mid)?week(?:end|night)?|summer|winter|christmas|thanksgiving|easter|holiday',
     'annemin|anne|(?:anne|baba)anne(?:min)?|benim|sefin|gunun|haftanin|ayin|ramazan|iftar|sahur|bayram|kahvalti|diyet',
-    'pratik|kolay|nefis|enfes|efsane|orijinal',
+    'pratik|kolay|nefis|enfes|efsane|orijinal|yeni|kusursuz|kisa|harika|muhtesem|sahane|lezzetli|ozel|(?:\\d+|iki|uc|dort|bes) malzemeli(?:k)?|malzemeli',
   ].join('|')})(?: |$))+$|'(?:n?[iu]n|s)$`,
 );
+/** "Kabaklı 15 Kolay Tarif", "2 pratik tarif": a page of many recipes, or only praise. In folded text. */
+const ONLY_PRAISE =
+  /(?:^| )(?:\d+|(?:bir|bu|her|tek|cok|en|pratik|kolay|nefis|enfes|leziz|lezzetli|degisik|farkli|videolu|denenmis|guzel|harika|ozel|yeni|saglikli|basit|begenilen|unutturan))$/;
 /** "Sütlaç nasıl yapılır? İşte malzemeleri": a title that asks, and names the dish in front of the question. */
 const ASKED = /^(?!evde\s+nas|peki\s+nas)(.{3,}?)\s+nas[ıIi]l\s+(?:yap[ıIi]l|haz[ıIi]rlan|pi[şŞ])/i;
 /** "How to Make a Proper Mojito". */
@@ -62,6 +72,10 @@ function askedFor(text: string): string {
 
 /** "Kısır Tarifi - Adım Adım Videolu Anlatım!" -> "Kısır": the dish, without what a site adds for search engines. */
 export function dishName(title: string): string {
+  // That is no name any more.
+  if (title.length > 300) return title;
+  const bare = title.replace(BEGINS_WITH_RECIPE, '').replace(YIELD_IN_BRACKETS, '').trim();
+  if (bare !== title && bare.length >= 3) return dishName(bare);
   const asked = ASKED.exec(title);
   if (asked) return dishName(askedFor(asked[1]!));
   if (HOW_TO.test(title)) {
@@ -84,7 +98,8 @@ export function dishName(title: string): string {
     .replace(ENDS_IN_RECIPE, '')
     .replace(/[\s,;:]+$/, '')
     .trim();
-  return short.length >= 3 && !NO_DISH.test(fold(short)) ? short : title;
+  const isPraise = /tar[iİ]f[\s,;:]*$/i.test(name) && ONLY_PRAISE.test(fold(short));
+  return short.length >= 3 && !NO_DISH.test(fold(short)) && !isPraise ? short : title;
 }
 
 /** Words that stay small inside a name. */

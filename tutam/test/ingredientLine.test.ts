@@ -92,6 +92,12 @@ describe('toBuy', () => {
     expect(buy('3 eggs, plus 1 yolk')).toEqual({ name: 'eggs + 1 yolk', qty: 3, unit: null });
     expect(buy('1 cup butter, plus 2 tbsp olive oil').name).toBe('butter + 2 tbsp olive oil');
   });
+
+  it('says that the amount is meant for each of several things', () => {
+    expect(buy('je 4 EL Sirup und Olivenöl')).toEqual({ name: 'Sirup und Olivenöl (jeweils)', qty: 4, unit: 'tbsp' });
+    expect(buy('Butter und Zucker: je 200 g').name).toBe('Butter und Zucker (jeweils)');
+    expect(buy('Soy sauce, honey, vinegar: 1 tbsp each').name).toBe('Soy sauce, honey, vinegar (each)');
+  });
 });
 
 describe('ingredientSource', () => {

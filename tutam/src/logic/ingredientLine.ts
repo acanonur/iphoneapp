@@ -43,11 +43,15 @@ const MORE = /^(?:\+|plus)\s*(?=[\d½⅓⅔¼¾⅛⅜⅝⅞])(.+)$/iu;
 /** What it is for may stand behind the amount. Anything else there is another thing to buy. */
 const WHAT_FOR = /^(?:$|(?:for|to|zum|zur|für)\s|.*\siçin$)/iu;
 
+/** "je 200 g Butter und Zucker": without this word the list would ask for half of it. */
+const OF_EACH = /^(?:jeweils|each|her birinden)$/;
+
 /** What a line of a recipe puts on the shopping list: its note stays behind, but for what the cook needs more of. */
 export function toBuy({ name, note, qty, unit }: IngredientLine): Pick<IngredientLine, 'name' | 'qty' | 'unit'> {
   let sum = qty;
   let words = name;
   for (const part of note.split(', ')) {
+    if (OF_EACH.test(part)) words += ` (${part})`;
     const more = MORE.exec(part)?.[1];
     const amount = more && parseQuantity(more);
     if (!amount) continue;
