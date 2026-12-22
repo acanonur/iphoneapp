@@ -83,7 +83,28 @@ export interface Choice {
   account: string;
   color: string;
   writable: boolean;
+  /** Switched off in the calendar app, see `isHidden`. */
+  hidden: boolean;
 }
+
+/**
+ * What Hane remembers a calendar by.
+ *
+ * On iOS that is its id, which no other calendar has. Android only numbers
+ * them, on every phone anew, and what Hane remembers may have come from another
+ * phone in a backup. So there it has to be the same person's calendar as well.
+ */
+const idOf = (calendar: Calendar.Calendar): string =>
+  platform === 'ios' ? calendar.id : `${calendar.id}|${calendar.ownerAccount ?? ''}`;
+
+/** The way back, for asking the phone. */
+const nativeIdOf = (id: string): string => (platform === 'ios' ? id : id.split('|')[0]!);
+
+/**
+ * Whether a calendar is switched off in the calendar app. Android then tells
+ * nobody what is in it, not even that there is something it does not tell.
+ */
+const isHidden = (calendar: Calendar.Calendar): boolean => platform === 'android' && calendar.isVisible === false;
 
 /**
  * Turn a native calendar into something recognisable in a picker.
@@ -114,11 +135,12 @@ function accountOf(calendar: Calendar.Calendar): string {
 }
 
 const toChoice = (calendar: Calendar.Calendar): Choice => ({
-  id: calendar.id,
+  id: idOf(calendar),
   title: calendar.title,
   account: accountOf(calendar),
   color: calendar.color ?? '#231f2b',
   writable: calendar.allowsModifications,
+  hidden: isHidden(calendar),
 });
 
 /** Birthdays, public holidays and the like say nothing about anybody's day. */
@@ -132,14 +154,15 @@ export async function listCalendars(): Promise<Choice[]> {
   const calendars = (await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT)).filter(isPersonal);
   const usual =
     platform === 'ios'
-      ? (await Calendar.getDefaultCalendarAsync().catch(() => null))?.id
-      : calendars.find((calendar) => calendar.isPrimary)?.id;
+      ? await Calendar.getDefaultCalendarAsync().catch(() => null)
+      : calendars.find((calendar) => calendar.isPrimary);
+  const first = usual && idOf(usual);
 
   return calendars
     .map(toChoice)
     .sort(
       (a, b) =>
-        Number(b.id === usual) - Number(a.id === usual) ||
+        Number(b.id === first) - Number(a.id === first) ||
         a.account.localeCompare(b.account) ||
         a.title.localeCompare(b.title),
     );
@@ -160,10 +183,16 @@ export async function listReminderLists(): Promise<Choice[]> {
  * It is also how Hane recognises its own entries.
  */
 const MARK = '— from Hane';
-/** Entries made by the first version said "shared in". */
-const MARKED = /— (?:shared in|from) Hane\s*$/;
+/**
+ * Not only at the very end: that is where people type when they add something
+ * in their calendar app. Entries made by the first version said "shared in".
+ */
+const MARKED = /— (?:shared in|from) Hane/;
 
 const withMark = (notes: string | null): string => [notes?.trim(), MARK].filter(Boolean).join('\n\n');
+
+/** What somebody has typed below the mark is theirs, and stays. */
+const belowMark = (notes: string | null | undefined): string => (notes ?? '').split(MARKED).slice(1).join('');
 
 const time = (value: string | Date | undefined): number => new Date(value ?? NaN).getTime();
 
@@ -202,6 +231,17 @@ function entryFor(event: EventItem, settings: CalendarSettings): Omit<Partial<Ca
   };
 }
 
+/**
+ * An entry that Hane has made, or null if it is not there any more.
+ *
+ * Android numbers entries just like calendars, so there it has to say that it
+ * is Hane's. On a new phone, the numbers Hane remembers belong to other things.
+ */
+async function entryOfOurs(nativeId: string): Promise<Calendar.Event | null> {
+  const entry = await Calendar.getEventAsync(nativeId).catch(() => null);
+  return platform === 'ios' || MARKED.test(entry?.notes ?? '') ? entry : null;
+}
+
 const DAY = 24 * 3600_000;
 
 /** Both spellings: iOS answers with one that the library's own list does not have. */
@@ -210,39 +250,62 @@ const CALLED_OFF = /^cancell?ed$/;
 export const phoneCalendar: PhoneCalendar = {
   allowed: mayUseCalendar,
   refused: isCalendarRefused,
+  numbered: platform === 'android',
 
   async places() {
     const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-    return calendars.filter((calendar) => calendar.allowsModifications).map((calendar) => calendar.id);
+    return calendars.filter((calendar) => calendar.allowsModifications && !isHidden(calendar)).map(idOf);
+  },
+
+  async hidden(calendarIds) {
+    if (platform === 'ios') return [];
+    const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+    return calendars.filter((calendar) => calendarIds.includes(idOf(calendar)) && isHidden(calendar)).map(({ id }) => id);
   },
 
   async ours(calendarId, events) {
     const from = Math.min(...events.map((event) => event.startsAt)) - DAY;
     const to = Math.max(...events.map((event) => event.endsAt)) + DAY;
-    const entries = await Calendar.getEventsAsync([calendarId], new Date(from), new Date(to));
+    const entries = await Calendar.getEventsAsync([nativeIdOf(calendarId)], new Date(from), new Date(to));
     return entries
       .filter((entry) => MARKED.test(entry.notes ?? ''))
       .map((entry) => ({ nativeId: String(entry.id), title: entry.title, at: timesOf(entry).startsAt }));
   },
 
   create: async (calendarId, event, settings) =>
-    String(await Calendar.createEventAsync(calendarId, entryFor(event, settings))),
+    String(await Calendar.createEventAsync(nativeIdOf(calendarId), entryFor(event, settings))),
 
   async update(nativeId, event, settings) {
-    if (!(await Calendar.getEventAsync(nativeId).catch(() => null))) return false;
-    await Calendar.updateEventAsync(nativeId, entryFor(event, settings));
+    const before = await entryOfOurs(nativeId);
+    if (!before) return false;
+    await Calendar.updateEventAsync(nativeId, {
+      ...entryFor(event, settings),
+      notes: withMark(event.notes) + belowMark(before.notes),
+    });
     return true;
   },
 
-  remove: (nativeId) => Calendar.deleteEventAsync(nativeId),
+  async remove(nativeId, calendarId) {
+    if (platform === 'android') {
+      const entry = await entryOfOurs(nativeId);
+      const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+      if (!calendars.some((calendar) => calendar.id === entry?.calendarId && idOf(calendar) === calendarId)) return;
+    }
+    await Calendar.deleteEventAsync(nativeId);
+  },
 
   async busy(calendarIds, from, to) {
     // Asking about a calendar that has gone would fail the whole question.
-    const known = new Set((await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT)).map(({ id }) => id));
-    const ids = calendarIds.filter((id) => known.has(id));
-    if (ids.length === 0) return null;
+    const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+    const known = calendars.filter((calendar) => calendarIds.includes(idOf(calendar)));
+    if (known.length === 0) return null;
+    const ids = known.filter((calendar) => !isHidden(calendar)).map(({ id }) => id);
+    if (ids.length === 0) return [];
 
-    const entries = await Calendar.getEventsAsync(ids, new Date(from), new Date(to));
+    // Android leaves out what does not both begin and end in between, such as a
+    // holiday that began last week.
+    const margin = platform === 'android' ? 31 * DAY : 0;
+    const entries = await Calendar.getEventsAsync(ids, new Date(from - margin), new Date(to + margin));
     return entries
       .filter(
         (entry) =>
@@ -256,7 +319,9 @@ export const phoneCalendar: PhoneCalendar = {
         label: entry.title || null,
         sourceCalendarId: String(entry.calendarId),
         externalId: String(entry.id),
-      }));
+        ours: MARKED.test(entry.notes ?? ''),
+      }))
+      .filter((block) => margin === 0 || (block.endsAt > from && block.startsAt < to));
   },
 };
 
@@ -313,7 +378,10 @@ export const phoneReminders: CopyTarget<TaskItem> | null =
             await Calendar.deleteReminderAsync(nativeId);
             return false;
           }
-          await Calendar.updateReminderAsync(nativeId, reminderFor(task));
+          await Calendar.updateReminderAsync(nativeId, {
+            ...reminderFor(task),
+            notes: withMark(task.notes) + belowMark(before.notes),
+          });
           return true;
         },
 

@@ -23,6 +23,7 @@ import {
 } from '../../../shared/src/planning.js';
 import { closeShoppingRun, liveShoppingItems, shoppingSuggestions } from '../../../shared/src/shopping.js';
 import type { ShoppingItem, TaskItem } from '../../../shared/src/types.js';
+import { CopyNotice } from '../../src/calendar/CopyNotice.js';
 import { ChoresList } from '../../src/chores/ChoresList.js';
 import { TabHeader } from '../../src/projects/ProjectPill.js';
 import { count, nameList } from '../../src/projects/words.js';
@@ -225,6 +226,8 @@ function TodoList() {
           ))}
         </View>
       )}
+
+      <CopyNotice kind="reminders" />
     </View>
   );
 }

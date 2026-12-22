@@ -7,8 +7,8 @@ import { useRecords, useStore } from '../store/useStore.js';
  * When the people in this project are busy, as far as this phone knows.
  *
  * That is what everybody shares from their own calendar, and on top of it the
- * plans this person has in other projects. Those are only ever used here:
- * nobody else in the project gets to see them.
+ * plans this person has in other projects. What those are is only ever said
+ * here: nobody else in the project gets to know it.
  *
  * Whole days are left out: somebody's birthday does not take up the evening.
  */

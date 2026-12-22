@@ -221,9 +221,10 @@ describe('starting another project', () => {
   it('can be deleted again, unlike Personal', async () => {
     const holiday = phone.start('Holiday');
     phone.edit(holiday.id, 'notes', [{ id: 'n1', title: 'Secret plan' }]);
-    phone.forget(holiday.id);
+    phone.edit(holiday.id, 'notes', [{ id: 'n2', title: 'Packing' }]);
+    expect(Object.keys(phone.forget(holiday.id)!.entities.notes)).toEqual(['n1', 'n2']);
     expect(phone.active.personal).toBe(true);
-    phone.forget(phone.personal.id);
+    expect(phone.forget(phone.personal.id)).toBeUndefined();
     expect(phone.all).toHaveLength(1);
     vi.advanceTimersByTime(10_000);
     expect([...folder.contents.values()].join()).not.toContain('Secret plan');

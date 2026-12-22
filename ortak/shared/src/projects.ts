@@ -1024,8 +1024,9 @@ export class Projects {
   /**
    * Leave a shared project. `removeMine` also takes back everything this person
    * added. When the last person leaves, the project is deleted for good.
+   * Returns it as `forget` does.
    */
-  async leave(id: string, removeMine: boolean): Promise<void> {
+  async leave(id: string, removeMine: boolean): Promise<Project | undefined> {
     const project = this.byId.get(id);
     const client = this.client(id);
     if (!project || !client) return;
@@ -1044,11 +1045,14 @@ export class Projects {
       if (!(error instanceof ApiError && error.isRefused)) throw error;
       // Not in it any more as it is.
     }
-    this.forget(id);
+    return this.forget(id);
   }
 
-  /** Take a project off this phone. For one that is not shared, delete it. */
-  forget(id: string): void {
+  /**
+   * Take a project off this phone. For one that is not shared, delete it.
+   * Returns it as it was at the very end.
+   */
+  forget(id: string): Project | undefined {
     const project = this.byId.get(id);
     if (!project || project.personal) return;
     clearTimeout(this.syncTimers.get(id));
@@ -1060,6 +1064,7 @@ export class Projects {
     this.unsaved.delete(id);
     this.documents.remove(documentOf(id));
     this.onChange();
+    return project;
   }
 
   /** Go on alone with a project the server no longer lets this phone into. */
