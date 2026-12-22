@@ -167,9 +167,8 @@ class Phone {
 
   /** As in mobile/src/calendar/useDeviceCopies.ts. */
   async leave(): Promise<void> {
-    const before = this.project;
-    await this.projects.leave(this.home, false);
-    await this.copies.takeOut(before);
+    const last = await this.projects.leave(this.home, false);
+    await this.copies.takeOut(last!);
     this.calendar.send();
   }
 }
@@ -364,6 +363,16 @@ describe('one calendar for a family', () => {
       await ben.lookAt();
       expect(ada.calendar.shows()).toEqual(['Flight', 'School play']);
     });
+  });
+
+  it('leaves nothing behind of a project that was left while it was still being copied', async () => {
+    const [ada, ben] = (await household('Ada', 'Ben')) as [Phone, Phone];
+    ada.plan('e1', 'Dinner');
+    ada.plan('e2', 'Flight', 48);
+    await ada.sync();
+    await ben.sync();
+    await Promise.all([ben.leave(), ben.copies.run()]);
+    expect(ben.calendar.shows()).toEqual([]);
   });
 
   it('works for a shared list in Reminders too, and leaves alone what is ticked off there', async () => {

@@ -384,11 +384,20 @@ describe('a project that leaves this phone', () => {
     projects.edit(home.id, 'tasks', [{ id: 't2', done: true }]);
     await copies.run();
 
-    const gone = projects.get(home.id)!;
-    projects.forget(home.id);
-    await copies.takeOut(gone);
+    await copies.takeOut(projects.forget(home.id)!);
     expect(calendar.shows()).toEqual(['My own', 'Yesterday']);
     expect(reminders.shows()).toEqual(['Done later (done)']);
+  });
+
+  it('is not copied any further once it has', async () => {
+    const home = projects.start('Home');
+    choose(home.id, { calendarId: 'home' });
+    plan('e1', 'Dinner', 24, home.id);
+    plan('e2', 'Flight', 48, home.id);
+    calendar.onCreate = () => projects.forget(home.id);
+    await copies.run();
+    expect(calendar.calls.filter((call) => call.startsWith('create'))).toEqual(['create Dinner']);
+    expect(calendar.shows()).toEqual([]);
   });
 });
 

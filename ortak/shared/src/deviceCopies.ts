@@ -253,6 +253,8 @@ export class DeviceCopies {
     };
 
     for (const { record, existing, note: copy } of todo) {
+      // Left or deleted by now.
+      if (!this.projects.get(id)) break;
       const stray = existing ? null : take(kind, strays, record);
       // In a copy that somebody kept of a project, the others' plans are still theirs.
       const foreign = isShared(project) || record.createdBy !== project.user.id;

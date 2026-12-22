@@ -65,8 +65,11 @@ export function useCopyTrouble(kind: 'calendar' | 'reminders'): CopyTrouble | nu
  * Do something that may take a project off this phone, such as leaving it, and
  * if it did, take what it still had coming up out of the calendar.
  */
-export async function lettingGo(project: Project, act: () => void | Promise<void>): Promise<void> {
-  const before = projects.get(project.id) ?? project;
-  await act();
-  if (!projects.get(project.id)) await copies.takeOut(before);
+export async function lettingGo(
+  project: Project,
+  act: () => Project | undefined | Promise<Project | undefined>,
+): Promise<void> {
+  // While a server answers, more of it may be written there.
+  const last = await act();
+  if (!projects.get(project.id)) await copies.takeOut(last ?? project);
 }
