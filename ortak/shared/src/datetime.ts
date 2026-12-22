@@ -984,12 +984,14 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
   for (const found of reading.all(MONTH_AND_DAY)) {
     const { month, day, last, year } = found.groups;
     const at = dayOf(year, MONTHS[month!]!, Number(day), Math.max(Number(day), Number(last ?? 0)));
-    if (at === null || AMOUNT.test(reading.after(found))) continue;
+    const after = reading.after(found);
+    if (at === null || AMOUNT.test(after)) continue;
     // In "send Jan 3 photos" Jan is a person, and there are three of something.
-    const isClear = !/^(?:jan|april|may|june|august)$/.test(month!) && !/^\s+\p{L}+s(?!\p{L})/u.test(reading.after(found));
-    const isWithTime = isBeforeTime(reading, found) || hourBehind(reading, found) !== null || /^\s+in the\s/.test(reading.after(found));
-    const isMeant = isClear || isWithTime || weekdayBeside(found) === weekdayOf(at) || reading.isFirst(found) || reading.isLast(found) || reading.isBeside(found) || isLed(found) || year !== undefined;
-    if (isMeant || MORE_DAYS.test(reading.after(found))) return asDate(found, at, last !== undefined);
+    const isClear = !/^(?:jan|april|may|june|august)$/.test(month!) && !/^\s+\p{L}+s(?!\p{L})/u.test(after);
+    const isWithDay = year !== undefined || weekdayBeside(found) === weekdayOf(at) || MORE_DAYS.test(after);
+    const isWithTime = isBeforeTime(reading, found) || hourBehind(reading, found) !== null || /^\s+in the\s/.test(after);
+    const isInPlace = reading.isFirst(found) || reading.isLast(found) || reading.isBeside(found) || isLed(found);
+    if (isClear || isWithDay || isWithTime || isInPlace) return asDate(found, at, last !== undefined);
   }
 
   for (const found of reading.all(DAY_OF_MONTH)) {
