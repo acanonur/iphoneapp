@@ -295,9 +295,41 @@ const MORE_TIMES = new RegExp(`^\\s*${JOINT}\\s*\\d{1,2}(?:[:.]\\d\\d|\\s*(?:am|
 const NOTHING_MUCH = /^(?:[\s,;:()–—-]|(?:on|at|am|um|the|in|der|den|this|bu|saat|gegen|from|von|around)(?=\s))*$/;
 
 /** "heute morgen" and "freitag morgen" are mornings. On its own, "morgen" is tomorrow. */
-const IN_THE_MORNING = new RegExp(`(?:^|\\s)(?:heute|gestern|am|jeden|${GERMAN_DAYS})\\s*$`, 'u');
+const IN_THE_MORNING = new RegExp(`(?:^|\\s)(?:heute|gestern|am|jeden|nächsten|${GERMAN_DAYS})\\s*$`, 'u');
 /** "a friday" and "last friday" are not the coming one. */
 const SOME_OTHER = new RegExp(`${BEGIN}(?:an?|ein|eine|einen|einem|einer|bir|last|past|letzten|letzter|letzte|vergangenen|geçen|good|guten)\\s+$`, 'u');
+
+/** Holidays have a name, but no date here. The party and the shopping are before Christmas. */
+const HOLIDAYS = [
+  '(?:christmas|xmas)(?! (?:party|market|shopping|trees?|presents?|cards?|concert|play))|boxing day|easter|halloween|thanksgiving|bank holiday',
+  "new year(?:['’]?s)?|nye|valentine['’]?s|(?:mother|father)['’]?s day|on \\S+ birthday",
+  'heiligabend|weihnachten|(?:weihnachts|\\p{L}*feier|mutter|vater)tag|advent|nikolaus|ostern|pfingsten|himmelfahrt|(?:silvester|neujahr)\\p{L}*|an \\S+ geburtstag',
+  '(?:yılbaşı|bayram|ramazan)\\p{L}*|ar[ie]fe|(?:anneler|babalar|sevgililer) günü',
+].join('|');
+/**
+ * Days that a text names, but that are not looked up: what is over, holidays,
+ * whole weeks and months, and dates that do not exist.
+ */
+const OTHER_DAYS = [
+  HOLIDAYS,
+  'yesterday|(?:vor)?gestern|dün|evvelsi|the other day|(?:day|night) (?:after|before)|(?:tag|abend) (?:danach|davor|zuvor)',
+  '(?:first|last|next|following) (?:morning|evening|night|day|week|weekend|month|year)|this (?:week|month|year)|weekends?|weekdays?|fortnight',
+  '(?:erste|letzte|vergangene|nächste|kommende|übernächste)[mnrs]? (?:morgen|abend|nacht|\\p{L}*tag|woche|monat|jahr)|diese[nrs]? (?:woche|monat|jahr)|der woche|wochenenden?|werktags|wochentags',
+  '(?:geçen|gelecek|önümüzdeki|sonraki|önceki|ertesi|öbür|ilk|son) (?:sabah|akşam|gece|gün|hafta|ay|yıl|sene)|bu (?:hafta|ay|yıl|sene)|haftaya|seneye|hafta ?(?:son(?:u|ları)\\p{L}*|içi)',
+  '(?:in|vor) (?:\\S+ ){0,3}(?:days?|weeks?|months?|years?|tagen?|wochen?|monat(?:en)?|jahr(?:en)?)|ago|(?:days?|weeks?|months?|years?) (?:from|later)',
+  '(?:tage?|wochen?|monate?|jahre?) später|(?:gün|hafta|ay|yıl|sene) (?:önce|sonra)|kw ?\\d+',
+  `end of (?:the )?(?:week|month|year)|ende des (?:monats|jahres)|(?:monats|jahres)ende|(?:ay|yıl) sonu\\p{L}*`,
+  `(?:in|im|early|mid|late|anfang|mitte|ende|end of) (?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)}) ayı\\p{L}*|january|february|october|november|december|januar|februar|oktober|dezember|şubat|ağustos`,
+  `\\d{1,2}(?:st|nd|rd|th|\\.)? (?:of )?(?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)})\\.? (?:\\d{1,2}(?:st|nd|rd|th)?,? )?(?:19|20)\\d\\d`,
+  '\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}(?<mark>[-/.])\\d{1,2}\\k<mark>\\d{2,4}|\\d{1,2}\\.\\d{1,2}\\.',
+  "(?:(?:on|am|den) (?:the )?\\d{1,2}(?:st|nd|rd|th|\\.)|the \\d{1,2}th)(?! (?:floor|level|street|avenue|stock|etage|gleis))|[0-3]?\\d(?:st|nd|rd|th)(?= (?:at )?\\d)",
+  "(?:ayın )?\\d{1,2}['’]\\p{L}{1,2}nd[ae]|ayın \\d{1,2}['’]\\p{L}+|(?:pazartesi|salı|çarşamba|perşembe|cumartesi|cuma|yarın)(?:y?[ae]|k[ıi]|[dt][ae]n?|n[ıi]n)",
+  `${anyOf(WEEKDAYS)}|\\p{L}*(?:${GERMAN_DAYS})\\p{L}*|(?<=^)(?:${anyOf(WEEKDAYS)}|tomorrow)['’]s|so (?:um|gegen) \\d+`,
+].join('|');
+const OTHER_DAY = new RegExp(`${BEGIN}(?:${OTHER_DAYS})${END}`, 'u');
+/** "Do Elternabend 19 Uhr" is on a Thursday, though only the reader can tell. "Do homework 18:00" is not. */
+const LONELY_SHORT_DAY = /(?<!\S)(?:(?:So|Mo|Di|Mi|Do|Sa)\.?|Fr)\s+\p{Lu}|^(?:[Mm]o|[Dd]i|[Mm]i|[Ff]r|[Ss]at?|[Ss]un)\s+\p{L}|^(?:so|do)\s.*\suhr/u;
+const SAYS_TODAY = new RegExp(`${BEGIN}(?:tonight|akşama|aksama|(?:this|bu)\\s+(?:${anyOf(PARTS)}))${END}`, 'u');
 
 /** The "am" in "um 7 am Bahnhof" is German, and an "on". */
 const GERMAN_AM = new RegExp(
@@ -865,6 +897,11 @@ function readDuration(reading: Reading): number | null {
   return null;
 }
 
+/** Whether the text names a day that was not understood. "Christmas dinner tonight" is today all the same. */
+function namesOtherDay({ text, lower }: Reading): boolean {
+  return (OTHER_DAY.test(lower) || LONELY_SHORT_DAY.test(text)) && !SAYS_TODAY.test(lower);
+}
+
 export function parseQuickAdd(input: string, options: QuickAddOptions = {}): EventDraft {
   const text = input.trim();
   const offset = options.utcOffsetMinutes ?? 0;
@@ -878,7 +915,8 @@ export function parseQuickAdd(input: string, options: QuickAddOptions = {}): Eve
   const part = readPart(reading, day);
   times ??= readLooseTimes(reading, day !== null || part !== null) ?? readLooseHour(reading, day, part);
 
-  if (!times && !day && !part) {
+  // A time without a day is the next such time. "Dentist yesterday 3pm" is not.
+  if (!day && ((!times && !part) || namesOtherDay(reading))) {
     return { title: text, startsAt: null, endsAt: null, allDay: false, location: null, confidence: 'none', matched: [] };
   }
 

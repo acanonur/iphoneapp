@@ -55,7 +55,22 @@ describe('what stays a to-do, with every word', () => {
       'öğle yemeği', 'akşam yemeği yap', 'sabah koşusu', 'Mittag kochen', 'zu Abend essen', 'früh aufstehen', 'guten Morgen',
       'jeden Morgen Tabletten', 'water plants every morning',
     ],
-    'days gone by': ['Fotos 20.08.2019 sortieren', 'Oma 2.10.45', 'renew passport 2025', 'yesterday'],
+    'days gone by': [
+      'Fotos 20.08.2019 sortieren', 'Oma 2.10.45', 'renew passport 2025', 'yesterday', 'dentist yesterday 3pm', 'Zahnarzt gestern 15 Uhr',
+      'dün 15:00 dişçi', 'dün akşam yemek', 'dinner last night 8pm', 'call last monday 10am', 'letzten Freitag 20 Uhr Essen',
+      'geçen cuma 20:00 yemek', 'two days ago 3pm', 'vor 2 Tagen um 15 Uhr', 'iki gün önce 15:00', 'concert 20.12.2026 20:00',
+      'photo 2019-12-24 18:30', 'concert december 20, 2026 8pm',
+    ],
+    'days it does not look up, with a time': [
+      'dentist next week at 10', 'nächste Woche 10 Uhr Zahnarzt', 'haftaya saat 10 diş', 'football this weekend 10am',
+      'am Wochenende um 10 Fußball', 'hafta sonu 10:00 maç', 'christmas eve 6pm church', "new year's eve 8pm party", 'easter lunch 1pm',
+      'Heiligabend 18 Uhr Kirche', 'Silvesterparty 20 Uhr', 'Rosenmontag 14 Uhr Umzug', 'yılbaşı 20:00 parti', 'dentist in 3 months 10am',
+      'Zahnarzt im Januar 10 Uhr', 'dentist 31 april 10am', 'dentist 24th 3pm', 'am 5. Zahnarzt 9 Uhr', "24'ünde 10:00 diş",
+      "friday's meeting 10am", 'cumaya 15:00 dişçi', 'every weekday 7am run',
+    ],
+    'short days with something else than a time behind them': [
+      'Do Elternabend 19 Uhr', 'Mi Schwimmen 17 Uhr', 'mi schwimmen 17 uhr', 'Sat dinner 8pm', 'Fr so um 8 Kino', 'Oma so um 15',
+    ],
     'too vague': [
       'weekend trip', 'next week dentist', 'christmas', 'in march', 'renew passport before march', 'water plants every day', 'lunch 12-13',
       'kahve 3te', 'be home by 6', "saat 5'e kadar bitir", '2 saat sonra çay', 'ring the bell at Trattoria',
@@ -89,6 +104,25 @@ describe('times', () => {
       'saat 10 gibi ara': 'ara | Tue 22 Dec 10:00-11:00',
       'meet Ben around 5pm': 'meet Ben | Tue 22 Dec 17:00-18:00',
       '2 pm': '2 pm | Tue 22 Dec 14:00-15:00',
+    });
+  });
+
+  it('means the next such time where the text names no other day', () => {
+    check({
+      'christmas party tonight at 8': 'christmas party | Tue 22 Dec 20:00-21:00',
+      'christmas shopping 10am': 'christmas shopping | Tue 22 Dec 10:00-11:00',
+      'friday christmas dinner 6pm': 'christmas dinner | Fri 25 Dec 18:00-19:00',
+      'last train 23:45': 'last train | Tue 22 Dec 23:45-00:45',
+      'nächster Bus 10:15': 'nächster Bus | Tue 22 Dec 10:15-11:15',
+      "prepare tomorrow's lunch 3pm": "prepare tomorrow's lunch | Tue 22 Dec 15:00-16:00",
+      "Mia's 3rd birthday 3pm": "Mia's 3rd birthday | Tue 22 Dec 15:00-16:00",
+      'meet on the 2nd floor 9am': 'meet on the 2nd floor | Tue 22 Dec 09:00-10:00',
+      'every day 8am pills': 'every day pills | Wed 23 Dec 08:00-09:00',
+      'Wochenendeinkauf 10 Uhr': 'Wochenendeinkauf | Tue 22 Dec 10:00-11:00',
+      'Dünger kaufen 10 Uhr': 'Dünger kaufen | Tue 22 Dec 10:00-11:00',
+      'Fr. Müller um 10': 'Fr. Müller | Tue 22 Dec 10:00-11:00',
+      'Do homework 18:00': 'Do homework | Tue 22 Dec 18:00-19:00',
+      'doğum günü 15:00': 'doğum günü | Tue 22 Dec 15:00-16:00',
     });
   });
 
