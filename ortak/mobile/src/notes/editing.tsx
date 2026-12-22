@@ -37,7 +37,6 @@ export function useNoteEditor(projectId: string, note: NoteItem | undefined): No
   const save = useCallback(() => {
     clearTimeout(timer.current);
     const saved = id && (projects.get(projectId)?.entities.notes[id] as unknown as NoteItem | undefined);
-    // Deleted from under us, it is not coming back because of a last word.
     if (!saved) return;
     // Also when they have taken back what they typed: others may have written meanwhile.
     const next = { title: title.settle(saved.title), body: body.settle(saved.body) };
@@ -75,6 +74,13 @@ export function useNoteEditor(projectId: string, note: NoteItem | undefined): No
     },
     [id, projectId, save],
   );
+
+  // Nor does somebody else who deletes it meanwhile.
+  useEffect(() => {
+    if (!id) return;
+    projects.openNotes.set(id, save);
+    return () => void projects.openNotes.delete(id);
+  }, [id, save]);
 
   return { title, body, onTyped };
 }

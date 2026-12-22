@@ -238,9 +238,10 @@ function withEdits(
     const before = live[id];
     if (!before) continue;
     delete live[id];
+    if (!project.share) continue;
+    if (kind === 'notes' && !queue[id]) noteOrigins[id] = before;
     // A tombstone, so the other phones hear about it. It carries no content.
-    if (project.share) queue[id] = { id, updatedAt: stamp(before), deleted: true };
-    if (kind === 'notes') delete noteOrigins[id];
+    queue[id] = { id, updatedAt: stamp(before), deleted: true };
   }
 
   return {
@@ -311,7 +312,7 @@ function withoutBatch(project: Project, batch: Batch, answer: PushAnswer): Proje
       if (queue[id]?.updatedAt === batch.sent.get(`${kind}:${id}`)) {
         delete queue[id];
         if (kind === 'notes') delete noteOrigins[id];
-      } else if (kind === 'notes' && !queue[id]?.deleted && answer.applied.notes?.includes(id)) {
+      } else if (kind === 'notes' && answer.applied.notes?.includes(id)) {
         // The newer version was made from the one that is there now.
         noteOrigins[id] = row;
       }
@@ -361,6 +362,35 @@ function withBothChanges(
   return { ...withinLimits('notes', both), updatedAt: Math.max(ours.updatedAt, theirs.updatedAt + 1) };
 }
 
+/**
+ * Whether a note is gone that one person has deleted and another has changed.
+ *
+ * The later of the two counts, as it does everywhere else. But nobody deletes
+ * words they have not seen: with new ones in it, a note stays.
+ */
+function isGone(origin: ProjectRecord | undefined, deleted: ProjectRecord, changed: ProjectRecord): boolean {
+  const hasNewWords = origin && !same([origin.title, origin.body], [changed.title, changed.body]);
+  return !hasNewWords && deleted.updatedAt > changed.updatedAt;
+}
+
+/**
+ * What is left to send of a note that was changed or deleted here, now that
+ * there is news of it. Null if that is all there is to it.
+ */
+function afterNews(
+  origin: ProjectRecord | undefined,
+  ours: ProjectRecord,
+  theirs: ProjectRecord,
+): ProjectRecord | null {
+  if (ours.deleted) return !theirs.deleted && isGone(origin, ours, theirs) ? ours : null;
+  if (theirs.deleted) {
+    if (isGone(origin, theirs, ours)) return null;
+    return { ...ours, rev: theirs.rev, updatedAt: Math.max(ours.updatedAt, theirs.updatedAt + 1) };
+  }
+  // What is older than that cannot have been made from it.
+  return withBothChanges(origin && origin.updatedAt <= theirs.updatedAt ? origin : undefined, ours, theirs);
+}
+
 /** The kinds of records that are in a ledger, and gone when it is. */
 const IN_A_LEDGER: readonly EntityKind[] = ['tripMembers', 'expenses', 'settlements'];
 
@@ -387,14 +417,14 @@ function withNews(project: Project & { share: Share }, answer: PullAnswer, unans
 
       const isOurs = kind === 'notes' && unanswered.includes(row);
       const hasArrived = isOurs && queued?.updatedAt === row.updatedAt;
-      if (kind === 'notes' && queued && !queued.deleted && !row.deleted && !hasArrived) {
+      if (kind === 'notes' && queued && !hasArrived) {
         const origin = isOurs ? row : noteOrigins[row.id];
-        // What is older than that cannot have been made from it.
-        const common = origin && origin.updatedAt <= row.updatedAt ? origin : undefined;
-        const both = withBothChanges(common, queued, row);
-        if (both) {
-          live[row.id] = queue[row.id] = both;
-          noteOrigins[row.id] = row;
+        const left = afterNews(origin, queued, row);
+        if (left) {
+          queue[row.id] = left;
+          if (!left.deleted) live[row.id] = left;
+          // Deleted or not, what they have in common is what was in it before.
+          noteOrigins[row.id] = row.deleted ? { ...row, ...origin, updatedAt: row.updatedAt } : row;
           continue;
         }
       } else if (queued && queued.updatedAt > row.updatedAt) {
@@ -584,6 +614,8 @@ export class Projects {
   private readonly sharing = new Map<string, Promise<void>>();
   private readonly joining = new Map<string, Promise<Project>>();
   private readonly unanswered = new Map<string, SentNotes>();
+  /** The notes that are open on this phone, and how to save what was just typed in them. */
+  readonly openNotes = new Map<string, () => void>();
 
   private readonly clients = new Map<string, ProjectClient>();
   private readonly phoneArchive: PhoneArchive;
@@ -1270,6 +1302,8 @@ export class Projects {
       // A server from before this was part of every answer has to be asked.
       const news = answer.space ? answer : { ...answer, ...(await client.me()), rev: answer.rev };
 
+      // Whoever has deleted a note cannot have seen what is being typed in it here.
+      for (const note of news.changes.notes ?? []) if (note.deleted) this.openNotes.get(String(note.id))?.();
       const project = this.byId.get(id);
       if (!project || !isShared(project)) return;
       if (answer.rev < since) {

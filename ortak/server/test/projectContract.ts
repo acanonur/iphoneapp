@@ -202,11 +202,32 @@ export function projectContract(host: HostUnderTest): void {
       const twin = { ...both, body: 'Tent, 2 people, hats, keys', basedOn: second.updatedAt };
       expect((await push(ada, { notes: [twin] })).body).toMatchObject({ applied: {}, conflicts: { notes: ['n1'] } });
 
-      // One that was deleted meanwhile is there again, as it always was.
-      await push(ada, { notes: [{ id: 'n1', updatedAt: tick(), deleted: true }] });
-      const late = { ...note('n1', 'Packing', 'Tent, 3 people'), basedOn: both.updatedAt };
-      expect((await push(deniz, { notes: [late] })).body.applied).toEqual({ notes: ['n1'] });
-      expect((await pull(ada)).changes.notes).toMatchObject([{ body: 'Tent, 3 people', deleted: false }]);
+    });
+
+    it('deletes a note only the way it was, and brings it back only for whoever knows', async () => {
+      const ada = await start();
+      const deniz = await join(ada.code);
+      const first = note('n1', 'Packing', 'Tent');
+      const second = { ...note('n1', 'Packing', 'Tent, hats'), basedOn: first.updatedAt };
+      await push(ada, { notes: [first] });
+      await push(deniz, { notes: [second] });
+
+      const deleted = (basedOn: number) => ({ id: 'n1', updatedAt: tick(), deleted: true, basedOn });
+      expect((await push(ada, { notes: [deleted(first.updatedAt)] })).body).toMatchObject({
+        applied: {}, stale: {}, conflicts: { notes: ['n1'] },
+      });
+      const gone = deleted(second.updatedAt);
+      expect((await push(ada, { notes: [gone] })).body).toMatchObject({ applied: { notes: ['n1'] }, conflicts: {} });
+      // Two people can delete the same note.
+      expect((await push(deniz, { notes: [deleted(first.updatedAt)] })).body.conflicts).toEqual({});
+
+      const late = { ...note('n1', 'Packing', 'Tent, keys'), basedOn: second.updatedAt };
+      expect((await push(deniz, { notes: [late] })).body).toMatchObject({
+        applied: {}, stale: {}, conflicts: { notes: ['n1'] },
+      });
+      const { updatedAt: basedOn } = (await pull(deniz)).changes.notes[0];
+      expect((await push(deniz, { notes: [{ ...late, updatedAt: tick(), basedOn }] })).body.applied).toEqual({ notes: ['n1'] });
+      expect((await pull(ada)).changes.notes).toMatchObject([{ body: 'Tent, keys', deleted: false }]);
     });
 
     it('does not make anyone pull for a push that changed nothing', async () => {

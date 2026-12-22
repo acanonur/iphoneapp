@@ -365,7 +365,7 @@ export class SyncEngine {
           }
 
           const { basedOn } = raw as { basedOn?: unknown };
-          const isAnother = existing && !existing.deleted && basedOn !== existing.updated_at;
+          const isAnother = existing && !(existing.deleted && parsed.deleted) && basedOn !== existing.updated_at;
           if (basedOn !== undefined && isAnother && !this.isStored(kind, parsed)) {
             conflictIds.push(parsed.id);
             continue;

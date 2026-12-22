@@ -246,7 +246,8 @@ Turkish.
 - **Conflicts** resolve last-writer-wins on the timestamp of the device that
   made the edit, with tombstones so deletions actually propagate. The text of a
   note is put together line by line instead, so that two people who write in it
-  at the same time both keep their lines.
+  at the same time both keep their lines. And nobody can delete words in a note
+  that they have not seen yet: it stays, with the new words in it.
 - **Realtime** is just a nudge over a WebSocket ("the project is at revision N") —
   the data still moves through the normal pull. Losing the socket is a non-event.
 - **Two hosts, one set of rules.** What a shared project does is written once, in

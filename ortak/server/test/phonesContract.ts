@@ -547,6 +547,85 @@ export function phonesContract(server: { url: () => string }): void {
       }
     });
 
+    it('deletes no words that whoever deletes it has not seen', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: '', body: '' });
+      await settle(ada, deniz);
+      deniz.edit('notes', { id: 'n1', title: 'Packing', body: 'Passports' });
+      await deniz.sync();
+
+      // She puts it away again as an empty note, which deletes it.
+      ada.erase('notes', 'n1');
+      await settle(ada, deniz);
+      for (const phone of [ada, deniz]) {
+        expect(phone.active.entities.notes.n1).toMatchObject({ title: 'Packing', body: 'Passports' });
+        expect(pendingCount(phone.active)).toBe(0);
+      }
+
+      // Now she has seen them.
+      ada.erase('notes', 'n1');
+      await settle(ada, deniz);
+      expect([ada.note('n1'), deniz.note('n1')]).toEqual([undefined, undefined]);
+    });
+
+    it.each([
+      ['not sent yet', (phone: Phone) => phone.edit('notes', { id: 'n1', body: 'Tent\nPassports' })],
+      [
+        'only just typed',
+        (phone: Phone) =>
+          void phone.projects.openNotes.set('n1', () => phone.edit('notes', { id: 'n1', body: 'Tent\nPassports' })),
+      ],
+    ])('keeps a note that is deleted while there are words in it that are %s', async (_, write) => {
+      const { ada, deniz } = await together();
+      const ece = await buy();
+      await join(ece, ada.active.share!.inviteCode, 'Ece');
+      ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Tent' });
+      await settle(ada, deniz, ece);
+
+      write(deniz);
+      ece.edit('notes', { id: 'n1', body: 'Tent\nHats' });
+      ada.erase('notes', 'n1');
+      await settle(ada, deniz, ece, ada, deniz);
+      for (const phone of [ada, deniz, ece]) {
+        expect(phone.active.entities.notes.n1).toMatchObject({ title: 'Packing', deleted: false });
+        expect(String(phone.note('n1')).split('\n').sort()).toEqual(['Hats', 'Passports', 'Tent']);
+        expect(pendingCount(phone.active)).toBe(0);
+      }
+    });
+
+    it('lets the later of the two count where there are no new words', async () => {
+      const { ada, deniz } = await together();
+      const real = Date.now;
+      const after = (seconds: number, act: () => void): void => {
+        Date.now = () => real() + seconds * 1000;
+        act();
+        Date.now = real;
+      };
+      for (const id of ['pinned first', 'deleted first', 'deleted by both', 'arrived unheard']) {
+        ada.edit('notes', { id: id.replaceAll(' ', '-'), title: id, body: 'Tent' });
+      }
+      await settle(ada, deniz);
+
+      ada.edit('notes', { id: 'arrived-unheard', body: 'Tent\nHats' });
+      ada.reception.beforePushArrives = () => {
+        throw new ApiError('No reception', 0);
+      };
+      await ada.sync();
+      ada.reception.beforePushArrives = () => undefined;
+
+      after(1, () => deniz.edit('notes', { id: 'pinned-first', pinned: true }));
+      after(3, () => deniz.edit('notes', { id: 'deleted-first', pinned: true }));
+      after(2, () => {
+        for (const id of ['pinned-first', 'deleted-first', 'deleted-by-both', 'arrived-unheard']) ada.erase('notes', id);
+      });
+      after(3, () => deniz.erase('notes', 'deleted-by-both'));
+      await settle(deniz, ada, deniz);
+      for (const phone of [ada, deniz]) {
+        expect(phone.titles('notes')).toEqual(['deleted first']);
+        expect(pendingCount(phone.active)).toBe(0);
+      }
+    });
+
     it('clears away a ledger with all that is in it', async () => {
       const { ada, deniz } = await together();
       const expense = (id: string) => ({
