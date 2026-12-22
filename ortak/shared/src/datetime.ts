@@ -161,7 +161,7 @@ const ABOUT = `(?:\\s+(?:gibi|civarı(?:nda)?|sularında)${END})?`;
 /** 9, 9:30, 9.30, 9pm, 9 Uhr, 9 Uhr 30. */
 const clock = (n: 1 | 2): string =>
   `(?<hour${n}>\\d{1,2})(?:(?<point${n}>[:.])(?<minute${n}>[0-5]\\d)|(?!/\\d))(?!\\d|[:.,]\\d)` +
-  `(?:\\s*(?<mark${n}>am|pm|a\\.m\\.?|p\\.m\\.?|öö|ös|uhr(?:\\s+(?:15|30|45)(?!\\d|[:.]\\d))?|(?<=:\\d\\d\\s*)h(?:rs?)?)${END})?`;
+  `(?:\\s*(?<mark${n}>am|pm|a\\.m\\.?|p\\.m\\.?|öö|ös|uhr(?:\\s+(?:15|30|45)(?!\\d|[:./]\\d|[\\s.-]*(?:${anyOf(MONTHS)})(?!\\p{L})))?|(?<=:\\d\\d\\s*)h(?:rs?)?)${END})?`;
 
 const CLOCK_RANGE = new RegExp(
   `${NUMBER}(?:(?<lead>from|von|between|zwischen|at|um|saat)\\s+)?${clock(1)}\\s*` +
@@ -235,7 +235,7 @@ const DAY_WORD = new RegExp(
     `|in\\s+(?<count>${MANY})\\s+(?:(?<days>days?|tagen?)|weeks?|wochen?)${END}(?!\\s+(?:or|oder)\\s)(?:['’]?\\s+time(?!\\s+to)${END})?` +
     `|(?<count2>${MANY})\\s+(?:(?<days2>gün)|hafta)\\s+sonra${END}` +
     `|(?:(?:in\\s+der\\s+)?(?<week>${NEXT_WEEK})\\s+(?:on\\s+|am\\s+)?)?(?<weekday>${anyOf(ALL_WEEKDAYS)})` +
-    `(?:(?<always>s|ları|leri|\\s+günleri)${END}|(?:\\s+günü(?:ne)?)?${END}(?:\\.(?=\\s|$))?(?:\\s+(?:of\\s+|(?:in\\s+)?der\\s+)?(?<week2>${NEXT_WEEK})${END})?|(?=(?:${JOINED_PARTS})${END})))`,
+    `(?:(?<always>s|ları|leri|\\s+günleri)${END}|(?:\\s+günü(?:ne)?)?${END}(?:\\.(?=[\\s,]|$))?(?:\\s+(?:of\\s+|(?:in\\s+)?der\\s+)?(?<week2>${NEXT_WEEK})${END})?|(?=(?:${JOINED_PARTS})${END})))`,
   'gu',
 );
 const A_WEEKDAY = new RegExp(`${BEGIN}(?:${anyOf(WEEKDAYS)})${END}`, 'u');
@@ -250,16 +250,16 @@ const NUMERIC_DATE = new RegExp(
 );
 const YEAR = '(?:\\s*,?\\s*(?<year>\\d{4})(?![\\d:.]\\d|\\d))?';
 const NTH = '(?:\\.|st|nd|rd|th)?';
-/** 16 august, 16. August, 3-5 january, from the 3rd to the 5th of january. */
+/** 16 august, 16. August, 16-Aug-2027, 3-5 january, from the 3rd to the 5th of january. */
 const DAY_AND_MONTH = new RegExp(
-  `${NUMBER}(?:(?<first>\\d{1,2})${NTH}\\s*(?:${DASH}|[/&]|to|bis|and|und|ve|ile|ila)\\s*(?:(?:the|zum|dem|den)\\s+)?)?(?<day>\\d{1,2})${NTH}\\s*(?:of\\s+)?(?<month>${anyOf(MONTHS)})(?:['’](?:de|da|te|ta))?${END}(?:\\.(?=\\s|$))?${YEAR}`,
+  `${NUMBER}(?:(?<first>\\d{1,2})${NTH}\\s*(?:${DASH}|[/&]|to|bis|and|und|ve|ile|ila)\\s*(?:(?:the|zum|dem|den)\\s+)?)?(?<day>\\d{1,2})(?:${NTH}\\s*(?:of\\s+)?|-)(?<month>${anyOf(MONTHS)})(?:['’](?:de|da|te|ta))?${END}(?:\\.(?=[\\s,]|$))?(?:-(?=\\d{4}))?${YEAR}`,
   'gu',
 );
 /** august 16, which only English says: in Turkish and German the number would count what comes next. */
 const ENGLISH_MONTHS = 'january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept?|october|oct|november|nov|december|dec';
 const MONTH_AND_DAY = new RegExp(
   `${BEGIN}(?<month>${ENGLISH_MONTHS})\\.?\\s+` +
-    `(?<day>\\d{1,2})(?:st|nd|rd|th)?${END}(?!\\d|[:.]\\d)(?:\\s*(?:${DASH}|/|to|through|thru)\\s*(?<last>\\d{1,2})(?!\\d|[:.]\\d))?${YEAR}`,
+    `(?<day>\\d{1,2})(?:st|nd|rd|th)?${END}(?!\\d|[:.]\\d)(?:\\s*(?:${DASH}|/|to|through|thru)\\s*(?<last>\\d{1,2})(?!\\d|[:.]\\d|${NTH}\\s*(?:of\\s+)?(?:${anyOf(MONTHS)})${END}))?${YEAR}`,
   'gu',
 );
 /** "from 3 to 10 january" counts days. In "from 9 to 5 january 14" the month has a day of its own. */
@@ -295,7 +295,7 @@ const SHORT_DAY_LEADS = leads(`${WEEKDAY_LEADS}|wochen?`);
  * friday". A plan has no place for that, so it stays in the title, date and all.
  */
 const TELLING = new RegExp(
-  `${BEGIN}(?:(?:by|for|to|until|till|through|thru|before|after|from|about|due|starting|every|every other|each|bis|bis zum|zum|vor|nach|ab|von|vom|für|fuer|jeden|jede|jedes|her|and|und|ve|or|oder|veya)\\s+(?:(?:the|den|dem|der|next|nächsten|kommenden|this|diesen)\\s+)?|(?:${anyOf(ALL_WEEKDAYS)})\\s*[/&+]\\s*)$`,
+  `${BEGIN}(?:(?:by|for|to|until|till|through|thru|before|after|from|about|due|starting|every|every other|each|bis|bis zum|zum|vor|nach|ab|von|vom|für|fuer|jeden|jede|jedes|her|and|und|ve|or|oder|veya)\\s+(?:(?:the|den|dem|der|next|nächsten|kommenden|this|diesen)\\s+)?)$`,
   'u',
 );
 const TELLING_BEHIND = new RegExp(`^\\s+(?:kadar|önce|sonra|itibaren)${END}`, 'u');
@@ -304,10 +304,12 @@ const JOINT = `(?:[/&+,]|${UNTIL}|(?:and|und|ve|or|oder|veya|ile)(?=\\s))`;
 const AND_THEN = new RegExp(`^\\s*${JOINT}\\s*(?:(?:zum|the|de[rnm])\\s+)?`, 'u');
 /** "friday and saturday", "24.12.-27.12.", "8:00 and 20:00": a plan has one of them, the title says the rest. */
 const MORE_DAYS = new RegExp(
-  `${AND_THEN.source}(?:(?:${anyOf(ALL_WEEKDAYS)}|${anyOf(RELATIVE_DAYS)})${END}|\\d{1,2}[./]\\d|\\d{1,2}${NTH}\\s*(?:of\\s+)?(?:${anyOf(MONTHS)})${END}|(?:${ENGLISH_MONTHS})\\s+\\d)`,
+  `${AND_THEN.source}(?:(?:${anyOf(ALL_WEEKDAYS)}|${anyOf(RELATIVE_DAYS)})${END}|\\d{1,2}(?:\\.(?:0?[1-9]|1[0-2])(?!\\d)|/\\d)|\\d{1,2}${NTH}\\s*(?:of\\s+)?(?:${anyOf(MONTHS)})${END}|(?:${ENGLISH_MONTHS})\\s+\\d)`,
   'u',
 );
-const MORE_TIMES = new RegExp(`^\\s*${JOINT}\\s*\\d{1,2}(?:[:.]\\d\\d|\\s*(?:am|pm|uhr)${END})`, 'u');
+/** "Mo, Mi, " and "Di/", in front of the day that has the time behind it. */
+const DAYS_BEFORE = new RegExp(`${BEGIN}(?:${anyOf(ALL_WEEKDAYS)})\\.?\\s*(?:[/&+,]|${DASH})\\s*$`, 'u');
+const MORE_TIMES = new RegExp(`^\\s*${JOINT}\\s*\\d{1,2}(?:[:.]\\d\\d(?!\\.?\\d)|\\s*(?:am|pm|uhr)${END})`, 'u');
 /** All there may be between two things that belong together: "friday at 9.30", "8 in the evening". */
 const NOTHING_MUCH = /^(?:[\s,;:()–—-]|(?:on|at|am|um|the|in|de[rnm]|this|bu|saat|gegen|from|von|around)(?=\s))*$/;
 
@@ -351,7 +353,7 @@ const OTHER_WEEK = new RegExp(`${BEGIN}(?:${OTHER_WEEKS})${END}`, 'u');
 /** What can only be a date, whether it is still to come, long gone, or does not exist. */
 const DATES = [
   `\\d{1,2}(?:st|nd|rd|th|\\.)? (?:of )?(?:${anyOf(MONTHS)})|(?:${anyOf(MONTHS)})\\.? (?:\\d{1,2}(?:st|nd|rd|th)?,? )?(?:19|20)\\d\\d`,
-  '(?:january|february|october|november|december|feb|oct|nov|dec)\\.? \\d{1,2}(?:st|nd|rd|th)?',
+  `(?:${ENGLISH_MONTHS})\\.? \\d{1,2}(?:st|nd|rd|th)?(?!(?: ?${DASH} ?\\d{1,2})?(?:[:.]\\d| ?(?:[ap]\\.?m|uhr|${UNITS})(?!\\p{L})))`,
   '\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}(?<mark>[-/.])\\d{1,2}\\k<mark>\\d{2,4}|\\d{1,2}\\.(?:0?[1-9]|1[0-2])\\.',
 ].join('|');
 /** "monday 21/12/2026", "Fri Jan 15" and "friday the 13th": the date tells which one it is. */
@@ -383,6 +385,7 @@ const OTHER_DAYS = [
   "(?:(?:on|am|den) (?:the )?\\d{1,2}(?:st|nd|rd|th|\\.)|the \\d{1,2}th)(?! (?:floor|level|street|avenue|stock|etage|gleis))|[0-3]?\\d(?:st|nd|rd|th)(?= (?:at )?\\d)",
   "(?:ayın )?\\d{1,2}['’]\\p{L}{1,2}nd[ae]|ayın \\d{1,2}['’]\\p{L}+|(?:pazartesi|salı|çarşamba|perşembe|cumartesi|cuma|yarın)(?:y?[ae]|k[ıi]|[dt][ae]n?|n[ıi]n)",
   `${anyOf(WEEKDAYS)}|(?!morgen)(?:${anyOf(RELATIVE_DAYS)})|\\p{L}*(?:${GERMAN_DAYS})\\p{L}*|(?<=^)(?:${anyOf(WEEKDAYS)}|tomorrow)['’]s|so (?:um|gegen) \\d+`,
+  `(?:${anyOf(SHORT_WEEKDAYS)})\\.?\\s*(?:[/&+,]|${DASH}|und|bis|and|ve)\\s*(?:${anyOf(SHORT_WEEKDAYS)})`,
 ].join('|');
 const OTHER_DAY = new RegExp(`${BEGIN}(?:${OTHER_DAYS})${END}`, 'u');
 /** "Do Elternabend 19 Uhr" is on a Thursday, though only the reader can tell. "Do homework 18:00" is not. */
@@ -853,7 +856,7 @@ function* dayWords(reading: Reading, today: number): Generator<DayWord> {
       }
     }
     const isDescribing = TURKISH_DAYS.test(name!) && !/günü/.test(reading.lower.slice(found.start, found.end)) && DESCRIBED.test(reading.after(found));
-    yield { ...found, at, kind: 'weekday', more: more || isDescribing || always !== undefined };
+    yield { ...found, at, kind: 'weekday', more: more || isDescribing || always !== undefined || DAYS_BEFORE.test(before) };
   }
 }
 
@@ -922,10 +925,13 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
   const asDate = (found: Span, at: number, more = false): FoundDay | null => {
     // "Mon 21 Dec", said on the 22nd, was yesterday and is not in a year. With "tuesday 24.12." nobody knows which one is meant.
     if (SOME_OTHER_DATE.test(reading.before(found)) || (weekdayBeside(found) ?? weekdayOf(at)) !== weekdayOf(at)) return null;
-    if (!MORE_DAYS.test(reading.after(found))) return { ...found, at, kind: 'date', more };
+    const behind = reading.after(found);
+    // In "24.12., 9.10" the first has the dot of a day, and the other is ten past nine.
+    const isTime = reading.lower[found.end - 1] === '.' && /^,\s*\d{1,2}\.\d\d(?![\d.])/.test(behind);
+    if (isTime || !MORE_DAYS.test(behind)) return { ...found, at, kind: 'date', more };
     // "21.12. - 02.01." has begun as well, because the last day comes before the next first one. And that one is no time.
-    const joint = AND_THEN.exec(reading.after(found))![0].length;
-    const last = findWrittenDate(new Reading(reading.after(found).slice(joint, joint + 40)), today, dateOrder, null);
+    const joint = AND_THEN.exec(behind)![0].length;
+    const last = findWrittenDate(new Reading(behind.slice(joint, joint + 40)), today, dateOrder, null);
     if (last && last.at < at) return null;
     return { start: found.start, end: found.end + (last?.start === 0 ? joint + last.end : 0), at, kind: 'date', more: true };
   };
@@ -959,19 +965,19 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
   for (const found of reading.all(DAY_AND_MONTH)) {
     const { first, day, month, year } = found.groups;
     const at = dayOf(year, MONTHS[month!]!, Number(first ?? day), Number(day));
-    // "28 to 2 january" begins in another month.
-    if (at === null || Number(first) > Number(day)) continue;
+    // "28 to 2 january" begins in another month, and "at 5 may I call" is no day in May.
+    if (at === null || Number(first) > Number(day) || /(?:^|\s)(?:at|@|um|saat)\s+$/.test(reading.before(found))) continue;
     return asDate(found, at, first !== undefined);
   }
 
   for (const found of reading.all(MONTH_AND_DAY)) {
     const { month, day, last, year } = found.groups;
-    // In "dec 28 - 3 jan" the other number has a month of its own.
     const at = dayOf(year, MONTHS[month!]!, Number(day), Math.max(Number(day), Number(last ?? 0)));
     if (at === null || AMOUNT.test(reading.after(found))) continue;
-    // Jan, April and June are people too: "send Jan 3 photos".
-    const isThatDay = weekdayBeside(found) === weekdayOf(at);
-    const isMeant = isThatDay || reading.isFirst(found) || reading.isLast(found) || reading.isBeside(found) || isLed(found) || year !== undefined;
+    // "send Jan 3 photos": some of them are people too, and there are three of something.
+    const isClear = !/^(?:jan|april|may|june|august)$/.test(month!) && !/^\s+\p{L}+s(?!\p{L})/u.test(reading.after(found));
+    const isWithTime = isBeforeTime(reading, found) || hourBehind(reading, found) !== null || /^\s+in the\s/.test(reading.after(found));
+    const isMeant = isClear || isWithTime || weekdayBeside(found) === weekdayOf(at) || reading.isFirst(found) || reading.isLast(found) || reading.isBeside(found) || isLed(found) || year !== undefined;
     if (isMeant || MORE_DAYS.test(reading.after(found))) return asDate(found, at, last !== undefined);
   }
 
@@ -1003,7 +1009,9 @@ function readDay(reading: Reading, today: number, dateOrder: 'dmy' | 'mdy'): Fou
     for (const found of reading.all(DAY_WORD)) {
       const weekday = ALL_WEEKDAYS[found.groups.weekday as keyof typeof ALL_WEEKDAYS];
       const isSame = weekday === undefined ? word?.start === found.start && word.at === day.at : weekday === weekdayOf(day.at);
-      if (isSame && reading.areTogether(found, day)) reading.take(found, 'weekday', day.more);
+      if (!isSame || !reading.areTogether(found, day)) continue;
+      reading.take(found, 'weekday', day.more);
+      return { ...day, start: Math.min(day.start, found.start), end: Math.max(day.end, found.end) };
     }
   }
   return day;

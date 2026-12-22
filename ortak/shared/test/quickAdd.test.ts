@@ -75,7 +75,7 @@ describe('what stays a to-do, with every word', () => {
     ],
     'days that have begun': [
       'Ben away 20-27 december', 'Ben away from dec 20 to jan 3', 'Urlaub 20.12. - 03.01.', 'Schulferien 21.12.2026 - 02.01.2027',
-      'okul tatili 20 aralık - 3 ocak', 'closed the 20th to the 27th',
+      'okul tatili 20 aralık - 3 ocak', 'closed the 20th to the 27th', 'course dec 21 - 3 jan',
     ],
     'days counted from another one': [
       '3 days before 24.12. buy gifts', 'two weeks after 3 january', 'the day before friday', 'eine Woche vor Freitag', '3 Tage nach dem 4.1.',
@@ -91,6 +91,10 @@ describe('what stays a to-do, with every word', () => {
       'Zahnarzt im Januar 10 Uhr', 'dentist 31 april 10am', 'dentist 24th 3pm', 'am 5. Zahnarzt 9 Uhr', "24'ünde 10:00 diş",
       "friday's meeting 10am", 'cumaya 15:00 dişçi', 'every weekday 7am run',
     ],
+    'months that may be a person or a verb, with a time': [
+      'dentist Jan 15 with Mia 3pm', 'flight May 5 to Berlin 7am', 'send Jan 3 photos at 5pm', 'send march 3 reports 5pm',
+      'meet at 5 may be late', 'um 5 Mai anrufen',
+    ],
     'days that go with some other week': [
       'dentist friday week', 'dentist a week on friday 9am', 'dentist two weeks from friday', 'dentist two weeks from today 10am',
       'dentist the friday after next', 'dentist the first friday in january', 'dentist friday 10am next week', 'the following friday 8pm',
@@ -102,6 +106,7 @@ describe('what stays a to-do, with every word', () => {
     ],
     'short days with something else than a time behind them': [
       'Do Elternabend 19 Uhr', 'Mi Schwimmen 17 Uhr', 'mi schwimmen 17 uhr', 'Sat dinner 8pm', 'Fr so um 8 Kino', 'Oma so um 15',
+      'Mo., Mi., Fr. Training 18:00', 'Mo/Mi/Fr Training 18:00',
     ],
     'too vague': [
       'weekend trip', 'next week dentist', 'christmas', 'in march', 'renew passport before march', 'water plants every day', 'lunch 12-13',
@@ -325,6 +330,9 @@ describe('days', () => {
       'Sat at 10 football': 'football | Sat 26 Dec 10:00-11:00',
       'party next sat at 8': 'party | Sat 02 Jan 2027 20:00-21:00',
       'dentist weds at 11': 'dentist | Wed 23 Dec 11:00-12:00',
+      'Fr., 15 Uhr Zahnarzt': 'Zahnarzt | Fri 25 Dec 15:00-16:00',
+      'Mo, Mi, Fr 18:00 Training': 'Mo, Mi, Fr Training | Fri 25 Dec 18:00-19:00',
+      'Praxis offen Mo-Fr 8-16 Uhr': 'Praxis offen Mo-Fr | Fri 25 Dec 08:00-16:00',
       'Paz saat 10 kahvaltı': 'kahvaltı | Sun 27 Dec 10:00-11:00',
       "per 9'da diş": 'diş | Thu 24 Dec 09:00-10:00',
       'dentist on the 24th at 3': 'dentist | Thu 24 Dec 15:00-16:00',
@@ -361,6 +369,32 @@ describe('days', () => {
       'Friday 25th dinner': 'dinner | Fri 25 Dec',
       'wed 2 tickets': '2 tickets | Wed 23 Dec',
       'birthday 29.2.': 'birthday | Tue 29 Feb 2028',
+      '24.12., 9.10 Zahnarzt': 'Zahnarzt | Thu 24 Dec 09:10-10:10',
+    });
+  });
+
+  it('knows them next to a time, however both are written', () => {
+    const dates = ['15.1.', '15.01.2027', '15/1', '2027-01-15', '15-Jan-2027', '15 Jan', 'January 15th, 2027', 'the 15th of January', '15. Jan.', '15 ocak'];
+    const days = ['', 'friday ', 'Fri, ', 'Fr. ', 'Fr., ', 'am Freitag, den ', 'cuma '];
+    const times = ['3pm', 'at 3', '15.00 Uhr', "saat 15:00'te"];
+    const wrong: string[] = [];
+    for (const day of days.flatMap((name) => dates.map((date) => name + date))) {
+      for (const time of times) {
+        const texts = [`${day}, ${time} dentist`, `dentist ${day} ${time}`, `${time} ${day}: dentist`, `dentist ${time}, ${day}`];
+        wrong.push(...texts.filter((text) => read(text) !== 'dentist | Fri 15 Jan 2027 15:00-16:00'));
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('knows a month from a person', () => {
+    check({
+      'dentist Jan 15 at 3 with Mia': 'dentist with Mia | Fri 15 Jan 2027 15:00-16:00',
+      'dentist jan 15 in the morning': 'dentist | Fri 15 Jan 2027 09:00-10:00',
+      'flight Mar 5 to Berlin 7am': 'flight to Berlin | Fri 05 Mar 2027 07:00-08:00',
+      'call Jan 15:30': 'call Jan | Tue 22 Dec 15:30-16:30',
+      'call Jan 3-4pm': 'call Jan | Tue 22 Dec 15:00-16:00',
+      'call Jan 3 times at 5': 'call Jan 3 times | Tue 22 Dec 17:00-18:00',
     });
   });
 
@@ -374,6 +408,7 @@ describe('days', () => {
       'Freitag, der 25. Zahnarzt': 'Zahnarzt | Fri 25 Dec',
       'am Freitag, dem 8.1., Zahnarzt 9 Uhr': 'Zahnarzt | Fri 08 Jan 2027 09:00-10:00',
       'send Jan 3 photos friday': 'send Jan 3 photos | Fri 25 Dec',
+      'meeting at 3 friday jan 15': 'meeting | Fri 15 Jan 2027 15:00-16:00',
     });
   });
 
@@ -409,6 +444,7 @@ describe('days', () => {
       'trip from 28 to 2 january': 'to-do',
       'Urlaub 28.-2.1.': 'to-do',
       // Here the month has a day of its own.
+      'course dec 23 to 3rd of january': 'course dec 23 to 3rd of january | Wed 23 Dec',
       'work from 9 to 5 dec 28': 'work | Mon 28 Dec 09:00-17:00',
       'Handwerker von 8 bis 12 am 4. Januar': 'Handwerker | Mon 04 Jan 2027 08:00-12:00',
       'um 8 bis 10 Uhr Mai anrufen': 'Mai anrufen | Wed 23 Dec 08:00-10:00',
