@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../shared/src/client.js';
 import { pendingCount } from '../../shared/src/projects.js';
 import { buildApp, type App } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
@@ -192,6 +193,29 @@ describe('a server put back from its backup', () => {
     await allSync(ada, deniz);
     for (const phone of [ada, deniz]) expect(phone.titles('tasks')).toContain('Dentist on Friday at 10');
     expect(ada.contents).toEqual(deniz.contents);
+  });
+
+  it('gets back what a phone had sent and not fetched yet', async () => {
+    await write(deniz, 'note');
+    deniz.edit('tasks', { id: 'task', title: 'Paint the kitchen', done: false });
+    await allSync(deniz, ada);
+    await backUp();
+    await goOn(ada);
+    ada.reception.beforePullArrives = () => {
+      throw new ApiError('No reception', 0);
+    };
+    ada.edit('tasks', { id: 'task', done: true });
+    ada.edit('notes', { id: 'note', body: 'Every word of it' });
+    await ada.sync();
+    expect(pendingCount(ada.active)).toBe(0);
+    await putBack();
+
+    ada.reception.beforePullArrives = () => undefined;
+    await allSync(ada, deniz);
+    for (const phone of [ada, deniz]) {
+      expect(phone.note('note')).toBe('Every word of it');
+      expect(phone.active.entities.tasks.task!.done).toBe(true);
+    }
   });
 
   it('gets back what somebody had added who only joined after the backup, once they have joined again', async () => {

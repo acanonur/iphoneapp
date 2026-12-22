@@ -325,27 +325,37 @@ function withFirstVersions(project: Project, batch: Batch): Project {
  * again would get the same answer. Except for rows that were edited again while
  * the request was on its way, because that newer version has not been sent, and
  * for notes that somebody else has changed as well.
+ *
+ * What was accepted has a revision from then on. Should the server be put back
+ * from a backup before this phone gets to fetch it, that says what is missing.
  */
 function withoutBatch(project: Project, batch: Batch, answer: PushAnswer): Project {
+  const entities = { ...project.entities };
   const pending = { ...project.pending };
   const noteOrigins = { ...project.noteOrigins };
+  const { rev } = answer;
 
   for (const [kind, rows] of Object.entries(batch.changes) as [EntityKind, ProjectRecord[]][]) {
+    const live = { ...entities[kind] };
     const queue = { ...pending[kind] };
     for (const row of rows) {
       const { id } = row;
       if (answer.conflicts?.[kind]?.includes(id)) continue;
+      const isThere = answer.applied[kind]?.includes(id) ?? false;
+      if (isThere && live[id]) live[id] = { ...live[id], rev };
       if (queue[id]?.updatedAt === batch.sent.get(`${kind}:${id}`)) {
         delete queue[id];
         if (kind === 'notes') delete noteOrigins[id];
-      } else if (kind === 'notes' && answer.applied.notes?.includes(id)) {
+      } else if (isThere) {
+        if (queue[id]) queue[id] = { ...queue[id], rev };
         // The newer version was made from the one that is there now.
-        noteOrigins[id] = row;
+        if (kind === 'notes') noteOrigins[id] = { ...row, rev };
       }
     }
+    entities[kind] = live;
     pending[kind] = queue;
   }
-  return { ...project, pending, noteOrigins };
+  return { ...project, entities, pending, noteOrigins };
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
