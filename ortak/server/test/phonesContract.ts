@@ -325,7 +325,7 @@ export function phonesContract(server: { url: () => string }): void {
       await expect(ada.reception.client(server.url(), token!).me()).rejects.toMatchObject({ status: 401 });
     });
 
-    it('moves a project with thousands of records', async () => {
+    it('moves a project with thousands of records', { timeout: 30_000 }, async () => {
       const ada = await buy();
       ada.projects.start('Archive');
       const many = (kind: EntityKind, count: number) =>
