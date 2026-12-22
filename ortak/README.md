@@ -263,7 +263,8 @@ ortak/
   cloud/     The sharing service, on Cloudflare
   server/    The same as a server of your own, Fastify + SQLite
   docs/      Building it with Xcode, and how the design maps onto the code
-  scripts/   The macOS Apple Notes script, and the one that draws the icons
+  scripts/   Copying notes to Apple Notes on a Mac, updating the code, and
+             drawing the icons
 ```
 
 ---
@@ -280,32 +281,23 @@ You need Node.js 22.16 or newer. `node -v` shows which one you have, and
 ### 1. Get the code
 
 ```bash
-git clone https://github.com/acanonur/iphoneapp.git ~/hane-app
+[ -d ~/hane-app ] || git clone https://github.com/acanonur/iphoneapp.git ~/hane-app
+cd ~/hane-app &&
+  git fetch origin HEAD &&
+  git show FETCH_HEAD:ortak/scripts/update.sh | bash
 ```
 
 This makes the folder `hane-app` in your home folder. The repository holds more
 than one app, and Hane is in `ortak/`.
 
-**If it says that the folder already exists**, you have the code. This brings it
-up to date, and keeps what you have changed yourself, such as the version number
-of the app:
+**To get a newer version later**, paste the same block again, and go through steps
+2 and 3 again. What you have changed yourself stays, such as the version number of
+the app. If something cannot stay, the block names it and says how to get it back.
 
-```bash
-cd ~/hane-app
-BRANCH=$(git branch --show-current)
-MINE=$(git stash create) &&
-  git fetch origin "$BRANCH" &&
-  git checkout -f -B "$BRANCH" FETCH_HEAD &&
-  git cherry-pick -n -m 1 -X theirs ${MINE:-HEAD}
-```
-
-Then go through steps 2 and 3 again.
-
-A version that is still being worked on has a name of its own, which git calls a
-branch. To switch to it, put that name in place of `$(git branch --show-current)`.
-If the block ends with `couldn't find remote ref` or `not a valid branch name`, the
-version you have does not have a name any more. Take the one that is above the list
-of files on [the repository's page](https://github.com/acanonur/iphoneapp).
+**If it ends with `fatal: path 'ortak/scripts/update.sh' does not exist`**, the
+version that this guide belongs to is still being worked on, and what you have now
+is an older one. Paste the block again with `claude/ikimiz-redesign` in place of
+`HEAD`. That is the name of the branch with the new version.
 
 ### 2. Put sharing online
 

@@ -29,15 +29,9 @@ On the Mac:
 
 ## Step 1 — get the code onto the Mac
 
-**Skip this if there is a folder `hane-app` in your home folder already**, for
-example because you come from the [README](../README.md#setting-it-up).
-
-```bash
-git clone https://github.com/acanonur/iphoneapp.git ~/hane-app
-```
-
-How to bring that folder up to date later, or to switch it to another version, is
-[in the README](../README.md#1-get-the-code).
+The block for this is in [step 1 of the README](../README.md#1-get-the-code). It
+makes the folder `hane-app` in your home folder, or brings the one you have up to
+date. Skip it if you have just done it there.
 
 ---
 
@@ -232,9 +226,6 @@ section again.
 - You pasted a command together with a comment after it. Anything after a `#` on
   a command line is a comment to you, but the shell passes the words as
   filenames, which is what produces that error. Paste only the command.
-
-**`destination path '/Users/you/hane-app' already exists`.** You have the code
-already. Go on with step 2.
 
 **`no such file or directory: /Users/you/hane-app/ortak/…`.** The code is not
 there yet, or it is an older version of it. See
