@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarBlock } from '../src/availability.js';
 import type { CalendarSettings } from '../src/calendarWork.js';
 import type { ProjectClient } from '../src/client.js';
-import { DeviceCopies, type CopyTarget, type FoundEntry, type PhoneCalendar } from '../src/deviceCopies.js';
+import { DeviceCopies, type CopyTarget, type FoundEntry, type PhoneCalendar, type Place } from '../src/deviceCopies.js';
 import { Documents } from '../src/documents.js';
 import { Projects, type Project } from '../src/projects.js';
 import type { EventItem, TaskItem } from '../src/types.js';
@@ -23,7 +23,8 @@ interface Entry {
 /** The calendar or reminders app of a phone, with a person who can meddle with it. */
 class App<T extends EventItem | TaskItem> implements CopyTarget<T> {
   readonly entries = new Map<string, Entry>();
-  calendars = ['home', 'work'];
+  /** By what they are called, where that is not the same as the id. */
+  calendars: (string | [id: string, name: string])[] = ['home', 'work'];
   mayUse = true;
   /** Titles this app refuses to take. */
   refuses = new Set<string>();
@@ -36,7 +37,11 @@ class App<T extends EventItem | TaskItem> implements CopyTarget<T> {
     this.calls.push('allowed');
     return this.mayUse;
   };
-  places = async (): Promise<string[]> => this.calendars;
+  places = async (): Promise<Place[]> =>
+    this.calendars.map((calendar) => {
+      const [id, name] = typeof calendar === 'string' ? [calendar, calendar] : calendar;
+      return { id, name, writable: true, hidden: false };
+    });
 
   async ours(place: string): Promise<FoundEntry[]> {
     return [...this.entries]
@@ -86,9 +91,8 @@ class CalendarApp extends App<EventItem> implements PhoneCalendar {
   /** Whether somebody who may not use it was told so, or has not asked yet. */
   saidNo = true;
   refused = async (): Promise<boolean> => !this.mayUse && this.saidNo;
-  busy = async (calendarIds: readonly string[]): Promise<CalendarBlock[] | null> => {
+  busy = async (calendarIds: readonly string[]): Promise<CalendarBlock[]> => {
     this.calls.push('busy');
-    if (!calendarIds.some((id) => this.calendars.includes(id))) return null;
     return this.busyTimes.filter((block) => calendarIds.includes(block.sourceCalendarId ?? ''));
   };
 }
@@ -273,6 +277,85 @@ describe('plans in the phone’s calendar', () => {
     plan('late', 'Added in the meantime');
     await Promise.all([first, copies.run(), copies.run(), copies.run()]);
     expect(calendar.entries.size).toBe(61);
+  });
+});
+
+describe('on a new phone where the calendars have other ids', () => {
+  let own: string;
+
+  /** Set up from a backup: Hane remembers everything, and everything is called something else. */
+  async function moveToNewPhone(calendars: [id: string, name: string][], reNumber = true): Promise<void> {
+    projects.flush();
+    const { entries } = calendar;
+    const lists = reminders.entries;
+    calendar = new CalendarApp();
+    reminders = new App<TaskItem>();
+    for (const app of [calendar, reminders]) app.calendars = calendars;
+    const idNow = new Map(calendars.map(([id, name]) => [name, id]));
+    for (const [app, before] of [[calendar, entries], [reminders, lists]] as const) {
+      for (const [nativeId, entry] of before) {
+        app.entries.set(reNumber ? `new-${nativeId}` : nativeId, { ...entry, place: idNow.get(entry.place) ?? entry.place });
+      }
+    }
+    await openApp();
+  }
+
+  beforeEach(async () => {
+    own = projects.personal.id;
+    choose(own, { calendarId: 'home', reminderListId: 'home' });
+    plan('e1', 'Dentist');
+    plan('e2', 'Dinner', 48);
+    todo('t1', 'Buy stamps');
+    await copies.run();
+  });
+
+  it.each([true, false])('goes on where it was, whether or not entries have new ids too: %s', async (reNumber) => {
+    await moveToNewPhone([['h2', 'home'], ['w2', 'work']], reNumber);
+    await copies.run();
+    expect(projects.personal.phone.settings).toMatchObject({ calendarId: 'h2', reminderListId: 'h2' });
+    projects.edit(own, 'events', [{ id: 'e1', title: 'Dentist, upstairs' }], ['e2']);
+    projects.edit(own, 'tasks', [{ id: 't1', done: true }]);
+    await copies.run();
+    expect(calendar.shows()).toEqual(['Dentist, upstairs']);
+    expect(reminders.shows()).toEqual(['Buy stamps (done)']);
+
+    choose(own, { calendarId: 'w2' });
+    await copies.run();
+    expect(calendar.shows('h2')).toEqual([]);
+    expect(calendar.shows('w2')).toEqual(['Dentist, upstairs']);
+  });
+
+  it('finds what was changed or cancelled on another phone since the backup', async () => {
+    projects.edit(own, 'events', [{ id: 'e1', title: 'Dentist, upstairs' }], ['e2']);
+    await moveToNewPhone([['h2', 'home']]);
+    await copies.run();
+    expect(calendar.shows()).toEqual(['Dentist, upstairs']);
+  });
+
+  it('asks which one it is if there are two of that name', async () => {
+    await moveToNewPhone([['h2', 'home'], ['h3', 'home']]);
+    plan('e3', 'Concert', 72);
+    await copies.run();
+    expect(copies.trouble(own, 'calendar')).toBe('gone');
+    expect(projects.personal.phone.settings.calendarId).toBe('home');
+  });
+
+  it('does not take an empty calendar for the one that was there before', async () => {
+    await moveToNewPhone([['h2', 'home']]);
+    calendar.entries.clear();
+    await copies.run();
+    choose(own, { calendarId: 'h2' });
+    await copies.run();
+    expect(calendar.shows('h2')).toEqual(['Dentist', 'Dinner']);
+  });
+
+  it('remembers a calendar by the name it has got since', async () => {
+    calendar.calendars = reminders.calendars = [['home', 'our plans'], 'work'];
+    await copies.run({ returning: true });
+    await moveToNewPhone([['h2', 'our plans'], ['h3', 'home']]);
+    for (const entry of calendar.entries.values()) entry.place = 'h2';
+    await copies.run();
+    expect(projects.personal.phone.settings.calendarId).toBe('h2');
   });
 });
 
@@ -529,6 +612,21 @@ describe('busy times', () => {
       expect(times()).toEqual([]);
     });
 
+    it('tells them when an entry was moved in the calendar, or made weekly there', async () => {
+      plan('e1', 'Our dinner', 3, id);
+      plan('e2', 'Our swimming', 5, id);
+      await copies.run();
+      entry('Our dinner').at! += 4 * HOUR;
+      const busy = calendar.busy;
+      calendar.busy = async () =>
+        (await busy([])).flatMap((block) =>
+          block.label === 'Our swimming'
+            ? [0, 7].map((days) => ({ ...block, startsAt: block.startsAt + days * DAY, endsAt: block.endsAt + days * DAY }))
+            : [block],
+        );
+      expect(await told()).toEqual([`${5 + 7 * 24}: null`, '7: null']);
+    });
+
     it('takes no appointment for a plan because it has the number of an old copy', async () => {
       plan('e1', 'Our dinner', 3, id);
       await copies.run();
@@ -540,10 +638,15 @@ describe('busy times', () => {
   it('looks again when somebody comes back, but not all the time', async () => {
     const { id } = await sharedProject();
     choose(id, { availabilityCalendarIds: ['work'] });
+    const looks = () => calendar.calls.filter((call) => call === 'busy').length;
     await copies.run();
     await copies.run();
+    expect(looks()).toBe(1);
+    // They may have been in their calendar app.
+    calendar.busyTimes = [meeting('m1', 2)];
     await copies.run({ returning: true });
-    expect(calendar.calls.filter((call) => call === 'busy')).toHaveLength(1);
+    expect(looks()).toBe(2);
+    expect(published(id)).toHaveLength(1);
   });
 
   it('takes everything back when it is switched off, and only one’s own', async () => {
@@ -588,32 +691,89 @@ describe('busy times', () => {
     expect(published(id)).toHaveLength(1);
   });
 
-  it('leaves what another phone has published to that phone', async () => {
-    const { id } = await sharedProject();
-    calendar.busyTimes = [meeting('m1', 2)];
-    choose(id, { availabilityCalendarIds: ['work'] });
-    await copies.run();
+  describe('on a new phone, set up from a backup', () => {
+    let id: string;
 
-    // Restored from a backup. Nobody has been asked yet, and the calendars have other ids.
-    calendar.mayUse = false;
-    calendar.saidNo = false;
-    copies = new DeviceCopies(projects, { calendar, reminders });
-    await copies.run();
-    calendar.mayUse = true;
-    calendar.calendars = ['its own'];
-    await copies.run();
-    expect(published(id)).toHaveLength(1);
+    beforeEach(async () => {
+      ({ id } = await sharedProject());
+      calendar.busyTimes = [meeting('m1', 2)];
+      choose(id, { availabilityCalendarIds: ['work'] });
+      await copies.run();
+      // The app starts anew there, and nobody has been asked yet.
+      calendar.mayUse = false;
+      calendar.saidNo = false;
+      copies = new DeviceCopies(projects, { calendar, reminders });
+      await copies.run();
+    });
+    afterEach(() => void vi.useRealTimers());
 
-    choose(id, { availabilityCalendarIds: [] });
-    await copies.run();
-    expect(published(id)).toEqual([]);
+    it('says so, and leaves what the old one has published for a while', async () => {
+      expect(copies.trouble(id, 'busy')).toBe('permission');
+      expect(published(id)).toHaveLength(1);
+
+      calendar.mayUse = true;
+      calendar.calendars = ['its own'];
+      await copies.run({ returning: true });
+      expect(copies.trouble(id, 'busy')).toBe('gone');
+      expect(published(id)).toHaveLength(1);
+
+      choose(id, { availabilityCalendarIds: [] });
+      await copies.run();
+      expect(copies.trouble(id, 'busy')).toBeNull();
+      expect(published(id)).toEqual([]);
+    });
+
+    it('does not let the others rely on it for good', async () => {
+      calendar.busyTimes = [];
+      projects.edit(id, 'busyBlocks', [{ ...published(id)[0]!, endsAt: Date.now() + 30 * DAY }]);
+      vi.setSystemTime(Date.now() + 1.5 * DAY);
+      await copies.run({ returning: true });
+      expect(published(id)).toHaveLength(1);
+      vi.setSystemTime(Date.now() + DAY);
+      // The app may have been closed in the meantime.
+      projects.flush();
+      await openApp();
+      await copies.run();
+      expect(published(id)).toEqual([]);
+      expect(copies.trouble(id, 'busy')).toBe('permission');
+    });
+
+    it('goes on with the calendar that has the same name', async () => {
+      calendar.mayUse = true;
+      calendar.calendars = [['new-home', 'home'], ['new-work', 'work']];
+      calendar.busyTimes = [{ ...meeting('m2', 5), sourceCalendarId: 'new-work' }];
+      await copies.run({ returning: true });
+      expect(copies.trouble(id, 'busy')).toBeNull();
+      expect(projects.get(id)!.phone.settings.availabilityCalendarIds).toEqual(['new-work']);
+      expect(published(id).map((block) => block.externalId)).toEqual(['m2']);
+    });
+
+    it('says so too if only one of several is missing, and sends the rest', async () => {
+      calendar.mayUse = true;
+      choose(id, { availabilityCalendarIds: ['work', 'home'] });
+      calendar.busyTimes = [meeting('m1', 2), { ...meeting('h1', 4), sourceCalendarId: 'home' }];
+      await copies.run();
+      expect(copies.trouble(id, 'busy')).toBeNull();
+      expect(published(id)).toHaveLength(2);
+
+      calendar.calendars = ['home'];
+      calendar.busyTimes = [{ ...meeting('h2', 6), sourceCalendarId: 'home' }];
+      const known = () => published(id).map((block) => block.externalId).sort();
+      await copies.run({ returning: true });
+      expect(copies.trouble(id, 'busy')).toBe('gone');
+      expect(known()).toEqual(['h2', 'm1']);
+      vi.setSystemTime(Date.now() + 2.5 * DAY);
+      calendar.busyTimes = [{ ...meeting('h2', 6), sourceCalendarId: 'home' }];
+      await copies.run({ returning: true });
+      expect(known()).toEqual(['h2']);
+    });
   });
 
   it('stays on the phone for a project nobody else is in', async () => {
     choose(projects.personal.id, { availabilityCalendarIds: ['work'] });
     calendar.busyTimes = [meeting('m1', 2)];
     await copies.run();
-    expect(calendar.calls).toEqual([]);
+    expect(calendar.calls).not.toContain('busy');
     expect(published(projects.personal.id)).toEqual([]);
   });
 });

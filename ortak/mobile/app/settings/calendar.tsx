@@ -19,6 +19,7 @@ import {
   phoneReminders,
   type Choice,
 } from '../../src/calendar/deviceCalendar.js';
+import { lookAgain } from '../../src/calendar/useDeviceCopies.js';
 import { projects, useStore } from '../../src/store/useStore.js';
 import { Button, Card, Divider, Muted, Row, Screen, Tag, TickBox } from '../../src/ui/components.js';
 import { CheckIcon } from '../../src/ui/icons.js';
@@ -57,6 +58,19 @@ export default function CalendarSettingsScreen() {
     }, []),
   );
 
+  async function showCalendars() {
+    if (!(await askForCalendar())) return;
+    // On a new phone, what was chosen on the old one can be found again now.
+    lookAgain();
+    setCalendars(await listCalendars());
+  }
+
+  async function showLists() {
+    if (!(await askForReminders())) return;
+    lookAgain();
+    setLists(await listReminderLists());
+  }
+
   function change(patch: Partial<CalendarSettings>) {
     const latest = projects.get(project.id);
     if (latest) projects.setOnThisPhone(project.id, { settings: { ...latest.phone.settings, ...patch } });
@@ -86,9 +100,7 @@ export default function CalendarSettingsScreen() {
         <Button
           label="Choose a calendar"
           variant="secondary"
-          onPress={async () => {
-            if (await askForCalendar()) setCalendars(await listCalendars());
-          }}
+          onPress={() => void showCalendars()}
           style={{ alignSelf: 'flex-start' }}
         />
       ) : (
@@ -135,9 +147,7 @@ export default function CalendarSettingsScreen() {
             <Button
               label="Choose calendars"
               variant="secondary"
-              onPress={async () => {
-                if (await askForCalendar()) setCalendars(await listCalendars());
-              }}
+              onPress={() => void showCalendars()}
               style={{ alignSelf: 'flex-start' }}
             />
           ) : (
@@ -212,9 +222,7 @@ export default function CalendarSettingsScreen() {
             <Button
               label="Choose a list"
               variant="secondary"
-              onPress={async () => {
-                if (await askForReminders()) setLists(await listReminderLists());
-              }}
+              onPress={() => void showLists()}
               style={{ alignSelf: 'flex-start' }}
             />
           ) : (

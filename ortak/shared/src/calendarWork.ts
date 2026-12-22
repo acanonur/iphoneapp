@@ -42,6 +42,19 @@ export const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
   reminderListId: null,
 };
 
+/**
+ * What an entry says about the record it was made from. It can be known again
+ * by that, whatever id it has.
+ */
+export interface Shown {
+  title: string;
+  /** When it begins, or is due. */
+  at: number | null;
+  /** When a plan ends. */
+  until?: number;
+  allDay?: boolean;
+}
+
 /** An entry in the phone's calendar, or a reminder, made from a record. */
 export interface DeviceCopy {
   /** The plan or to-do it was made from. */
@@ -56,6 +69,8 @@ export interface DeviceCopy {
   alarm?: number | null;
   /** Put there by somebody else's phone, in a calendar that several people use. */
   foreign?: boolean;
+  /** What it said then. */
+  was?: Shown;
 }
 
 export interface CopyWork<T> {
@@ -63,7 +78,7 @@ export interface CopyWork<T> {
     record: T;
     existing: DeviceCopy | null;
     /** What to remember about the entry once it is written. */
-    note: Omit<DeviceCopy, 'nativeId' | 'foreign'>;
+    note: Omit<DeviceCopy, 'nativeId' | 'foreign' | 'was'>;
   }[];
   /**
    * Entries that should not be there any more: their record is gone, or is
@@ -174,6 +189,49 @@ export function planHere<T extends Pick<EventItem, 'startsAt' | 'endsAt' | 'allD
   const startsAt = sameDate(plan.startsAt, deviceOffset);
   const endsAt = sameDate(plan.endsAt, deviceOffset);
   return startsAt === plan.startsAt && endsAt === plan.endsAt ? plan : { ...plan, startsAt, endsAt };
+}
+
+export const shownOfPlan = ({ title, startsAt, endsAt, allDay }: EventItem): Shown => ({
+  title,
+  at: startsAt,
+  until: endsAt,
+  ...(allDay ? { allDay } : {}),
+});
+
+/** What was put on record while the clock was perhaps that of another place. */
+export function shownHere(shown: Shown): Shown {
+  if (!shown.allDay || shown.at === null || shown.until === undefined) return shown;
+  return { ...shown, at: sameDate(shown.at, deviceOffset), until: sameDate(shown.until, deviceOffset) };
+}
+
+type Known = Pick<Shown, 'title' | 'at'>;
+
+const MINUTE_MS = 60_000;
+/** A to-do without an hour is one second past nine, and an app that shows no seconds may not keep them. */
+const minuteOf = (at: number | null): number | null => at && Math.floor(at / MINUTE_MS);
+
+/** Whether an entry says exactly this. */
+export const says = (entry: Known, shown: Known): boolean =>
+  entry.title === shown.title && minuteOf(entry.at) === minuteOf(shown.at);
+
+/** Whether it still says half of it, as after somebody has moved or renamed it by hand. */
+export const resembles = (entry: Known, shown: Known): boolean =>
+  entry.title === shown.title || minuteOf(entry.at) === minuteOf(shown.at);
+
+/** An iPhone cuts off whatever is more than four years from the beginning. */
+const SPAN_MS = 3 * 365 * DAY_MS;
+
+/** The times to ask a calendar about in order to find these, a day to spare on either side. */
+export function spansOf(plans: readonly Shown[]): { from: number; to: number }[] {
+  const spans: { from: number; to: number }[] = [];
+  for (const { at, until } of [...plans].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
+    if (at === null) continue;
+    const to = (until ?? at) + DAY_MS;
+    const last = spans.at(-1);
+    if (last && to - last.from < SPAN_MS) last.to = Math.max(last.to, to);
+    else spans.push({ from: at - DAY_MS, to });
+  }
+  return spans;
 }
 
 /** Midnight, in UTC, of the day it is on this phone at `at`. */

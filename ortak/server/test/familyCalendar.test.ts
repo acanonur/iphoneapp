@@ -10,7 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import type { CalendarSettings } from '../../shared/src/calendarWork.js';
 import { ProjectClient } from '../../shared/src/client.js';
-import { DeviceCopies, type CopyTarget, type FoundEntry, type PhoneCalendar } from '../../shared/src/deviceCopies.js';
+import {
+  DeviceCopies,
+  type CopyTarget,
+  type FoundEntry,
+  type PhoneCalendar,
+  type Place,
+} from '../../shared/src/deviceCopies.js';
 import { Documents } from '../../shared/src/documents.js';
 import { Projects } from '../../shared/src/projects.js';
 import type { EventItem, TaskItem } from '../../shared/src/types.js';
@@ -44,9 +50,10 @@ class SharedApp<T extends EventItem | TaskItem> implements CopyTarget<T> {
   }
 
   allowed = async (): Promise<boolean> => true;
-  places = async (): Promise<string[]> => ['family', 'own'];
+  places = async (): Promise<Place[]> =>
+    ['family', 'own'].map((name) => ({ id: name, name, writable: true, hidden: false }));
   refused = async (): Promise<boolean> => false;
-  busy = async (): Promise<null> => null;
+  busy = async (): Promise<[]> => [];
 
   async ours(place: string): Promise<FoundEntry[]> {
     return [...this.entries]
@@ -186,10 +193,12 @@ afterEach(async () => {
   await app.close();
 });
 
+const account = <T extends EventItem | TaskItem>(): Account<T> => ({ phones: [], removed: new Set() });
+
 /** People in one project whose phones all copy it into the family calendar. */
 async function household(...names: string[]): Promise<Phone[]> {
-  const calendars: Account<EventItem> = { phones: [], removed: new Set() };
-  const lists: Account<TaskItem> = { phones: [], removed: new Set() };
+  const calendars = account<EventItem>();
+  const lists = account<TaskItem>();
   const phones: Phone[] = [];
   for (const name of names) {
     const phone = await new Phone(name, new SharedApp(calendars), new SharedApp(lists)).open();
@@ -392,6 +401,24 @@ describe('one calendar for a family', () => {
     for (const phone of [ben, ada, ben]) await phone.lookAt();
     expect(ada.reminders.shows()).toEqual(['Buy stamps (done)']);
   });
+});
+
+it('moves entries to another calendar while the project is only just being shared', async () => {
+  const ada = await new Phone('Ada', new SharedApp(account()), new SharedApp(account())).open();
+  ada.home = ada.projects.start('Home').id;
+  ada.copyInto('family');
+  ada.plan('e1', 'Dinner');
+  await ada.copies.run();
+  let arrive = (): void => undefined;
+  ada.slowly = new Promise((resolve) => (arrive = resolve));
+  await ada.projects.share(ada.home, { serverUrl: url, userName: 'Ada' });
+  expect(ada.project.share?.rev).toBe(0);
+
+  ada.copyInto('own');
+  await ada.copies.run();
+  expect([ada.calendar.shows('family'), ada.calendar.shows('own')]).toEqual([[], ['Dinner']]);
+  arrive();
+  await ada.sync();
 });
 
 it('keeps the entries of a project while it is on its way back', async () => {

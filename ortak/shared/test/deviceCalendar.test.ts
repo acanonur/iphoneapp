@@ -5,7 +5,7 @@
 
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CALENDAR_SETTINGS, type CalendarSettings } from '../src/calendarWork.js';
+import { DEFAULT_CALENDAR_SETTINGS, shownOfPlan, type CalendarSettings } from '../src/calendarWork.js';
 import type { ProjectClient } from '../src/client.js';
 import { DeviceCopies, type CopyTarget, type PhoneCalendar } from '../src/deviceCopies.js';
 import { Documents } from '../src/documents.js';
@@ -81,7 +81,7 @@ describe.each(['ios', 'android'] as const)('plans in the calendar on %s', (os) =
     const moved = plan({ title: 'School concert', startsAt: tomorrow + 3 * DAY, endsAt: tomorrow + 4 * DAY, allDay: true });
     expect(await phoneCalendar.update(id, moved, DEFAULT_CALENDAR_SETTINGS)).toBe(true);
     expect(entry()).toMatchObject({ title: 'School concert', allDay: true, notes: '— from Hane' });
-    expect(await phoneCalendar.ours(home, [moved])).toEqual([
+    expect(await phoneCalendar.ours(home, [shownOfPlan(moved)])).toEqual([
       { nativeId: id, title: 'School concert', at: tomorrow + 3 * DAY },
     ]);
 
@@ -100,17 +100,34 @@ describe.each(['ios', 'android'] as const)('plans in the calendar on %s', (os) =
     const { title, startsAt, endsAt } = plan();
     phone.add({ title, startDate: startsAt, endDate: endsAt, notes });
     phone.add({ title, startDate: startsAt, endDate: endsAt, notes: 'Tickets are in the drawer' });
-    expect(await app.phoneCalendar.ours(home, [plan()])).toHaveLength(1);
+    expect(await app.phoneCalendar.ours(home, [shownOfPlan(plan())])).toHaveLength(1);
   });
 
-  it('keeps what somebody has typed below “from Hane”', async () => {
+  it('keeps what somebody has typed below “from Hane”, and where they have said it is', async () => {
     const { phoneCalendar } = app;
     const id = await phoneCalendar.create(home, plan(), DEFAULT_CALENDAR_SETTINGS);
-    phone.entries.get(id)!.notes += '\nTickets are in the drawer';
+    const entry = () => phone.entries.get(id)!;
+    entry().notes += '\nTickets are in the drawer';
+    entry().location = 'Market Street 5';
     for (const notes of ['Bring cake', 'Bring wine']) {
       await phoneCalendar.update(id, plan({ notes }), DEFAULT_CALENDAR_SETTINGS);
-      expect(phone.entries.get(id)!.notes).toBe(`${notes}\n\n— from Hane\nTickets are in the drawer`);
+      expect(entry().notes).toBe(`${notes}\n\n— from Hane\nTickets are in the drawer`);
+      expect(entry().location).toBe('Market Street 5');
     }
+    await phoneCalendar.update(id, plan({ location: 'Town hall' }), DEFAULT_CALENDAR_SETTINGS);
+    expect(entry().location).toBe('Town hall');
+  });
+
+  it('finds its entries however far apart they are, and each of them once', async () => {
+    const { phoneCalendar } = app;
+    const years = [0, 1, 2.9, 3, 3.1, 6, 20];
+    const plans = years.map((year) => {
+      const startsAt = tomorrow + year * 365 * DAY;
+      return plan({ title: `In ${year} years`, startsAt, endsAt: startsAt + HOUR });
+    });
+    for (const one of plans) await phoneCalendar.create(home, one, DEFAULT_CALENDAR_SETTINGS);
+    const found = await phoneCalendar.ours(home, plans.map(shownOfPlan).reverse());
+    expect(found.map(({ title }) => title)).toEqual(plans.map(({ title }) => title));
   });
 });
 
@@ -128,14 +145,13 @@ describe.each(['ios', 'android'] as const)('what takes up time on %s', (os) => {
     add('Too late', 31, 32);
     add('Not chosen', 1, 2, { calendarId: '2' });
 
-    const found = await app.phoneCalendar.busy([home, 'not here'], tomorrow, tomorrow + 30 * DAY);
-    expect(found!.map(({ label, ours }) => [label, ours])).toEqual([
+    const found = await app.phoneCalendar.busy([home], tomorrow, tomorrow + 30 * DAY);
+    expect(found.map(({ label, ours }) => [label, ours])).toEqual([
       ['Holiday', false],
       ['Lunch', false],
       ['Dinner', true],
       ['Festival', false],
     ]);
-    expect(await app.phoneCalendar.busy(['not here'], tomorrow, tomorrow + 30 * DAY)).toBeNull();
   });
 });
 
@@ -221,7 +237,7 @@ describe('an Android phone that was set up from a backup of another', () => {
     const { entries } = phone;
     phone = turnOn('android');
     phone.calendars = calendars;
-    const { id: calendarId } = calendars.find(({ title }) => title === 'Home')!;
+    const { id: calendarId } = calendars.find(({ ownerAccount }) => ownerAccount === 'ada@example.com')!;
     phone.add({ calendarId, title: 'Flight to Rome', startDate: tomorrow, endDate: tomorrow + HOUR });
     for (const entry of [...entries.values()].reverse()) phone.add({ ...entry, calendarId });
     copies = new DeviceCopies(projects, { calendar: app.phoneCalendar });
@@ -248,10 +264,10 @@ describe('an Android phone that was set up from a backup of another', () => {
     const before = agenda();
 
     moveToNewPhone();
-    // Cancelled since the backup was made. Nothing says any more which entry that was.
+    // Cancelled since the backup was made. The entry still says which one it was.
     projects.edit(id, 'events', [], ['e5']);
     await copies.run();
-    expect(agenda()).toEqual([...before.slice(0, 1), '0 Flight to Rome', ...before.slice(1)]);
+    expect(agenda()).toEqual([before[0], '0 Flight to Rome', ...before.slice(1, -1)]);
 
     choose(id, { defaultReminderMinutes: 60 });
     projects.edit(id, 'events', [], ['e2']);
@@ -262,8 +278,69 @@ describe('an Android phone that was set up from a backup of another', () => {
       '1 Dentist, 60 min before',
       '3 Rehearsal, 30 min before',
       '9 Yoga, 60 min before',
-      '10 Dinner, 30 min before',
     ]);
+  });
+
+  const office = { id: '1', title: 'Office', ownerAccount: 'office@example.com', isVisible: true, allowsModifications: true };
+
+  it('goes on in the chosen calendar, whatever number that has now', async () => {
+    const { id } = projects.personal;
+    choose(id, { calendarId: home });
+    add(id, 'e1', 'Dentist', 1);
+    await copies.run();
+    moveToNewPhone([office, { ...office, id: '2', title: 'Home', ownerAccount: 'ada@example.com' }]);
+    add(id, 'e2', 'Therapy', 4);
+    await copies.run();
+    expect(copies.trouble(id, 'calendar')).toBeNull();
+    expect(phone.shows()).toEqual(['Dentist', 'Flight to Rome', 'Therapy']);
+    expect([...phone.entries.values()].map((entry) => entry.calendarId)).toEqual(['2', '2', '2']);
+    expect(projects.personal.phone.settings.calendarId).toBe(await calendarCalled('Home'));
+  });
+
+  it('leaves alone what somebody else’s Hane has put there, even under a number it remembers', async () => {
+    const { id } = projects.personal;
+    choose(id, { calendarId: home });
+    for (const [n, title] of ['Dentist', 'School play', 'Yoga'].entries()) add(id, `e${n}`, title, n + 1);
+    await copies.run();
+    const [cancelled] = phone.entries.keys();
+    const entry = phone.entries.get(cancelled!)!;
+    phone.entries.delete(cancelled!);
+    phone.entries.set(cancelled!, { ...entry, title: 'Ben, physio', startDate: tomorrow + 5 * DAY, endDate: tomorrow + 5 * DAY + HOUR });
+    projects.edit(id, 'events', [], ['e0']);
+    copies = new DeviceCopies(projects, { calendar: app.phoneCalendar });
+    await copies.run();
+    expect(phone.shows()).toEqual(['Ben, physio', 'School play', 'Yoga']);
+  });
+
+  it('still knows an entry that somebody has moved by hand, when there is another where it was', async () => {
+    const { id } = projects.personal;
+    choose(id, { calendarId: home });
+    add(id, 'e1', 'Dentist Mia', 1);
+    await copies.run();
+    const [mine] = phone.entries.keys();
+    const entry = phone.entries.get(mine!)!;
+    // Written by somebody else's phone, which has only seen the plan.
+    phone.add({ ...entry });
+    phone.entries.set(mine!, { ...entry, startDate: entry.startDate + HOUR, endDate: entry.endDate + HOUR });
+    await copies.run({ returning: true });
+    projects.edit(id, 'events', [], ['e1']);
+    await copies.run();
+    expect([...phone.entries.keys()]).not.toContain(mine);
+    expect(phone.entries.size).toBe(1);
+  });
+
+  it('does not take somebody else’s entry for its own when one of the two was deleted by hand', async () => {
+    const { id } = projects.start('Family');
+    await projects.share(id, { serverUrl: 'https://example.com', userName: 'Ada' });
+    choose(id, { calendarId: home });
+    for (const [n, title] of ['Dentist', 'School play', 'Yoga'].entries()) add(id, `e${n}`, title, n + 1);
+    await copies.run();
+    const [mine] = phone.entries.keys();
+    const theirs = phone.add({ ...phone.entries.get(mine!)! });
+    phone.entries.delete(mine!);
+    await copies.run({ returning: true });
+    const copy = projects.get(id)!.phone.calendarCopies.find((one) => one.id === 'e0');
+    expect(copy).toMatchObject({ nativeId: theirs, foreign: true });
   });
 
   it('does not take a calendar for the chosen one because it has the same number', async () => {
@@ -275,18 +352,15 @@ describe('an Android phone that was set up from a backup of another', () => {
     add(band.id, 'e3', 'Concert', 3);
     await copies.run();
 
-    moveToNewPhone([
-      { id: '1', title: 'Office', ownerAccount: 'office@example.com', isVisible: true, allowsModifications: true },
-      { id: '2', title: 'Home', ownerAccount: 'ada@example.com', isVisible: true, allowsModifications: true },
-    ]);
+    // Renamed since the backup, so nothing says which one it was.
+    moveToNewPhone([office, { ...office, id: '2', title: 'Our plans', ownerAccount: 'ada@example.com' }]);
     add(id, 'e4', 'Therapy', 4);
     await copies.run();
     expect(copies.trouble(id, 'calendar')).toBe('gone');
     expect(phone.shows()).toEqual(['Concert', 'Dentist', 'Flight to Rome', 'Rehearsal']);
-    expect(await app.phoneCalendar.busy([home], tomorrow, tomorrow + 30 * DAY)).toBeNull();
 
     // Chosen again, one project after the other.
-    home = await calendarCalled('Home');
+    home = await calendarCalled('Our plans');
     for (const project of [id, band.id]) {
       choose(project, { calendarId: home });
       await copies.run();

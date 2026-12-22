@@ -4,7 +4,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import { DeviceCopies, type CopyTrouble } from '../../../shared/src/deviceCopies.js';
+import { DeviceCopies, type CopyTrouble, type CopyWhat } from '../../../shared/src/deviceCopies.js';
 import type { Project } from '../../../shared/src/projects.js';
 import { projects, useStore } from '../store/useStore.js';
 import { phoneCalendar, phoneReminders } from './deviceCalendar.js';
@@ -25,10 +25,18 @@ export function useDeviceCopies(): void {
 
   useEffect(() => {
     if (!ready) return undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const stop = (): void => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+    };
+    const now = (): void => {
+      stop();
+      void copies.run();
+    };
     const soon = (): void => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void copies.run(), SETTLE_MS);
+      stop();
+      timer = setTimeout(now, SETTLE_MS);
     };
 
     soon();
@@ -36,12 +44,14 @@ export function useDeviceCopies(): void {
       if (state.projects !== before.projects) soon();
     });
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void copies.run({ returning: true });
+      if (state === 'active') lookAgain();
+      // Put away right after writing something down. There may be no later.
+      else if (state === 'background' && timer) now();
     });
     const again = setInterval(() => void copies.run(), LOOK_AGAIN_MS);
 
     return () => {
-      clearTimeout(timer);
+      stop();
       clearInterval(again);
       store();
       appState.remove();
@@ -49,15 +59,20 @@ export function useDeviceCopies(): void {
   }, [ready]);
 }
 
-/** Why the project on screen is not being copied as it should be. */
-export function useCopyTrouble(kind: 'calendar' | 'reminders'): CopyTrouble | null {
+/** Somebody may have changed something in the phone's settings or calendar. */
+export function lookAgain(): void {
+  void copies.run({ returning: true });
+}
+
+/** Why something does not work in the project on screen the way it was chosen. */
+export function useCopyTrouble(what: CopyWhat): CopyTrouble | null {
   const id = useStore((state) => state.project.id);
   return useSyncExternalStore(
     (notify) => {
       watchers.add(notify);
       return () => watchers.delete(notify);
     },
-    () => copies.trouble(id, kind),
+    () => copies.trouble(id, what),
   );
 }
 

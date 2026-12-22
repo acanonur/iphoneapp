@@ -76,6 +76,8 @@ export interface OnThisPhone {
   calendarCopies: DeviceCopy[];
   /** Reminders this phone has made from to-dos. */
   reminderCopies: DeviceCopy[];
+  /** Since when not all of the calendars are there that say when this person is busy. */
+  missedSince?: number | null;
 }
 
 export interface Project {
@@ -126,6 +128,8 @@ interface AppMemory {
   closedHints: string[];
   /** What was asked of a server without getting an answer; see `once`. */
   attempts: Record<string, string>;
+  /** What the calendars and lists in use are called, by their ids on this phone. */
+  placeNames: Record<string, string>;
 }
 
 /** What the app saved before it could hold more than one project. */
@@ -678,6 +682,7 @@ function restore(saved: Partial<Project> & { format?: number }): Project | null 
       settings: { ...DEFAULT_CALENDAR_SETTINGS, ...saved.phone?.settings },
       calendarCopies: saved.phone?.calendarCopies ?? [],
       reminderCopies: saved.phone?.reminderCopies ?? [],
+      missedSince: saved.phone?.missedSince ?? null,
     },
   };
 }
@@ -696,7 +701,7 @@ export class Projects {
 
   private readonly byId = new Map<string, Project>();
   private readonly links = new Map<string, Link>();
-  private memory: AppMemory = { activeId: null, userName: '', closedHints: [], attempts: {} };
+  private memory: AppMemory = { activeId: null, userName: '', closedHints: [], attempts: {}, placeNames: {} };
 
   /** Documents that have changed since they were last saved. */
   private readonly unsaved = new Set<string>();
@@ -917,6 +922,47 @@ export class Projects {
       this.setOnThisPhone(id, { [list]: [...kept, ...here] });
     }
     return [...homeless];
+  }
+
+  /** What the calendars and lists in use are called. Another phone knows them by nothing else. */
+  get placeNames(): Readonly<Record<string, string>> {
+    return this.memory.placeNames;
+  }
+
+  namePlace(id: string, name: string): void {
+    if (this.memory.placeNames[id] !== name) this.remember({ placeNames: { ...this.memory.placeNames, [id]: name } });
+  }
+
+  /**
+   * A calendar or list goes by another id here than the one on record, and so
+   * do entries in it: `ids` has their new ones by the old.
+   */
+  renumber(
+    list: 'calendarCopies' | 'reminderCopies',
+    from: string,
+    to: string,
+    ids: ReadonlyMap<string, string>,
+  ): void {
+    const given = new Set(ids.values());
+    const now = <P extends string | null>(place: P): P | string => (place === from ? to : place);
+    for (const { id, phone } of this.all) {
+      const { settings } = phone;
+      const copies = phone[list].flatMap((copy) => {
+        if (copy.place !== from) return [copy];
+        const nativeId = ids.get(copy.nativeId) ?? copy.nativeId;
+        // Whatever else was on record under one of these is not what it is now.
+        return ids.has(copy.nativeId) || !given.has(nativeId) ? [{ ...copy, place: to, nativeId }] : [];
+      });
+      this.setOnThisPhone(id, {
+        settings: {
+          ...settings,
+          calendarId: now(settings.calendarId),
+          reminderListId: now(settings.reminderListId),
+          availabilityCalendarIds: [...new Set(settings.availabilityCalendarIds.map(now))],
+        },
+        [list]: copies,
+      });
+    }
   }
 
   activate(id: string): void {

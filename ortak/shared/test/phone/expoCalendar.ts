@@ -22,6 +22,7 @@ interface Entry {
   calendarId: string;
   title: string;
   notes?: string | null;
+  location?: string | null;
   startDate: number;
   endDate: number;
   allDay: boolean;
@@ -96,15 +97,18 @@ export const getDefaultCalendarAsync = async () => (await getCalendarsAsync(Enti
 const iso = (at: number): string => new Date(at).toISOString();
 const read = (id: string, entry: Entry) => ({ ...entry, id, startDate: iso(entry.startDate), endDate: iso(entry.endDate) });
 
+const FOUR_YEARS = 4 * 365 * 24 * 3600_000;
+
 /**
- * On the iPhone, whatever overlaps the time in question. Android wants an entry
- * to begin and to end in it, and has nothing to say about calendars that are
- * switched off.
+ * On the iPhone, whatever overlaps the time in question, or the first four years
+ * of it. Android wants an entry to begin and to end in it, and has nothing to
+ * say about calendars that are switched off.
  */
 export async function getEventsAsync(calendarIds: string[], startDate: Date, endDate: Date) {
   check();
   if (calendarIds.length === 0) throw new Error('getEventsAsync must be called with a non-empty array');
-  const [from, to] = [startDate.getTime(), endDate.getTime()];
+  const from = startDate.getTime();
+  const to = phone.os === 'ios' ? Math.min(endDate.getTime(), from + FOUR_YEARS) : endDate.getTime();
   const isFound = ({ calendarId, ...entry }: Entry): boolean =>
     phone.os === 'ios'
       ? entry.startDate < to && entry.endDate > from
