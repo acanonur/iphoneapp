@@ -9,7 +9,7 @@ import { DMSans_400Regular, DMSans_600SemiBold, DMSans_700Bold } from '@expo-goo
 import { useDeviceCopies } from '../src/calendar/useDeviceCopies.js';
 import { useLiveProjects } from '../src/store/live.js';
 import { openStore, useStore } from '../src/store/useStore.js';
-import { useShareIntake, useSharedPayload } from '../src/share/incoming.js';
+import { chatExportFile, takeShare, useShareIntake, useWaitingShares } from '../src/share/incoming.js';
 import { Button, EmptyState, Screen } from '../src/ui/components.js';
 import { colors, fonts, scheme } from '../src/ui/theme.js';
 import { followLinks } from './+native-intent.js';
@@ -51,13 +51,21 @@ export default function RootLayout() {
   // extension's callback URL matches no route of its own, so nothing below this
   // layout can be relied on to be listening when a share arrives.
   useShareIntake();
-  const { payload: sharedPayload } = useSharedPayload();
+  const waiting = useWaitingShares();
 
   useEffect(() => {
-    if (!sharedPayload || !open) return;
-    if (segments[0] === 'capture' || segments[0] === 'import') return;
-    router.push('/capture');
-  }, [sharedPayload, open, segments, router]);
+    if (!waiting.length || !open) return;
+    // A WhatsApp export is a whole conversation, not a note, so it goes straight
+    // to the importer, which knows how to preview and parse it.
+    const exported = waiting.find(chatExportFile);
+    if (exported) {
+      const { path, fileName } = chatExportFile(exported)!;
+      takeShare(exported);
+      router.push({ pathname: '/import', params: { fileUri: path, fileName } });
+    } else if (segments[0] !== 'capture') {
+      router.push('/capture');
+    }
+  }, [waiting, open, segments, router]);
 
   if (status === 'failed') {
     return (

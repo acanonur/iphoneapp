@@ -18,7 +18,7 @@
  *    work without any custom build at all.
  */
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useShareIntent as useNativeShareIntent } from 'expo-share-intent';
@@ -31,6 +31,8 @@ export interface SharedFile {
 }
 
 export interface SharedPayload {
+  /** Only for one that is given back, with what was typed in the meantime. */
+  title?: string;
   text: string | null;
   url: string | null;
   /** Files that came with the share — a WhatsApp export lands here. */
@@ -78,38 +80,38 @@ export function chatExportFile(payload: SharedPayload): SharedFile | null {
   );
 }
 
-/**
- * Guess what the user meant to save, so the capture screen opens on the right
- * thing instead of asking.
- */
-export function classifyShare(payload: SharedPayload): 'chat-import' | 'link' | 'note' {
-  if (chatExportFile(payload)) return 'chat-import';
+/** What there is to save, as one text. */
+export function textOf({ text, url }: SharedPayload): string {
+  // The share sheet names a link that is in the text once more by itself.
+  if (text && url && text.includes(url.replace(/\/$/, ''))) return text;
+  return [text, url].filter(Boolean).join('\n');
+}
+
+/** Guess what the person meant to save, so that the capture screen opens on the right thing. */
+export function classifyShare(payload: SharedPayload): 'link' | 'note' {
   if (payload.url) return 'link';
   if (payload.text && extractUrl(payload.text) && payload.text.trim().length < 400) return 'link';
   return 'note';
 }
 
 /**
- * The most recent share, held outside React.
+ * What has been shared and not been dealt with, oldest first, held outside React.
  *
  * Intake and consumption happen in two different places: the intake hook has to
  * be mounted once, high up and permanently, or the native module is never
  * drained and deep links are never heard; the capture screen that consumes the
- * payload is pushed afterwards and mounts later. Holding the payload in a
- * module-level store lets the root layout produce and the screen consume
- * without either having to own the other.
+ * payload is pushed afterwards and mounts later. A module-level store lets the
+ * root layout produce and the screen consume without either having to own the
+ * other.
  *
- * This used to be one hook that did both, mounted only inside `/capture` — a
- * screen nothing navigated to on a share. So on iOS the share extension's
- * callback URL hit an unmatched route and the payload was never read, and on
- * Android the intent sat in the native module until the person happened to open
- * the capture screen by hand.
+ * It is a list, because people share the next message before they have saved the
+ * last one, or while the word that it is saved is still on the screen.
  */
-let currentPayload: SharedPayload | null = null;
+let waiting: readonly SharedPayload[] = [];
 const subscribers = new Set<() => void>();
 
-function publishPayload(payload: SharedPayload | null): void {
-  currentPayload = payload;
+function setWaiting(payloads: readonly SharedPayload[]): void {
+  waiting = payloads;
   for (const notify of subscribers) notify();
 }
 
@@ -120,16 +122,21 @@ function subscribe(notify: () => void): () => void {
   };
 }
 
-/** Read the pending share, if any. Call `clear()` once it has been dealt with. */
-export function useSharedPayload(): { payload: SharedPayload | null; clear: () => void } {
-  const payload = useSyncExternalStore(
+export function useWaitingShares(): readonly SharedPayload[] {
+  return useSyncExternalStore(
     subscribe,
-    () => currentPayload,
-    () => currentPayload,
+    () => waiting,
+    () => waiting,
   );
-  const clear = useCallback(() => publishPayload(null), []);
-  return { payload, clear };
 }
+
+const arrived = (payload: SharedPayload): void => setWaiting([...waiting, payload]);
+
+/** Take one off the list, for the screen that has it now. */
+export const takeShare = (payload: SharedPayload): void => setWaiting(waiting.filter((other) => other !== payload));
+
+/** Put one back, because its screen had to go before it was saved. */
+export const giveBackShare = (payload: SharedPayload): void => setWaiting([payload, ...waiting]);
 
 /**
  * Drain incoming shares into the store above.
@@ -148,20 +155,22 @@ export function useShareIntake(): void {
   // Deep links, for the Shortcut route.
   useEffect(() => {
     let cancelled = false;
+    let heard = false;
 
     void Linking.getInitialURL().then((initial) => {
       // On an iPhone a link that launches the app is passed on a moment later
       // (see plugins/withSceneLifecycle.js). If that was before anything here
       // was listening, only expo-linking still knows it.
-      const url = initial ?? (Platform.OS === 'ios' ? Linking.getLinkingURL() : null);
+      const url = initial ?? (Platform.OS === 'ios' && !heard ? Linking.getLinkingURL() : null);
       if (cancelled || !url) return;
       const parsed = parseShareUrl(url);
-      if (parsed) publishPayload(parsed);
+      if (parsed) arrived(parsed);
     });
 
     const subscription = Linking.addEventListener('url', (event) => {
+      heard = true;
       const parsed = parseShareUrl(event.url);
-      if (parsed) publishPayload(parsed);
+      if (parsed) arrived(parsed);
     });
 
     return () => {
@@ -178,7 +187,10 @@ export function useShareIntake(): void {
   const handled = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!hasShareIntent) return;
+    if (!hasShareIntent) {
+      handled.current = null;
+      return;
+    }
 
     const shared: SharedFile[] = (files ?? []).map((file) => ({
       fileName: file.fileName,
@@ -188,12 +200,12 @@ export function useShareIntake(): void {
 
     if (!text && !webUrl && shared.length === 0) return;
 
-    // The same share can be reported more than once; only act on it once.
+    // This can run again before the reset below has got through.
     const fingerprint = `${text ?? ''}|${webUrl ?? ''}|${shared.map((f) => f.path).join(',')}`;
     if (handled.current === fingerprint) return;
     handled.current = fingerprint;
 
-    publishPayload({ text, url: webUrl, files: shared, source: 'share-sheet' });
+    arrived({ text, url: webUrl, files: shared, source: 'share-sheet' });
     resetShareIntent();
   }, [hasShareIntent, text, webUrl, files, resetShareIntent]);
 }
