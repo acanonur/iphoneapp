@@ -494,6 +494,57 @@ export function phonesContract(server: { url: () => string }): void {
       expect([deniz.note('n1'), ada.note('n1')]).toEqual(['Tent\nKeys', 'Tent\nKeys']);
     });
 
+    it.each([
+      ['earlier', false],
+      ['earlier', true],
+      ['later', false],
+      ['later', true],
+    ])('keeps what both added to a new note that arrived unheard, hers written %s (restart: %s)', async (when, restart) => {
+      const { ada, deniz } = await together();
+      const real = Date.now;
+      const write = (phone: Phone, body: string, seconds: number): void => {
+        Date.now = () => real() + seconds * 1000;
+        phone.edit('notes', { id: 'n1', title: 'Packing', body });
+        Date.now = real;
+      };
+      write(ada, 'Tent', 0);
+      ada.reception.beforePushArrives = () => {
+        throw new ApiError('No reception', 0);
+      };
+      await ada.sync();
+      ada.reception.beforePushArrives = () => undefined;
+      if (restart) await ada.restart();
+
+      await deniz.sync();
+      write(deniz, 'Tent\nPassports', 2);
+      await deniz.sync();
+      write(ada, 'Tent\nSun cream', when === 'later' ? 3 : 1);
+      await settle(ada, deniz);
+      for (const phone of [ada, deniz]) {
+        expect(phone.note('n1')).toBe('Tent\nPassports\nSun cream');
+        expect(pendingCount(phone.active)).toBe(0);
+      }
+    });
+
+    it('leaves alone what others made of a new note that arrived unheard', async () => {
+      const { ada, deniz } = await together();
+      ada.edit('notes', { id: 'n1', title: 'Packing', body: 'Tent\nHats' });
+      ada.reception.beforePushArrives = () => {
+        throw new ApiError('No reception', 0);
+      };
+      await ada.sync();
+      ada.reception.beforePushArrives = () => undefined;
+
+      await deniz.sync();
+      deniz.edit('notes', { id: 'n1', title: 'Packing for Sardinia', body: 'Tent' });
+      await deniz.sync();
+      await settle(ada, deniz);
+      for (const phone of [ada, deniz]) {
+        expect(phone.active.entities.notes.n1).toMatchObject({ title: 'Packing for Sardinia', body: 'Tent' });
+        expect(pendingCount(phone.active)).toBe(0);
+      }
+    });
+
     it('clears away a ledger with all that is in it', async () => {
       const { ada, deniz } = await together();
       const expense = (id: string) => ({

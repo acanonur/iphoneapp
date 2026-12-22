@@ -90,7 +90,8 @@ export interface Project {
   /**
    * For each note in `pending`, the version of it at the server that was
    * changed. What other people have done to it in the meantime can be told
-   * apart from what was done here with its help, and both be kept.
+   * apart from what was done here with its help, and both be kept. For a new
+   * note, that is the version that was sent first.
    */
   noteOrigins: Record<string, ProjectRecord>;
   /** Null while the project exists on this phone only. */
@@ -256,6 +257,9 @@ interface Batch {
   sent: Map<string, number>;
 }
 
+/** Whether no server has ever told this phone of a record. */
+const isNew = (row: ProjectRecord): boolean => row.rev === undefined && !row.deleted;
+
 /** The next changes to send, except for notes that have to wait for the next answer. */
 function nextBatch(project: Project, waiting: ReadonlyMap<string, unknown>): Batch | null {
   const batch: Batch = { changes: {}, sent: new Map() };
@@ -267,13 +271,24 @@ function nextBatch(project: Project, waiting: ReadonlyMap<string, unknown>): Bat
       const size = JSON.stringify(row).length;
       const full = batch.sent.size >= BATCH_ROWS || chars + size > BATCH_CHARS;
       if (full && batch.sent.size > 0) return batch;
-      const origin = kind === 'notes' ? project.noteOrigins[row.id] : undefined;
+      const origin = kind === 'notes' ? (project.noteOrigins[row.id] ?? (isNew(row) ? row : undefined)) : undefined;
       (batch.changes[kind] ??= []).push(origin ? { ...row, basedOn: origin.updatedAt } : row);
       batch.sent.set(`${kind}:${row.id}`, row.updatedAt);
       chars += size;
     }
   }
   return batch.sent.size > 0 ? batch : null;
+}
+
+/**
+ * Remember the new notes in a batch the way they are being sent. If no answer
+ * comes, those are the versions others may have found and gone on writing in.
+ */
+function withFirstVersions(project: Project, batch: Batch): Project {
+  const first = (batch.changes.notes ?? []).filter((note) => isNew(note) && !project.noteOrigins[note.id]);
+  if (first.length === 0) return project;
+  const noteOrigins = { ...project.noteOrigins, ...Object.fromEntries(first.map((note) => [note.id, note])) };
+  return { ...project, noteOrigins };
 }
 
 /**
@@ -366,13 +381,17 @@ function withNews(project: Project & { share: Share }, answer: PullAnswer, unans
       const here = queued ?? live[row.id];
       if (here && Number(here.rev) > Number(row.rev) && here.updatedAt > row.updatedAt) {
         queue[row.id] = here;
+        if (kind === 'notes') noteOrigins[row.id] = row;
         continue;
       }
 
       const isOurs = kind === 'notes' && unanswered.includes(row);
       const hasArrived = isOurs && queued?.updatedAt === row.updatedAt;
       if (kind === 'notes' && queued && !queued.deleted && !row.deleted && !hasArrived) {
-        const both = withBothChanges(isOurs ? row : noteOrigins[row.id], queued, row);
+        const origin = isOurs ? row : noteOrigins[row.id];
+        // What is older than that cannot have been made from it.
+        const common = origin && origin.updatedAt <= row.updatedAt ? origin : undefined;
+        const both = withBothChanges(common, queued, row);
         if (both) {
           live[row.id] = queue[row.id] = both;
           noteOrigins[row.id] = row;
@@ -452,8 +471,16 @@ function startedOver(project: Project & { share: Share }): Project {
  * is sent the way everything else is, and then the later edit counts.
  */
 function withoutOrigins(project: Project, outdated: ReadonlyMap<string, ProjectRecord | undefined>): Project {
-  const isKept = ([id, origin]: [string, ProjectRecord]): boolean => !outdated.has(id) || outdated.get(id) !== origin;
-  return { ...project, noteOrigins: Object.fromEntries(Object.entries(project.noteOrigins).filter(isKept)) };
+  const noteOrigins = { ...project.noteOrigins };
+  const notes = { ...project.pending.notes };
+  for (const [id, origin] of outdated) {
+    const note = notes[id];
+    if (!note || noteOrigins[id] !== origin) continue;
+    delete noteOrigins[id];
+    // And it is not a new one, whatever it looks like from here.
+    notes[id] = { ...note, rev: note.rev ?? 0 };
+  }
+  return { ...project, noteOrigins, pending: { ...project.pending, notes } };
 }
 
 /** What somebody who is back in a project still has to send, as the member they are now. */
@@ -1215,10 +1242,12 @@ export class Projects {
     this.unanswered.set(id, unanswered);
 
     for (;;) {
-      const before = this.byId.get(id);
-      const batch = before?.share ? nextBatch(before, outdated) : null;
-      if (!before || !batch) return outdated;
+      const current = this.byId.get(id);
+      const batch = current?.share ? nextBatch(current, outdated) : null;
+      if (!current || !batch) return outdated;
 
+      const before = withFirstVersions(current, batch);
+      if (before !== current) this.put(before);
       for (const note of batch.changes.notes ?? []) unanswered.add(note);
       const answer = await client.push(batch.changes);
       const project = this.byId.get(id);
