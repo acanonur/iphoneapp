@@ -38,11 +38,20 @@ describe('what stays a to-do, with every word', () => {
       'do 10-12 pushups', 'do 12.5 km run', '30 min run', 'clean the oven 45 min', '2 saat ders çalış', 'bring 7 plates', '7 Tage Regen',
       'call Jan 3 times', 'send Jan 3 photos', 'look at 3 flats', 'um 8 Euro billiger', 'so 10 Leute eingeladen',
     ],
-    money: ['pay Cem 12.50', 'pay 12.50 €', 'pay 12.10 to Ben', 'kira 12.10', 'kira 15.000 TL', 'lamp 19.99'],
+    money: [
+      'pay Cem 12.50', 'pay 12.50 €', 'pay 12.10 to Ben', 'kira 12.10', 'kira 15.000 TL', 'lamp 19.99', 'parking ticket 12.30',
+      'electricity bill 14.45', 'Rechnung 12.30', 'Stromrechnung 12.10', 'elektrik faturası 12.30',
+    ],
     names: [
       'room 12.05', 'read chapter 3-5', 'order size 38/40 shoes', 'size 42.10', 'update to iOS 27.3', 'version 2.10 release', '1.2.3',
       'iPhone 18 case', 'vitamin b12', 'A 5 Hefte', '7up', 'E 5 tanken', 'call 0176 1234567', 'mail a@b.de', 'bus 7 am hauptbahnhof',
       '24/7 support call', '9/11 docu', 'win 2-1', '5te Klasse Heft', 'work on the 3rd chapter', 'meeting with April', 'gift for May',
+    ],
+    'names with a day in them': [
+      'Paket abholen Straße des 17. Juni 135', 'Str. des 17. Juni 135', 'Platz des 18. März', '19 mayıs mahallesi kargo',
+      '29 Ekim Cad. No 5', '15 temmuz şehitler köprüsü', 'cancel monday.com subscription', 'www.friday.de', 'mail to friday@example.com',
+      'read https://example.com/friday-24.12.', 'watch Freaky Friday', 'black friday deals 9am', 'easter monday 11am walk',
+      'Frau Freitag anrufen', 'kara cuma indirimleri',
     ],
     'words that are also days': [
       'buy sun cream', 'buy sat nav', 'arabayı sat', 'araba sat', 'projeyi sun', 'call mum so she knows', 'so schnell', 'I am so happy',
@@ -368,6 +377,23 @@ describe('days', () => {
       'work from 9 to 5 dec 28': 'work | Mon 28 Dec 09:00-17:00',
       'Handwerker von 8 bis 12 am 4. Januar': 'Handwerker | Mon 04 Jan 2027 08:00-12:00',
       'um 8 bis 10 Uhr Mai anrufen': 'Mai anrufen | Wed 23 Dec 08:00-10:00',
+    });
+  });
+
+  it('reads none out of a street, a web address or a name', () => {
+    check({
+      'Treffen Straße des 17. Juni um 14 Uhr': 'Treffen Straße des 17. Juni | Tue 22 Dec 14:00-15:00',
+      '19 Mayıs Mahallesi yarın 10:00 taşınma': '19 Mayıs Mahallesi taşınma | Wed 23 Dec 10:00-11:00',
+      'monday.com demo friday 10am': 'monday.com demo | Fri 25 Dec 10:00-11:00',
+      'write to friday@example.com tomorrow': 'write to friday@example.com | Wed 23 Dec',
+      'Frau Freitag am Montag um 10 anrufen': 'Frau Freitag anrufen | Mon 28 Dec 10:00-11:00',
+      'Freitag Rechnung 12.30': 'Rechnung 12.30 | Fri 25 Dec',
+      // These are days and times all the same.
+      'Zahnarzt am 17. Juni': 'Zahnarzt | Thu 17 Jun 2027',
+      'toplantı 5 ocak okulda': 'toplantı okulda | Tue 05 Jan 2027',
+      'Ben anrufen.Freitag 10 Uhr': 'Ben anrufen. | Fri 25 Dec 10:00-11:00',
+      'Rechnung um 12.30': 'Rechnung | Tue 22 Dec 12:30-13:30',
+      'pick up ticket at 5': 'pick up ticket | Tue 22 Dec 17:00-18:00',
     });
   });
 

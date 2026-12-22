@@ -206,6 +206,13 @@ const MONEY = new RegExp(
   'u',
 );
 
+/** And right behind these. */
+const BILL = new RegExp(
+  `(?:${BEGIN}(?:bills?|invoices?|receipts?|tickets?|fines?|fees?|deposit|rent|tip|total|cash|miete|kaution|betrag|summe|aidat|hesap|harçlık|bahşiş|(?:fatura|fiş|makbuz|bilet|ücret|ceza)\\p{L}*)` +
+    `|rechnung(?:en)?|quittung|beleg|gebühr(?:en)?|strafzettel|geld)\\s+$`,
+  'u',
+);
+
 /** What Turkish does to a word that the one before describes: "akşam yemeği", "pazar kahvaltısı". */
 const DESCRIBED = /^\s+(?!(?:sabahı|akşamı|aksami|gecesi)(?!\p{L}))\p{L}*[ıiuü](?!\p{L})/u;
 const TURKISH_DAYS = /^(?:pazar|pazartesi|salı|sali|çarşamba|carsamba|perşembe|persembe|cuma|cumartesi)$/;
@@ -310,9 +317,10 @@ const SOME_OTHER = new RegExp(
     `|(?<!(?:every|for|in)\\s+)${MANY}\\s+(?:weeks?|fortnight)(?:\\s+(?:from|after|on))?|days?\\s+(?:from|after)|(?:tage?|wochen?)\\s+nach)\\s+$`,
   'u',
 );
-/** Neither are "the first friday" and "öbür cuma". */
+/** Neither are "the first friday" and "öbür cuma", nor Black Friday and Frau Freitag. */
 const SOME_OTHER_WEEKDAY = new RegExp(
-  `${BEGIN}(?:some|any|first|second|third|following|irgendein(?:en)?|ersten|zweiten|dritten|(?:darauf)?folgenden|übernächste[nr]?|ilk|son|sonraki|öbür)\\s+$`,
+  `${BEGIN}(?:some|any|first|second|third|following|irgendein(?:en)?|ersten|zweiten|dritten|(?:darauf)?folgenden|übernächste[nr]?|ilk|son|sonraki|öbür` +
+    '|black|cyber|freaky|easter|palm|ash|schwarze[rn]|kara|efsane|mrs?|ms|frau|herrn?)\\s+$',
   'u',
 );
 /** Nor "friday week" and "today in a month". But "friday week 12 plan" is. */
@@ -365,6 +373,14 @@ const GERMAN_AM = new RegExp(
   'gu',
 );
 
+/** The days in these are names: monday.com, Straße des 17. Juni, 19 Mayıs Mahallesi. */
+const ADDRESS = new RegExp(
+  '(?<!\\S)\\S*(?:www\\.|://|@[\\p{L}\\p{N}-]+\\.\\p{L}{2}|\\p{L}\\.(?:com|org|net|info|io|app|dev|shop|online|co|uk|de|ch|eu|tr)(?![\\p{L}\\p{N}]))\\S*' +
+    `|(?:stra(?:ß|ss)e|str\\.|platz|allee)\\s+(?:des|der|d\\.)\\s+\\d{1,2}\\.\\s*(?:${anyOf(MONTHS)})${END}` +
+    `|${NUMBER}\\d{1,2}\\s+(?:${anyOf(MONTHS)})\\s+(?:şehitler\\s+)?(?:(?:mah|cad|sok|sk|sokak)${END}|(?:mahallesi|caddesi|sokağı|bulvarı|meydanı|köprüsü|parkı|stadı|stadyumu|(?:ilk|orta)?okulu|lisesi|üniversitesi|hastanesi)\\p{L}*)`,
+  'gu',
+);
+
 /** What people do at eight in the evening, in the morning, and at whatever time the ticket says. */
 const EVENING_THINGS = new RegExp(
   `${BEGIN}(?:(?:dinner|supper|drinks|party|cinema|movies?|film|concert|theat(?:re|er)|opera|gig|parti|\\p{L}*(?:abend|feier))(?!\\p{L})|(?:kino|konzert|yeme[kğ]|sinema|konser|tiyatro|maç))`,
@@ -387,7 +403,7 @@ interface Span {
 type Found = Span & { groups: Record<string, string | undefined> };
 
 class Reading {
-  /** For looking things up: lower case, and every letter still in its place. */
+  /** For looking things up: lower case without addresses, and every letter still in its place. */
   readonly lower: string;
   readonly matched: EventDraft['matched'] = [];
   private readonly understood: boolean[];
@@ -395,7 +411,11 @@ class Reading {
 
   constructor(readonly text: string) {
     // The usual lower case of "İ" is two characters, which would move the rest.
-    this.lower = text.replace(/İ/g, 'i').toLowerCase().replace(GERMAN_AM, 'on');
+    this.lower = text
+      .replace(/İ/g, 'i')
+      .toLowerCase()
+      .replace(GERMAN_AM, 'on')
+      .replace(ADDRESS, (address) => '_'.repeat(address.length));
     this.understood = new Array<boolean>(text.length).fill(false);
     this.inTitle = new Array<boolean>(text.length).fill(true);
   }
@@ -453,6 +473,11 @@ class Reading {
   /** Whether this number counts or names something, instead of telling a time or day. */
   isAmount(span: Span): boolean {
     return AMOUNT.test(this.after(span)) || LABEL.test(this.before(span));
+  }
+
+  /** Whether a number like this one, 12.50, is money. */
+  isMoney(span: Span): boolean {
+    return MONEY.test(this.lower) || BILL.test(this.before(span));
   }
 
   /** Remember what this is, and take it out of the title unless that would lose something. */
@@ -604,14 +629,14 @@ function readLooseTimes(reading: Reading, hasDay: boolean): Times | null {
     // "friday 2-3 beers"
     const isCount = Number(found.groups.hour2) - Number(found.groups.hour1) === 1 && Number(found.groups.hour1) < 6;
     if (/^(?:and|und|ve|ile)$/.test(found.groups.joint!) || (isCount && !reading.isLast(found))) continue;
-    if (MONEY.test(reading.lower) || reading.isAmount(found)) continue;
+    if (reading.isMoney(found) || reading.isAmount(found)) continue;
     const times = readRange(reading, found);
     if (times) return times;
   }
 
   for (const found of reading.all(CLOCK_TIME)) {
     const from = readClock(found.groups, 1);
-    if (!from || found.groups.point1 !== '.' || reading.isAmount(found) || MONEY.test(reading.lower)) continue;
+    if (!from || found.groups.point1 !== '.' || reading.isAmount(found) || reading.isMoney(found)) continue;
     if (!(hasDay && reading.isBeside(found)) && !isQuarter(reading, found, 1)) continue;
     reading.take(found, 'time');
     return { from, to: null };
@@ -893,7 +918,7 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
       if (word && word.at !== at && weekdayOf(word.at) !== weekdayOf(at) && reading.areTogether(found, word)) continue;
       if (word && word.kind === 'relative-day' && word.at !== at && reading.areTogether(found, word)) continue;
       // "1.5" and "1/2" are more often amounts.
-      const isAmountLike = mark === '.' ? b!.length === 1 || MONEY.test(reading.lower) : Number(a) < Number(b) && Number(b) <= 10;
+      const isAmountLike = mark === '.' ? b!.length === 1 || reading.isMoney(found) : Number(a) < Number(b) && Number(b) <= 10;
       const isBeside = reading.isBeside(found) || (word !== null && reading.areTogether(found, word));
       if (isAmountLike && !isBeside && !isLed(found)) continue;
     }
