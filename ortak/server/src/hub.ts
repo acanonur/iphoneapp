@@ -7,8 +7,8 @@
  * supermarket basement recovers completely on its next pull, with no replay
  * buffer to get out of step.
  *
- * Presence is the exception and is genuinely live: it exists so that when Tugce
- * ticks off the milk, Onur sees it happen while he is standing in the next aisle.
+ * Presence is the exception and is genuinely live: it exists so that when one
+ * person ticks off the milk, the other sees it happen in the next aisle.
  */
 
 import type { PresenceEntry } from '../../shared/src/types.js';

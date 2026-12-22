@@ -22,7 +22,7 @@ describe('search results keep their original text', () => {
     const created = await app.fastify.inject({
       method: 'POST',
       url: '/api/spaces',
-      payload: { spaceName: 'Ev', userName: 'Can' },
+      payload: { spaceName: 'Ev', userName: 'Ada' },
     });
     token = created.json().token as string;
   });
@@ -84,7 +84,7 @@ describe('search results keep their original text', () => {
     await push('archiveMessages', {
       id: 'm1',
       chatName: 'Ev Işleri',
-      author: 'Tugce',
+      author: 'Deniz',
       body: 'Musluk damlıyor',
       sentAt: Date.now(),
       updatedAt: Date.now(),

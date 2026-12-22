@@ -96,12 +96,12 @@ describe('buildDayTimeline', () => {
   });
 
   it('draws the other person’s commitments alongside shared plans', () => {
-    const busy: BusyInterval[] = [{ ownerId: 'tugce', startsAt: at(9), endsAt: at(11), label: null }];
+    const busy: BusyInterval[] = [{ ownerId: 'deniz', startsAt: at(9), endsAt: at(11), label: null }];
     const timeline = buildDayTimeline([event('lunch', 12, 13)], busy, base);
 
     const busyBlocks = timeline.blocks.filter((b) => b.kind === 'busy');
     expect(busyBlocks).toHaveLength(1);
-    expect(busyBlocks[0]!.ownerId).toBe('tugce');
+    expect(busyBlocks[0]!.ownerId).toBe('deniz');
     expect(busyBlocks[0]!.minutes).toBe(120);
     // Free time now accounts for both the shared plan and her work.
     expect(timeline.busyMinutes).toBe(180);
@@ -110,7 +110,7 @@ describe('buildDayTimeline', () => {
   it('does not draw a personal commitment twice when it mirrors a shared plan', () => {
     // The shared dinner has already been mirrored into her device calendar, so
     // it comes back as busy time covering exactly the same span.
-    const busy: BusyInterval[] = [{ ownerId: 'tugce', startsAt: at(19), endsAt: at(21) }];
+    const busy: BusyInterval[] = [{ ownerId: 'deniz', startsAt: at(19), endsAt: at(21) }];
     const timeline = buildDayTimeline([event('dinner', 19, 21)], busy, base);
 
     expect(timeline.blocks.filter((b) => b.kind === 'busy')).toHaveLength(0);
@@ -119,7 +119,7 @@ describe('buildDayTimeline', () => {
   });
 
   it('draws only the part of a commitment not covered by a shared plan', () => {
-    const busy: BusyInterval[] = [{ ownerId: 'tugce', startsAt: at(18), endsAt: at(21) }];
+    const busy: BusyInterval[] = [{ ownerId: 'deniz', startsAt: at(18), endsAt: at(21) }];
     const timeline = buildDayTimeline([event('dinner', 19, 21)], busy, base);
 
     const busyBlocks = timeline.blocks.filter((b) => b.kind === 'busy');

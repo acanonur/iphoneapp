@@ -81,7 +81,7 @@ function minutesIn(spans: readonly Interval[]): number {
  * `events` are the project's plans, drawn whatever the hour: a flight at six in
  * the morning is the last thing to leave out. `busy` is what each person's own
  * device calendar says. Both are drawn, so you can see that Tuesday evening is
- * free for you but not for Tugce before suggesting it.
+ * free for you but not for Deniz before suggesting it.
  */
 export function buildDayTimeline(
   events: readonly TimelineEvent[],

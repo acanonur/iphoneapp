@@ -119,11 +119,11 @@ describe('parseQuickAdd — dates', () => {
   });
 
   it('makes a date with no time an all-day event', () => {
-    const r = parse('Tugce birthday 20.08');
+    const r = parse('Deniz birthday 14.09');
     expect(r.allDay).toBe(true);
-    expect(iso(r.startsAt)).toBe('2025-08-20T00:00:00.000Z');
-    expect(iso(r.endsAt)).toBe('2025-08-21T00:00:00.000Z');
-    expect(r.title).toBe('Tugce birthday');
+    expect(iso(r.startsAt)).toBe('2025-09-14T00:00:00.000Z');
+    expect(iso(r.endsAt)).toBe('2025-09-15T00:00:00.000Z');
+    expect(r.title).toBe('Deniz birthday');
   });
 });
 
@@ -165,8 +165,8 @@ describe('parseQuickAdd — Turkish and German', () => {
 
 describe('parseQuickAdd — titles and locations', () => {
   it('strips every matched span out of the title', () => {
-    const r = parse('dinner with Tugce friday 8pm @ Mama Trattoria');
-    expect(r.title).toBe('dinner with Tugce');
+    const r = parse('dinner with Deniz friday 8pm @ Mama Trattoria');
+    expect(r.title).toBe('dinner with Deniz');
     expect(r.location).toBe('Mama Trattoria');
     expect(iso(r.startsAt)).toBe('2025-08-22T20:00:00.000Z');
   });

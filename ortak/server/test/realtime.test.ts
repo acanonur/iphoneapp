@@ -29,7 +29,7 @@ describe('realtime socket', () => {
     const created = await app.fastify.inject({
       method: 'POST',
       url: '/api/spaces',
-      payload: { spaceName: 'Ev', userName: 'Can' },
+      payload: { spaceName: 'Ev', userName: 'Ada' },
     });
     expect(created.statusCode).toBe(201);
     return created.json().token as string;
@@ -131,7 +131,7 @@ describe('empty json bodies', () => {
     const created = await app.fastify.inject({
       method: 'POST',
       url: '/api/spaces',
-      payload: { spaceName: 'Ev', userName: 'Can' },
+      payload: { spaceName: 'Ev', userName: 'Ada' },
     });
     return created.json().token as string;
   }

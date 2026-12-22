@@ -21,7 +21,7 @@ beforeEach(() => {
   const store = new Store(db);
   const space = store.createSpace('Ev');
   spaceId = space.id;
-  userId = store.addMember(spaceId, 'Onur').user.id;
+  userId = store.addMember(spaceId, 'Ada').user.id;
 });
 
 function note(id: string, title: string) {
@@ -34,7 +34,7 @@ function message(id: string, body: string) {
     updatedAt: 1,
     deleted: false,
     chatName: 'Ev',
-    author: 'Onur',
+    author: 'Ada',
     sentAt: 1,
     body,
     kind: 'message',

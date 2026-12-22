@@ -79,7 +79,7 @@ function pointToSettings(what: 'calendar' | 'reminders'): void {
 export interface Choice {
   id: string;
   title: string;
-  /** "iCloud (Apple Calendar)", "Google (ada@gmail.com)", "On this phone", … */
+  /** "iCloud (Apple Calendar)", "Google (ada@example.com)", "On this phone", … */
   account: string;
   color: string;
   writable: boolean;

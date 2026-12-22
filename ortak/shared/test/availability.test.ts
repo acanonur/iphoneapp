@@ -107,11 +107,11 @@ describe('freeIntervals', () => {
 describe('findFreeSlots', () => {
   it('finds a time when both people are free', () => {
     const commitments = [
-      busy('onur', 0, 9, 17), // Onur works Monday
-      busy('tugce', 0, 9, 13),
+      busy('ada', 0, 9, 17), // Ada works Monday
+      busy('deniz', 0, 9, 13),
     ];
 
-    const slots = findFreeSlots(commitments, ['onur', 'tugce'], {
+    const slots = findFreeSlots(commitments, ['ada', 'deniz'], {
       from: at(0, 0),
       to: at(1, 0),
       durationMinutes: 90,
@@ -122,13 +122,13 @@ describe('findFreeSlots', () => {
     });
 
     expect(slots.length).toBeGreaterThan(0);
-    // The only shared free stretch on Monday is after Onur finishes at 17:00.
+    // The only shared free stretch on Monday is after Ada finishes at 17:00.
     expect(iso(slots[0]!.startsAt)).toBe(iso(at(0, 17)));
-    expect(slots[0]!.availableTo).toEqual(['onur', 'tugce']);
+    expect(slots[0]!.availableTo).toEqual(['ada', 'deniz']);
   });
 
   it('respects the allowed hours of the day', () => {
-    const slots = findFreeSlots([], ['onur'], {
+    const slots = findFreeSlots([], ['ada'], {
       from: at(0, 0),
       to: at(1, 0),
       durationMinutes: 60,
@@ -148,7 +148,7 @@ describe('findFreeSlots', () => {
 
   it('interprets the allowed hours in the caller timezone', () => {
     // 19:00 local in UTC+2 is 17:00 UTC.
-    const slots = findFreeSlots([], ['onur'], {
+    const slots = findFreeSlots([], ['ada'], {
       from: at(0, 0),
       to: at(1, 0),
       durationMinutes: 60,
@@ -162,9 +162,9 @@ describe('findFreeSlots', () => {
   });
 
   it('honours a buffer around existing commitments', () => {
-    const commitments = [busy('onur', 0, 12, 13)];
+    const commitments = [busy('ada', 0, 12, 13)];
 
-    const noBuffer = findFreeSlots(commitments, ['onur'], {
+    const noBuffer = findFreeSlots(commitments, ['ada'], {
       from: at(0, 11),
       to: at(0, 15),
       durationMinutes: 60,
@@ -175,7 +175,7 @@ describe('findFreeSlots', () => {
     });
     expect(noBuffer.some((s) => s.startsAt === at(0, 13))).toBe(true);
 
-    const buffered = findFreeSlots(commitments, ['onur'], {
+    const buffered = findFreeSlots(commitments, ['ada'], {
       from: at(0, 11),
       to: at(0, 15),
       durationMinutes: 60,
@@ -191,7 +191,7 @@ describe('findFreeSlots', () => {
   });
 
   it('can spread its answers over several days', () => {
-    const slots = findFreeSlots([busy('onur', 1, 18, 22)], ['onur'], {
+    const slots = findFreeSlots([busy('ada', 1, 18, 22)], ['ada'], {
       from: at(0, 0),
       to: at(7, 0),
       durationMinutes: 60,
@@ -210,7 +210,7 @@ describe('findFreeSlots', () => {
 
   it('only counts the named participants', () => {
     const commitments = [busy('ali', 0, 9, 22)];
-    const slots = findFreeSlots(commitments, ['onur'], {
+    const slots = findFreeSlots(commitments, ['ada'], {
       from: at(0, 0),
       to: at(1, 0),
       durationMinutes: 60,
@@ -221,7 +221,7 @@ describe('findFreeSlots', () => {
   });
 
   it('restricts the search to chosen weekdays', () => {
-    const slots = findFreeSlots([], ['onur'], {
+    const slots = findFreeSlots([], ['ada'], {
       from: at(0, 0),
       to: at(7, 0),
       durationMinutes: 60,
@@ -238,8 +238,8 @@ describe('findFreeSlots', () => {
   });
 
   it('rounds proposed times to the granularity', () => {
-    const commitments = [{ ownerId: 'onur', startsAt: at(0, 10), endsAt: at(0, 10) + 7 * 60_000 }];
-    const slots = findFreeSlots(commitments, ['onur'], {
+    const commitments = [{ ownerId: 'ada', startsAt: at(0, 10), endsAt: at(0, 10) + 7 * 60_000 }];
+    const slots = findFreeSlots(commitments, ['ada'], {
       from: at(0, 10),
       to: at(0, 14),
       durationMinutes: 30,
@@ -254,9 +254,9 @@ describe('findFreeSlots', () => {
   });
 
   it('returns nothing when there is genuinely no room', () => {
-    const commitments = [busy('onur', 0, 0, 24), busy('tugce', 0, 0, 24)];
+    const commitments = [busy('ada', 0, 0, 24), busy('deniz', 0, 0, 24)];
     expect(
-      findFreeSlots(commitments, ['onur', 'tugce'], {
+      findFreeSlots(commitments, ['ada', 'deniz'], {
         from: at(0, 0),
         to: at(1, 0),
         durationMinutes: 60,
@@ -268,25 +268,25 @@ describe('findFreeSlots', () => {
   it('rejects nonsense input rather than looping', () => {
     const base = { from: at(0, 0), to: at(1, 0), durationMinutes: 60, utcOffsetMinutes: 0 };
     expect(findFreeSlots([], [], base)).toEqual([]);
-    expect(findFreeSlots([], ['onur'], { ...base, durationMinutes: 0 })).toEqual([]);
-    expect(findFreeSlots([], ['onur'], { ...base, to: base.from })).toEqual([]);
+    expect(findFreeSlots([], ['ada'], { ...base, durationMinutes: 0 })).toEqual([]);
+    expect(findFreeSlots([], ['ada'], { ...base, to: base.from })).toEqual([]);
     expect(
-      findFreeSlots([], ['onur'], { ...base, dayStartMinutes: 20 * 60, dayEndMinutes: 8 * 60 }),
+      findFreeSlots([], ['ada'], { ...base, dayStartMinutes: 20 * 60, dayEndMinutes: 8 * 60 }),
     ).toEqual([]);
   });
 
   it('searches across several days to find the first opening', () => {
     // Both are solidly booked until Wednesday evening.
     const commitments = [
-      busy('onur', 0, 0, 24),
-      busy('tugce', 0, 0, 24),
-      busy('onur', 1, 0, 24),
-      busy('tugce', 1, 0, 24),
-      busy('onur', 2, 0, 19),
-      busy('tugce', 2, 0, 19),
+      busy('ada', 0, 0, 24),
+      busy('deniz', 0, 0, 24),
+      busy('ada', 1, 0, 24),
+      busy('deniz', 1, 0, 24),
+      busy('ada', 2, 0, 19),
+      busy('deniz', 2, 0, 19),
     ];
 
-    const slots = findFreeSlots(commitments, ['onur', 'tugce'], {
+    const slots = findFreeSlots(commitments, ['ada', 'deniz'], {
       from: at(0, 0),
       to: at(5, 0),
       durationMinutes: 60,
@@ -304,26 +304,26 @@ describe('findFreeSlots', () => {
 describe('busyMinutesByOwner', () => {
   it('totals each person without double-counting overlaps', () => {
     const totals = busyMinutesByOwner(
-      [busy('onur', 0, 9, 12), busy('onur', 0, 11, 13), busy('tugce', 0, 9, 10)],
+      [busy('ada', 0, 9, 12), busy('ada', 0, 11, 13), busy('deniz', 0, 9, 10)],
       at(0, 0),
       at(1, 0),
     );
-    expect(totals.onur).toBe(4 * 60);
-    expect(totals.tugce).toBe(60);
+    expect(totals.ada).toBe(4 * 60);
+    expect(totals.deniz).toBe(60);
   });
 
   it('clips to the window', () => {
-    const totals = busyMinutesByOwner([busy('onur', 0, 8, 12)], at(0, 10), at(0, 11));
-    expect(totals.onur).toBe(60);
+    const totals = busyMinutesByOwner([busy('ada', 0, 8, 12)], at(0, 10), at(0, 11));
+    expect(totals.ada).toBe(60);
   });
 });
 
 describe('hasConflict', () => {
   it('detects a clash and ignores touching times', () => {
-    const commitments = [busy('onur', 0, 10, 11)];
-    expect(hasConflict(commitments, ['onur'], { startsAt: at(0, 10, 30), endsAt: at(0, 11, 30) })).toBe(true);
-    expect(hasConflict(commitments, ['onur'], { startsAt: at(0, 11), endsAt: at(0, 12) })).toBe(false);
-    expect(hasConflict(commitments, ['tugce'], { startsAt: at(0, 10), endsAt: at(0, 11) })).toBe(false);
+    const commitments = [busy('ada', 0, 10, 11)];
+    expect(hasConflict(commitments, ['ada'], { startsAt: at(0, 10, 30), endsAt: at(0, 11, 30) })).toBe(true);
+    expect(hasConflict(commitments, ['ada'], { startsAt: at(0, 11), endsAt: at(0, 12) })).toBe(false);
+    expect(hasConflict(commitments, ['deniz'], { startsAt: at(0, 10), endsAt: at(0, 11) })).toBe(false);
   });
 });
 

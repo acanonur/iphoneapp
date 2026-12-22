@@ -10,11 +10,11 @@
  * The format is not documented and differs by platform, locale and OS version.
  * Handled here:
  *
- *   iOS       [16.08.2025, 14:03:11] Tugce: message      (often U+200E-prefixed)
- *   iOS US    [8/16/25, 2:03:11 PM] Tugce: message       (U+202F before AM/PM on iOS 17+)
- *   Android   16.08.2025, 14:03 - Tugce: message
- *   Android US 8/16/25, 2:03 PM - Tugce: message
- *   ISO-ish   2025-08-16, 14:03 - Tugce: message
+ *   iOS       [16.08.2025, 14:03:11] Deniz: message      (often U+200E-prefixed)
+ *   iOS US    [8/16/25, 2:03:11 PM] Deniz: message       (U+202F before AM/PM on iOS 17+)
+ *   Android   16.08.2025, 14:03 - Deniz: message
+ *   Android US 8/16/25, 2:03 PM - Deniz: message
+ *   ISO-ish   2025-08-16, 14:03 - Deniz: message
  *
  * plus multi-line message bodies, system notices, attachments and deletions in
  * English, German and Turkish.
@@ -73,9 +73,9 @@ const MERIDIEM = '([AaPp]\\.?[Mm]\\.?|ÖÖ|ÖS|öö|ös)';
 const DATE = '(\\d{1,4})[.\\/-](\\d{1,2})[.\\/-](\\d{2,4})';
 const TIME = `(\\d{1,2})[:.](\\d{2})(?:[:.](\\d{2}))?${SPACE}*${MERIDIEM}?`;
 
-/** iOS: "[16.08.2025, 14:03:11] Tugce: hi" */
+/** iOS: "[16.08.2025, 14:03:11] Deniz: hi" */
 const BRACKET_RE = new RegExp(`^\\[${DATE},?${SPACE}+${TIME}${SPACE}*\\]${SPACE}*(.*)$`);
-/** Android: "16.08.2025, 14:03 - Tugce: hi" */
+/** Android: "16.08.2025, 14:03 - Deniz: hi" */
 const DASH_RE = new RegExp(`^${DATE},?${SPACE}+${TIME}${SPACE}*[-–]${SPACE}+(.*)$`);
 
 const AUTHOR_RE = /^([^:\n]{1,80}?):[\s ]+([\s\S]*)$/;
@@ -280,7 +280,7 @@ function looksSystem(text: string): boolean {
   return SYSTEM_MARKERS.some((marker) => lower.includes(marker));
 }
 
-/** "WhatsApp Chat with Tugce.txt" / "WhatsApp Sohbeti - Ev.txt" → "Tugce" / "Ev". */
+/** "WhatsApp Chat with Deniz.txt" / "WhatsApp Sohbeti - Ev.txt" → "Deniz" / "Ev". */
 export function chatNameFromFilename(filename: string): string | null {
   const base = filename
     .replace(/\.[a-z0-9]+$/i, '')

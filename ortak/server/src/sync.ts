@@ -12,7 +12,7 @@
  *                  newer copy of come back in `stale` so the client can drop
  *                  its local version.
  *
- * Deletes are tombstones, never real DELETEs, so "Tugce removed milk" reaches
+ * Deletes are tombstones, never real DELETEs, so "Ada removed the milk" reaches
  * the other phone instead of the item quietly reappearing on the next pull. A
  * tombstone holds only the news that the record is gone, not what it said.
  */

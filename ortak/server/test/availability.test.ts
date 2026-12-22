@@ -19,18 +19,18 @@ async function setup() {
   const created = await app.fastify.inject({
     method: 'POST',
     url: '/api/spaces',
-    payload: { spaceName: 'Ev', userName: 'Onur' },
+    payload: { spaceName: 'Ev', userName: 'Ada' },
   });
   const first = created.json();
   const joined = await app.fastify.inject({
     method: 'POST',
     url: '/api/spaces/join',
-    payload: { inviteCode: first.space.inviteCode, userName: 'Tugce' },
+    payload: { inviteCode: first.space.inviteCode, userName: 'Deniz' },
   });
   const second = joined.json();
   return {
-    onur: { token: first.token, userId: first.user.id },
-    tugce: { token: second.token, userId: second.user.id },
+    ada: { token: first.token, userId: first.user.id },
+    deniz: { token: second.token, userId: second.user.id },
   };
 }
 
@@ -78,9 +78,9 @@ afterEach(async () => {
 
 describe('publishing availability', () => {
   it('stores blocks and shares them with the other phone', async () => {
-    const { onur, tugce } = await setup();
+    const { ada, deniz } = await setup();
 
-    const result = await publish(onur.token, [
+    const result = await publish(ada.token, [
       { startsAt: at(0, 9), endsAt: at(0, 17), label: null, externalId: 'work-mon' },
     ]);
     expect(result.statusCode).toBe(200);
@@ -89,44 +89,44 @@ describe('publishing availability', () => {
     const seen = await app.fastify.inject({
       method: 'GET',
       url: `/api/availability?from=${at(0, 0)}&to=${at(1, 0)}`,
-      headers: auth(tugce.token),
+      headers: auth(deniz.token),
     });
     expect(seen.json().blocks).toHaveLength(1);
-    expect(seen.json().blocks[0].ownerId).toBe(onur.userId);
-    expect(seen.json().sharing).toEqual([onur.userId]);
+    expect(seen.json().blocks[0].ownerId).toBe(ada.userId);
+    expect(seen.json().sharing).toEqual([ada.userId]);
   });
 
   it('shares times without titles by default', async () => {
-    const { onur, tugce } = await setup();
-    await publish(onur.token, [{ startsAt: at(0, 9), endsAt: at(0, 10), externalId: 'x' }]);
+    const { ada, deniz } = await setup();
+    await publish(ada.token, [{ startsAt: at(0, 9), endsAt: at(0, 10), externalId: 'x' }]);
 
     const seen = await app.fastify.inject({
       method: 'GET',
       url: `/api/availability?from=${at(0, 0)}&to=${at(1, 0)}`,
-      headers: auth(tugce.token),
+      headers: auth(deniz.token),
     });
     expect(seen.json().blocks[0].label).toBeNull();
   });
 
   it('passes titles through when the owner shares them', async () => {
-    const { onur, tugce } = await setup();
-    await publish(onur.token, [
+    const { ada, deniz } = await setup();
+    await publish(ada.token, [
       { startsAt: at(0, 9), endsAt: at(0, 10), label: 'Standup', externalId: 'x' },
     ]);
     const seen = await app.fastify.inject({
       method: 'GET',
       url: `/api/availability?from=${at(0, 0)}&to=${at(1, 0)}`,
-      headers: auth(tugce.token),
+      headers: auth(deniz.token),
     });
     expect(seen.json().blocks[0].label).toBe('Standup');
   });
 
   it('is idempotent — republishing the same calendar changes nothing', async () => {
-    const { onur } = await setup();
+    const { ada } = await setup();
     const blocks = [{ startsAt: at(0, 9), endsAt: at(0, 17), externalId: 'work-mon' }];
 
-    const first = await publish(onur.token, blocks);
-    const second = await publish(onur.token, blocks);
+    const first = await publish(ada.token, blocks);
+    const second = await publish(ada.token, blocks);
 
     expect(second.body.published).toBe(1);
     expect(second.body.removed).toBe(0);
@@ -135,104 +135,104 @@ describe('publishing availability', () => {
   });
 
   it('removes a meeting that has been cancelled on the phone', async () => {
-    const { onur, tugce } = await setup();
-    await publish(onur.token, [
+    const { ada, deniz } = await setup();
+    await publish(ada.token, [
       { startsAt: at(0, 9), endsAt: at(0, 10), externalId: 'a' },
       { startsAt: at(0, 14), endsAt: at(0, 15), externalId: 'b' },
     ]);
 
     // The second meeting is gone from the device calendar on the next publish.
-    const result = await publish(onur.token, [{ startsAt: at(0, 9), endsAt: at(0, 10), externalId: 'a' }]);
+    const result = await publish(ada.token, [{ startsAt: at(0, 9), endsAt: at(0, 10), externalId: 'a' }]);
     expect(result.body.removed).toBe(1);
 
     const seen = await app.fastify.inject({
       method: 'GET',
       url: `/api/availability?from=${at(0, 0)}&to=${at(1, 0)}`,
-      headers: auth(tugce.token),
+      headers: auth(deniz.token),
     });
     expect(seen.json().blocks).toHaveLength(1);
   });
 
   it('leaves blocks outside the published window alone', async () => {
-    const { onur } = await setup();
-    await publish(onur.token, [{ startsAt: at(5, 9), endsAt: at(5, 10), externalId: 'far' }]);
+    const { ada } = await setup();
+    await publish(ada.token, [{ startsAt: at(5, 9), endsAt: at(5, 10), externalId: 'far' }]);
 
     // Republish only Monday; the Saturday block is outside that window.
-    await publish(onur.token, [], { windowStart: at(0, 0), windowEnd: at(1, 0) });
+    await publish(ada.token, [], { windowStart: at(0, 0), windowEnd: at(1, 0) });
 
     const seen = await app.fastify.inject({
       method: 'GET',
       url: `/api/availability?from=${at(0, 0)}&to=${at(7, 0)}`,
-      headers: auth(onur.token),
+      headers: auth(ada.token),
     });
     expect(seen.json().blocks).toHaveLength(1);
   });
 
   it('keeps each member’s calendars separate', async () => {
-    const { onur, tugce } = await setup();
-    await publish(onur.token, [{ startsAt: at(0, 9), endsAt: at(0, 10), externalId: 'a' }]);
-    await publish(tugce.token, [{ startsAt: at(0, 14), endsAt: at(0, 15), externalId: 'a' }]);
+    const { ada, deniz } = await setup();
+    await publish(ada.token, [{ startsAt: at(0, 9), endsAt: at(0, 10), externalId: 'a' }]);
+    await publish(deniz.token, [{ startsAt: at(0, 14), endsAt: at(0, 15), externalId: 'a' }]);
 
     const seen = await app.fastify.inject({
       method: 'GET',
       url: `/api/availability?from=${at(0, 0)}&to=${at(1, 0)}`,
-      headers: auth(onur.token),
+      headers: auth(ada.token),
     });
     const owners = seen.json().blocks.map((b: { ownerId: string }) => b.ownerId).sort();
-    expect(owners).toEqual([onur.userId, tugce.userId].sort());
+    expect(owners).toEqual([ada.userId, deniz.userId].sort());
   });
 
   it('lets a member stop sharing entirely', async () => {
-    const { onur, tugce } = await setup();
-    await publish(onur.token, [{ startsAt: at(0, 9), endsAt: at(0, 10), externalId: 'a' }]);
-    await publish(tugce.token, [{ startsAt: at(0, 14), endsAt: at(0, 15), externalId: 'b' }]);
+    const { ada, deniz } = await setup();
+    await publish(ada.token, [{ startsAt: at(0, 9), endsAt: at(0, 10), externalId: 'a' }]);
+    await publish(deniz.token, [{ startsAt: at(0, 14), endsAt: at(0, 15), externalId: 'b' }]);
 
     const stopped = await app.fastify.inject({
       method: 'DELETE',
       url: '/api/availability/mine',
-      headers: auth(onur.token),
+      headers: auth(ada.token),
     });
     expect(stopped.json().removed).toBe(1);
 
     const seen = await app.fastify.inject({
       method: 'GET',
       url: `/api/availability?from=${at(0, 0)}&to=${at(1, 0)}`,
-      headers: auth(onur.token),
+      headers: auth(ada.token),
     });
-    expect(seen.json().sharing).toEqual([tugce.userId]);
+    expect(seen.json().sharing).toEqual([deniz.userId]);
   });
 
   it('rejects a backwards window', async () => {
-    const { onur } = await setup();
-    const result = await publish(onur.token, [], { windowStart: at(1, 0), windowEnd: at(0, 0) });
+    const { ada } = await setup();
+    const result = await publish(ada.token, [], { windowStart: at(1, 0), windowEnd: at(0, 0) });
     expect(result.statusCode).toBe(400);
   });
 });
 
 describe('finding a time for both of us', () => {
   it('proposes a slot that works around both calendars', async () => {
-    const { onur, tugce } = await setup();
-    await publish(onur.token, [{ startsAt: at(0, 9), endsAt: at(0, 17), externalId: 'work' }]);
-    await publish(tugce.token, [{ startsAt: at(0, 9), endsAt: at(0, 13), externalId: 'uni' }]);
+    const { ada, deniz } = await setup();
+    await publish(ada.token, [{ startsAt: at(0, 9), endsAt: at(0, 17), externalId: 'work' }]);
+    await publish(deniz.token, [{ startsAt: at(0, 9), endsAt: at(0, 13), externalId: 'uni' }]);
 
     // With the day starting at 08:00 there is a real hour free before work.
-    const early = await slots(onur.token, { maxResults: 2 });
+    const early = await slots(ada.token, { maxResults: 2 });
     expect(early.statusCode).toBe(200);
     expect(iso(early.body.slots[0].startsAt)).toBe(iso(at(0, 8)));
 
-    // Once the working day is excluded, the first opening is after Onur finishes.
-    const result = await slots(onur.token, { dayStartMinutes: 9 * 60, maxResults: 2 });
+    // Once the working day is excluded, the first opening is after Ada finishes.
+    const result = await slots(ada.token, { dayStartMinutes: 9 * 60, maxResults: 2 });
     expect(result.body.slots.length).toBeGreaterThan(0);
     expect(iso(result.body.slots[0].startsAt)).toBe(iso(at(0, 17)));
-    expect(result.body.participants.sort()).toEqual([onur.userId, tugce.userId].sort());
+    expect(result.body.participants.sort()).toEqual([ada.userId, deniz.userId].sort());
   });
 
   it('counts shared plans as busy even before they reach a phone', async () => {
-    const { onur } = await setup();
+    const { ada } = await setup();
     await app.fastify.inject({
       method: 'POST',
       url: '/api/sync',
-      headers: auth(onur.token),
+      headers: auth(ada.token),
       payload: {
         changes: {
           events: [
@@ -250,7 +250,7 @@ describe('finding a time for both of us', () => {
       },
     });
 
-    const result = await slots(onur.token, {
+    const result = await slots(ada.token, {
       dayStartMinutes: 18 * 60,
       dayEndMinutes: 21 * 60,
       maxResults: 5,
@@ -259,11 +259,11 @@ describe('finding a time for both of us', () => {
   });
 
   it('ignores all-day events, which do not block an evening', async () => {
-    const { onur } = await setup();
+    const { ada } = await setup();
     await app.fastify.inject({
       method: 'POST',
       url: '/api/sync',
-      headers: auth(onur.token),
+      headers: auth(ada.token),
       payload: {
         changes: {
           events: [
@@ -271,7 +271,7 @@ describe('finding a time for both of us', () => {
               id: 'ev1',
               updatedAt: 1,
               deleted: false,
-              title: 'Tugce birthday',
+              title: 'Deniz birthday',
               startsAt: at(0, 0),
               endsAt: at(1, 0),
               allDay: true,
@@ -281,42 +281,42 @@ describe('finding a time for both of us', () => {
       },
     });
 
-    const result = await slots(onur.token, { maxResults: 1 });
+    const result = await slots(ada.token, { maxResults: 1 });
     expect(result.body.slots.length).toBe(1);
   });
 
   it('can search for just one person', async () => {
-    const { onur, tugce } = await setup();
-    await publish(tugce.token, [{ startsAt: at(0, 0), endsAt: at(1, 0), externalId: 'busy-all-day' }]);
+    const { ada, deniz } = await setup();
+    await publish(deniz.token, [{ startsAt: at(0, 0), endsAt: at(1, 0), externalId: 'busy-all-day' }]);
 
-    const both = await slots(onur.token, { maxResults: 1 });
+    const both = await slots(ada.token, { maxResults: 1 });
     expect(both.body.slots).toHaveLength(0);
 
-    const justOnur = await slots(onur.token, { participants: [onur.userId], maxResults: 1 });
-    expect(justOnur.body.slots).toHaveLength(1);
+    const justAda = await slots(ada.token, { participants: [ada.userId], maxResults: 1 });
+    expect(justAda.body.slots).toHaveLength(1);
   });
 
   it('reports how committed each person is', async () => {
-    const { onur, tugce } = await setup();
-    await publish(onur.token, [{ startsAt: at(0, 9), endsAt: at(0, 17), externalId: 'work' }]);
-    await publish(tugce.token, [{ startsAt: at(0, 9), endsAt: at(0, 11), externalId: 'uni' }]);
+    const { ada, deniz } = await setup();
+    await publish(ada.token, [{ startsAt: at(0, 9), endsAt: at(0, 17), externalId: 'work' }]);
+    await publish(deniz.token, [{ startsAt: at(0, 9), endsAt: at(0, 11), externalId: 'uni' }]);
 
-    const result = await slots(onur.token, {});
-    expect(result.body.busyMinutes[onur.userId]).toBe(8 * 60);
-    expect(result.body.busyMinutes[tugce.userId]).toBe(2 * 60);
+    const result = await slots(ada.token, {});
+    expect(result.body.busyMinutes[ada.userId]).toBe(8 * 60);
+    expect(result.body.busyMinutes[deniz.userId]).toBe(2 * 60);
   });
 
   it('ignores a participant from another household', async () => {
-    const { onur } = await setup();
+    const { ada } = await setup();
     const other = await setup();
-    const result = await slots(onur.token, { participants: [other.onur.userId] });
+    const result = await slots(ada.token, { participants: [other.ada.userId] });
     expect(result.statusCode).toBe(400);
     expect(result.body.error).toBe('no_participants');
   });
 
   it('refuses an absurd search window', async () => {
-    const { onur } = await setup();
-    const result = await slots(onur.token, { from: at(0, 0), to: at(0, 0) + 400 * 24 * H });
+    const { ada } = await setup();
+    const result = await slots(ada.token, { from: at(0, 0), to: at(0, 0) + 400 * 24 * H });
     expect(result.statusCode).toBe(400);
     expect(result.body.error).toBe('window_too_large');
   });
@@ -333,11 +333,11 @@ describe('finding a time for both of us', () => {
 
 describe('nested tags in search', () => {
   it('finds a note by a parent tag it never literally wrote', async () => {
-    const { onur } = await setup();
+    const { ada } = await setup();
     await app.fastify.inject({
       method: 'POST',
       url: '/api/sync',
-      headers: auth(onur.token),
+      headers: auth(ada.token),
       payload: {
         changes: {
           notes: [
@@ -357,7 +357,7 @@ describe('nested tags in search', () => {
       const res = await app.fastify.inject({
         method: 'GET',
         url: `/api/search?q=${encodeURIComponent(query)}`,
-        headers: auth(onur.token),
+        headers: auth(ada.token),
       });
       expect(res.json().total, `searching "${query}"`).toBe(1);
     }

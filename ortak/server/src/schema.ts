@@ -262,8 +262,8 @@ CREATE INDEX IF NOT EXISTS settlements_trip ON settlements(trip_id);
 
 export const EXTRAS_SCHEMA_SQL = `
 -- Which native calendar entry each member's phone created for a shared event.
--- Keyed per (event, user) because Onur mirrors into iCloud and Tugce into
--- Google, and each device needs its own native id to update rather than
+-- Keyed per (event, user) because one person mirrors into iCloud and another
+-- into Google, and each device needs its own native id to update rather than
 -- duplicate on the next edit.
 CREATE TABLE IF NOT EXISTS calendar_mirrors (
   event_id          TEXT    NOT NULL REFERENCES events(id) ON DELETE CASCADE,

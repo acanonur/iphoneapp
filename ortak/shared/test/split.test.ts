@@ -173,7 +173,7 @@ describe('computeSplitShares', () => {
 });
 
 describe('computeBalances', () => {
-  const members = [member('a', 'Onur'), member('b', 'Tugce'), member('c', 'Ali')];
+  const members = [member('a', 'Ada'), member('b', 'Deniz'), member('c', 'Ali')];
 
   it('handles the classic "one person pays for everyone"', () => {
     const expenses = [
@@ -241,7 +241,7 @@ describe('computeBalances', () => {
 
 describe('simplifyDebts', () => {
   it('settles a three-way holiday in two transfers', () => {
-    const members = [member('a', 'Onur'), member('b', 'Tugce'), member('c', 'Ali')];
+    const members = [member('a', 'Ada'), member('b', 'Deniz'), member('c', 'Ali')];
     const expenses = [
       expense({ id: 'e1', amountCents: 9000, paidBy: 'a', splits: equalSplitAmong(['a', 'b', 'c']) }),
     ];
@@ -295,14 +295,14 @@ describe('simplifyDebts', () => {
 
 describe('personalView', () => {
   it('shows what one person owes and is owed', () => {
-    const members = [member('a', 'Onur'), member('b', 'Tugce')];
+    const members = [member('a', 'Ada'), member('b', 'Deniz')];
     const expenses = [
       expense({ id: 'e1', amountCents: 5000, paidBy: 'a', splits: equalSplitAmong(['a', 'b']) }),
     ];
     const summary = summarizeTrip(members, expenses, [], 'EUR');
-    const tugce = personalView(summary, 'b');
-    expect(tugce.netCents).toBe(-2500);
-    expect(tugce.owes).toEqual([{ fromMemberId: 'b', toMemberId: 'a', amountCents: 2500 }]);
-    expect(tugce.isOwed).toEqual([]);
+    const deniz = personalView(summary, 'b');
+    expect(deniz.netCents).toBe(-2500);
+    expect(deniz.owes).toEqual([{ fromMemberId: 'b', toMemberId: 'a', amountCents: 2500 }]);
+    expect(deniz.isOwed).toEqual([]);
   });
 });

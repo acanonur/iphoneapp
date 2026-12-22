@@ -58,9 +58,9 @@ describe('join links', () => {
   });
 
   it('survives being pasted inside a whole forwarded message', () => {
-    const message = buildInviteMessage({ ...invite, spaceName: 'Ev', invitedBy: 'Can' });
+    const message = buildInviteMessage({ ...invite, spaceName: 'Ev', invitedBy: 'Ada' });
     expect(message).toContain('Join Ev on Hane');
-    expect(message).toContain('Can invited you');
+    expect(message).toContain('Ada invited you');
     expect(parseJoinInput(message)).toEqual({
       inviteCode: 'ABCD-2345',
       serverUrl: 'http://192.168.2.56:8788',
