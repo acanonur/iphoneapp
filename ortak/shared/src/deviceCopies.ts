@@ -160,8 +160,10 @@ export class DeviceCopies {
   private readonly compared = new Map<string, number>();
   /** Whether the numbers on record were checked since somebody came back. */
   private counted = false;
-  /** When a project's busy times were last published, and with what choices. */
-  private readonly published = new Map<string, { choices: string; at: number }>();
+  /** When a project's busy times were last published, with what choices, and after how many changes. */
+  private readonly published = new Map<string, { choices: string; changes: number; at: number }>();
+  /** How often Hane has changed something in the phone's calendar. */
+  private changes = 0;
 
   constructor(
     private readonly projects: Projects,
@@ -227,8 +229,9 @@ export class DeviceCopies {
         await attempt(this.compare(id, TODOS, this.phone.reminders));
         await attempt(this.copy(id, TODOS, this.phone.reminders));
       }
-      await attempt(this.publishBusy(id, oldest));
     }
+    // After all of them: a plan from one project takes up time in the others.
+    for (const { id } of this.projects.all) await attempt(this.publishBusy(id, oldest));
   }
 
   private report(id: string, kind: 'calendar' | 'reminders', trouble: CopyTrouble | null): void {
@@ -318,6 +321,7 @@ export class DeviceCopies {
     known: string | null,
     settings: CalendarSettings,
   ): Promise<string | null> {
+    this.changesIn(target);
     if (known) {
       if (await target.update(known, record, settings)) return known;
       // Deleted by hand. Changing the plan afterwards says it is still on, but
@@ -456,8 +460,13 @@ export class DeviceCopies {
   }
 
   private async takeAway<T>(target: CopyTarget<T>, { nativeId, place }: DeviceCopy): Promise<void> {
+    this.changesIn(target);
     // Gone already is just as good.
     await target.remove(nativeId, place).catch(() => undefined);
+  }
+
+  private changesIn(app: object): void {
+    if (app === this.phone.calendar) this.changes++;
   }
 
   // -- busy times ------------------------------------------------------------
@@ -484,8 +493,9 @@ export class DeviceCopies {
 
     const choices = JSON.stringify([availabilityCalendarIds, shareBusyTitles]);
     const now = Date.now();
+    const { changes } = this;
     const last = this.published.get(id);
-    if (last?.choices === choices && now - last.at < oldest) return;
+    if (last?.choices === choices && last.changes === changes && now - last.at < oldest) return;
     // Whoever takes the calendar away from Hane does not want it shown to others.
     if (await this.phone.calendar.refused()) return withdraw();
     if (!(await this.phone.calendar.allowed())) return;
@@ -511,7 +521,7 @@ export class DeviceCopies {
 
     const { write, remove } = planBusyUpdate(current.user.id, mine(current), { ...window, blocks });
     this.projects.edit(id, 'busyBlocks', write, remove.map((block) => block.id));
-    this.published.set(id, { choices, at: now });
+    this.published.set(id, { choices, changes, at: now });
   }
 
   /**

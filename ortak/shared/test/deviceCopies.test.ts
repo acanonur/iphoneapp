@@ -515,6 +515,20 @@ describe('busy times', () => {
       expect(await told()).toEqual(['-2: null']);
     });
 
+    it('tells them at once about a plan that was added, moved or deleted in Hane', async () => {
+      const times = () => published(id).map(({ startsAt }) => Math.round((Number(startsAt) - Date.now()) / HOUR));
+      await copies.run();
+      plan('e1', 'Yoga', 5);
+      await copies.run();
+      expect(times()).toEqual([5]);
+      plan('e1', 'Yoga', 7);
+      await copies.run();
+      expect(times()).toEqual([7]);
+      projects.edit(projects.personal.id, 'events', [], ['e1']);
+      await copies.run();
+      expect(times()).toEqual([]);
+    });
+
     it('takes no appointment for a plan because it has the number of an old copy', async () => {
       plan('e1', 'Our dinner', 3, id);
       await copies.run();
