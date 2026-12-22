@@ -12,6 +12,7 @@ import { openStore, useStore } from '../src/store/useStore.js';
 import { useShareIntake, useSharedPayload } from '../src/share/incoming.js';
 import { Button, EmptyState, Screen } from '../src/ui/components.js';
 import { colors, fonts, scheme } from '../src/ui/theme.js';
+import { followLinks } from './+native-intent.js';
 
 /** A link straight to a screen still has the tabs behind it to go back to. */
 export const unstable_settings = { anchor: '(tabs)' };
@@ -35,6 +36,12 @@ export default function RootLayout() {
   useEffect(() => {
     void openStore();
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const missed = followLinks();
+    if (missed) router.navigate(missed);
+  }, [open, router]);
 
   useLiveProjects();
   useDeviceCopies();
