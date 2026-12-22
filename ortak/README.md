@@ -71,7 +71,7 @@ maps onto the code.
 | 🛒 **Shopping** | Live: while you're both in the shop, each tick appears on the other phone within a second, and you can see the other person is there. Prices with a total, and suggestions from what you usually buy. |
 | 🗂️ **Chat archive** | Import a WhatsApp chat export and it becomes permanently searchable — the plumber's number from three years ago is one search away instead of gone. It stays on your phone, where nobody else can read it. |
 | 🔗 **Links** | Save a link with its title and a line or two about the page: from the share sheet on Android, with a Shortcut on the iPhone, or by pasting it. |
-| 💶 **Money** | An **Everyday** ledger for the running costs of living together, plus one per holiday with friends — including people who don't use the app. Splitwise-style splitting that works out the *fewest* transfers that settle everyone up. |
+| 💶 **Money** | An **Everyday** ledger for the running costs of living together, plus one per holiday with friends — including people who don't use the app. Splitwise-style splitting that settles everyone up in only a few transfers. |
 | 🔍 **Search** | One box over everything in all your projects. Turkish and German spellings are interchangeable — "alisveris" finds "Alışveriş", "strasse" finds "Straße". |
 
 ---
@@ -327,7 +327,9 @@ Go.
 It covers opening the project in Xcode, signing it, and putting it on a real
 phone. There is no `.xcodeproj` in the repository, because Expo generates it.
 
-**For Android:**
+**For Android**, install [Android Studio and a JDK](https://docs.expo.dev/get-started/set-up-your-environment/)
+first, open Android Studio once, and plug in a phone that has USB debugging turned
+on. Then:
 
 ```bash
 cd ~/hane-app/ortak/mobile
@@ -377,8 +379,20 @@ npm start
 
 It is now at `http://localhost:8788`, until you press Ctrl-C. Its settings are in
 the file `.env` in that folder, and [each of them](server/.env.example) has a
-working default. On the open internet, put it behind HTTPS (Caddy or nginx) and
-set `SIGNUP_SECRET`, so that only your app can start or join projects there.
+working default.
+
+On the open internet, set `SIGNUP_SECRET`, so that only your app can start or join
+projects there, and put it behind HTTPS. [Caddy](https://caddyserver.com) does that
+with this as its `Caddyfile`:
+
+```
+hane.example.com
+reverse_proxy localhost:8788
+```
+
+nginx hands on less by itself. It has to be told to pass on `Host`,
+`X-Forwarded-Proto` and WebSockets, or invites lead nowhere and nothing shows up
+live, and to accept up to 26 MB at a time.
 
 The app has to know where it is before you build it. On the computer you build it
 on, put this into `~/hane-app/ortak/mobile/.env`:
@@ -590,7 +604,7 @@ Honest list of what a second pass would add:
   Going straight to the app needs a domain of your own
 - **Moving to a new phone** — your phone's own backup covers it, but there is no
   export, and somebody without a backup starts afresh with what was only theirs
-- **Other currencies than the euro** as the one a ledger is kept in
+- **Other currencies than the euro** — for now, everything is in euros
 - **Chore reminders** — a chore that is due shows in the list, but nothing
   nudges you; that waits on push notifications
 - **Live theme switching** — light and dark follow the phone, but a change made
@@ -602,6 +616,5 @@ Honest list of what a second pass would add:
 - **Widgets and App Intents** — table stakes on iOS, and the survey flags them;
   they need native config plugins and a development build to verify
 - **Photos and receipts** on expenses — needs blob storage
-- **Live exchange rates** — foreign-currency expenses take a rate you type
 - **Two-way Apple Notes sync** — not possible on iOS, and on macOS it would mean
   reconciling two editable copies
