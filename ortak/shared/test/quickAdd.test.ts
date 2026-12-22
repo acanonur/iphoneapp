@@ -256,6 +256,25 @@ describe('days', () => {
     );
   });
 
+  it('takes a range in front of a month for days, not for hours', () => {
+    check({
+      'holiday from 3 to 10 january': 'holiday from 3 to 10 january | Sun 03 Jan 2027',
+      'holiday between 3 and 10 january': 'holiday between 3 and 10 january | Sun 03 Jan 2027',
+      'holiday from the 3rd to the 10th of january': 'holiday from the 3rd to the 10th of january | Sun 03 Jan 2027',
+      'camp from 2 to 4 january 5pm': 'camp from 2 to 4 january | Sat 02 Jan 2027 17:00-18:00',
+      'Urlaub von 3 bis 10 Januar': 'Urlaub von 3 bis 10 Januar | Sun 03 Jan 2027',
+      'Urlaub vom 3. bis zum 10. Januar': 'Urlaub vom 3. bis zum 10. Januar | Sun 03 Jan 2027',
+      '3 ile 10 ocak arası tatil': '3 ile 10 ocak arası tatil | Sun 03 Jan 2027',
+      // It begins in December, which is not what it says.
+      'trip from 28 to 2 january': 'to-do',
+      'Urlaub 28.-2.1.': 'to-do',
+      // Here the month has a day of its own.
+      'work from 9 to 5 dec 28': 'work | Mon 28 Dec 09:00-17:00',
+      'Handwerker von 8 bis 12 am 4. Januar': 'Handwerker | Mon 04 Jan 2027 08:00-12:00',
+      'um 8 bis 10 Uhr Mai anrufen': 'Mai anrufen | Wed 23 Dec 08:00-10:00',
+    });
+  });
+
   it('keeps in the title what a plan has no place for', () => {
     check({
       'return books by friday': 'return books by friday | Fri 25 Dec',

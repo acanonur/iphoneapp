@@ -223,9 +223,10 @@ const NUMERIC_DATE = new RegExp(
   'gu',
 );
 const YEAR = '(?:\\s*,?\\s*(?<year>\\d{4})(?![\\d:.]\\d|\\d))?';
-/** 16 august, 16. August, 3-5 january. */
+const NTH = '(?:\\.|st|nd|rd|th)?';
+/** 16 august, 16. August, 3-5 january, from the 3rd to the 5th of january. */
 const DAY_AND_MONTH = new RegExp(
-  `${NUMBER}(?:(?<first>\\d{1,2})\\.?\\s*(?:${DASH}|[/&]|to|bis|and|und|ve)\\s*)?(?<day>\\d{1,2})(?:\\.|st|nd|rd|th)?\\s*(?:of\\s+)?(?<month>${anyOf(MONTHS)})(?:['’](?:de|da|te|ta))?${END}(?:\\.(?=\\s|$))?${YEAR}`,
+  `${NUMBER}(?:(?<first>\\d{1,2})${NTH}\\s*(?:${DASH}|[/&]|to|bis|and|und|ve|ile|ila)\\s*(?:(?:the|zum|dem|den)\\s+)?)?(?<day>\\d{1,2})${NTH}\\s*(?:of\\s+)?(?<month>${anyOf(MONTHS)})(?:['’](?:de|da|te|ta))?${END}(?:\\.(?=\\s|$))?${YEAR}`,
   'gu',
 );
 /** august 16, which only English says: in Turkish and German the number would count what comes next. */
@@ -234,6 +235,11 @@ const MONTH_AND_DAY = new RegExp(
   `${BEGIN}(?<month>${ENGLISH_MONTHS})\\.?\\s+` +
     `(?<day>\\d{1,2})(?:st|nd|rd|th)?${END}(?!\\d|[:.]\\d)(?<more>\\s*(?:${DASH}|to)\\s*\\d{1,2}(?!\\d|[:.]\\d))?${YEAR}`,
   'gu',
+);
+/** "from 3 to 10 january" counts days. In "from 9 to 5 january 14" the month has a day of its own. */
+const MONTH_BEHIND = new RegExp(
+  `^\\s*(?:of\\s+)?(?!(?:${ENGLISH_MONTHS})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?${END}(?![:.]\\d))(?:${anyOf(MONTHS)})${END}`,
+  'u',
 );
 
 /** on the 24th, am 24., ayın 24'ü. */
@@ -468,7 +474,9 @@ function readClearTimes(reading: Reading): Times | null {
     const { lead, joint, between } = found.groups;
     const isBetween = between !== undefined || lead === 'between' || lead === 'zwischen';
     const isSure =
-      isBetween || /^(?:from|von|um|saat)$/.test(lead ?? '') || [1, 2].some((n) => found.groups[`point${n}`] === ':' || found.groups[`mark${n}`]);
+      ((isBetween || /^(?:from|von)$/.test(lead ?? '')) && !MONTH_BEHIND.test(reading.after(found))) ||
+      /^(?:um|saat)$/.test(lead ?? '') ||
+      [1, 2].some((n) => found.groups[`point${n}`] === ':' || found.groups[`mark${n}`]);
     if (!isSure || (/^(?:and|und|ve|ile|ila)$/.test(joint!) && !isBetween)) continue;
     const times = readRange(reading, found);
     if (times) return times;
@@ -704,7 +712,7 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
     const isDayFirst = mark === '.' || Number(a) > 12 || (Number(b) <= 12 && dateOrder === 'dmy');
     const [day, month] = isDayFirst ? [first ?? a!, b!] : [b!, a!];
     const at = dayOf(year, Number(month), Number(day));
-    if (at === null || AMOUNT.test(reading.after(found))) continue;
+    if (at === null || Number(first) > Number(a) || AMOUNT.test(reading.after(found))) continue;
 
     if (!year && !dot) {
       if (first !== undefined || LABEL.test(reading.before(found)) || a + mark! + b === '24/7' || a + mark! + b === '9/11') continue;
@@ -722,7 +730,9 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
   for (const found of reading.all(DAY_AND_MONTH)) {
     const { first, day, month, year } = found.groups;
     const at = dayOf(year, MONTHS[month!]!, Number(first ?? day));
-    if (at !== null) return asDate(found, at, first !== undefined);
+    // "28 to 2 january" begins in another month.
+    if (at === null || Number(first) > Number(day)) continue;
+    return asDate(found, at, first !== undefined);
   }
 
   for (const found of reading.all(MONTH_AND_DAY)) {
