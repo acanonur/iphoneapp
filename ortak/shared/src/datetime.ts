@@ -265,7 +265,8 @@ const MONTH_AND_DAY = new RegExp(
     `(?<day>\\d{1,2})(?:st|nd|rd|th)?${END}(?!\\d|[:.]\\d)(?:\\s*(?:${UNTIL}|/)\\s*(?<last>\\d{1,2})(?!\\d|[:.]\\d|${OF}(?:${anyOf(MONTHS)})${END}))?${YEAR}`,
   'gu',
 );
-const NO_DAY_BEHIND = new RegExp(`(?:^|\\s)(?:at|@|um|saat|(?:${ENGLISH_MONTHS})\\.?)\\s+$`, 'u');
+/** An hour comes behind these. "2 saat" are two hours, though, and a day may come behind them. */
+const NO_DAY_BEHIND = new RegExp(`(?:^|\\s)(?:at|@|um|(?<!\\d\\s+)saat|(?:${ENGLISH_MONTHS})\\.?)\\s+$`, 'u');
 /** "from 3 to 10 january" counts days. In "from 9 to 5 january 14" the month has a day of its own. */
 const MONTH_BEHIND = new RegExp(
   `^\\s*(?:of\\s+)?(?!(?:${ENGLISH_MONTHS})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?${END}(?![:.]\\d))(?:${anyOf(MONTHS)})${END}`,
@@ -989,7 +990,10 @@ function findWrittenDate(reading: Reading, today: number, dateOrder: 'dmy' | 'md
     // In "send Jan 3 photos" Jan is a person, and there are three of something.
     const isClear = !/^(?:jan|april|may|june|august)$/.test(month!) && !/^\s+\p{L}+s(?!\p{L})/u.test(after);
     const isWithDay = year !== undefined || weekdayBeside(found) === weekdayOf(at) || MORE_DAYS.test(after);
-    const isWithTime = isBeforeTime(reading, found) || hourBehind(reading, found) !== null || /^\s+in the\s/.test(after);
+    const isWithTime =
+      isBeforeTime(reading, found) ||
+      hourBehind(reading, found) !== null ||
+      /^\s+(?:in the|at (?:noon|midday|night|midnight))(?!\p{L})/u.test(after);
     const isInPlace = reading.isFirst(found) || reading.isLast(found) || reading.isBeside(found) || isLed(found);
     if (isClear || isWithDay || isWithTime || isInPlace) return asDate(found, at, last !== undefined);
   }

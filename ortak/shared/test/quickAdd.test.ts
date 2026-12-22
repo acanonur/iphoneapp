@@ -370,6 +370,7 @@ describe('days', () => {
       'wed 2 tickets': '2 tickets | Wed 23 Dec',
       'birthday 29.2.': 'birthday | Tue 29 Feb 2028',
       '24.12., 9.10 Zahnarzt': 'Zahnarzt | Thu 24 Dec 09:10-10:10',
+      'toplantı 2 saat 24 aralık': 'toplantı 2 saat | Thu 24 Dec',
     });
   });
 
@@ -391,6 +392,8 @@ describe('days', () => {
     check({
       'dentist Jan 15 at 3 with Mia': 'dentist with Mia | Fri 15 Jan 2027 15:00-16:00',
       'dentist jan 15 in the morning': 'dentist | Fri 15 Jan 2027 09:00-10:00',
+      'lunch may 5 at noon': 'lunch | Wed 05 May 2027 12:00-13:00',
+      'ask June 2 questions at noon': 'to-do',
       'flight Mar 5 to Berlin 7am': 'flight to Berlin | Fri 05 Mar 2027 07:00-08:00',
       'call Jan 15:30': 'call Jan | Tue 22 Dec 15:30-16:30',
       'call Jan 3-4pm': 'call Jan | Tue 22 Dec 15:00-16:00',
