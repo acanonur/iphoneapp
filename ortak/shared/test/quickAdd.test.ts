@@ -38,11 +38,20 @@ describe('what stays a to-do, with every word', () => {
       'do 10-12 pushups', 'do 12.5 km run', '30 min run', 'clean the oven 45 min', '2 saat ders çalış', 'bring 7 plates', '7 Tage Regen',
       'call Jan 3 times', 'send Jan 3 photos', 'look at 3 flats', 'um 8 Euro billiger', 'so 10 Leute eingeladen',
     ],
-    money: ['pay Cem 12.50', 'pay 12.50 €', 'pay 12.10 to Ben', 'kira 12.10', 'kira 15.000 TL', 'lamp 19.99'],
+    money: [
+      'pay Cem 12.50', 'pay 12.50 €', 'pay 12.10 to Ben', 'kira 12.10', 'kira 15.000 TL', 'lamp 19.99', 'parking ticket 12.30',
+      'electricity bill 14.45', 'Rechnung 12.30', 'Stromrechnung 12.10', 'elektrik faturası 12.30',
+    ],
     names: [
       'room 12.05', 'read chapter 3-5', 'order size 38/40 shoes', 'size 42.10', 'update to iOS 27.3', 'version 2.10 release', '1.2.3',
       'iPhone 18 case', 'vitamin b12', 'A 5 Hefte', '7up', 'E 5 tanken', 'call 0176 1234567', 'mail a@b.de', 'bus 7 am hauptbahnhof',
       '24/7 support call', '9/11 docu', 'win 2-1', '5te Klasse Heft', 'work on the 3rd chapter', 'meeting with April', 'gift for May',
+    ],
+    'names with a day in them': [
+      'Paket abholen Straße des 17. Juni 135', 'Str. des 17. Juni 135', 'Platz des 18. März', '19 mayıs mahallesi kargo',
+      '29 Ekim Cad. No 5', '15 temmuz şehitler köprüsü', 'cancel monday.com subscription', 'www.friday.de', 'mail to friday@example.com',
+      'read https://example.com/friday-24.12.', 'watch Freaky Friday', 'black friday deals 9am', 'easter monday 11am walk',
+      'Frau Freitag anrufen', 'kara cuma indirimleri',
     ],
     'words that are also days': [
       'buy sun cream', 'buy sat nav', 'arabayı sat', 'araba sat', 'projeyi sun', 'call mum so she knows', 'so schnell', 'I am so happy',
@@ -55,7 +64,50 @@ describe('what stays a to-do, with every word', () => {
       'öğle yemeği', 'akşam yemeği yap', 'sabah koşusu', 'Mittag kochen', 'zu Abend essen', 'früh aufstehen', 'guten Morgen',
       'jeden Morgen Tabletten', 'water plants every morning',
     ],
-    'days gone by': ['Fotos 20.08.2019 sortieren', 'Oma 2.10.45', 'renew passport 2025', 'yesterday'],
+    'days gone by': [
+      'Fotos 20.08.2019 sortieren', 'Oma 2.10.45', 'renew passport 2025', 'yesterday', 'dentist yesterday 3pm', 'Zahnarzt gestern 15 Uhr',
+      'dün 15:00 dişçi', 'dün akşam yemek', 'dinner last night 8pm', 'call last monday 10am', 'letzten Freitag 20 Uhr Essen',
+      'geçen cuma 20:00 yemek', 'two days ago 3pm', 'vor 2 Tagen um 15 Uhr', 'iki gün önce 15:00', 'concert 20.12.2026 20:00',
+      'photo 2019-12-24 18:30', 'dentist 15-Dec-2026 3pm', 'concert december 20, 2026 8pm', 'dentist monday 21/12/2026 3pm',
+      'Ihr Termin: Montag, 14.12.2026, 9 Uhr', 'Randevunuz: 14.12.2026 Pazartesi 09:00', 'Mon 21 Dec dentist 3pm', 'Monday December 21 dentist 3pm',
+      'fridge broken since friday', 'krank seit Montag 8 Uhr', 'no internet since 3pm', 'geschlossen seit 1.12.',
+      'Quittung von letztem Freitag', 'vorigen Montag Zahnarzt',
+    ],
+    'days that have begun': [
+      'Ben away 20-27 december', 'Ben away from dec 20 to jan 3', 'Urlaub 20.12. - 03.01.', 'Schulferien 21.12.2026 - 02.01.2027',
+      'okul tatili 20 aralık - 3 ocak', 'closed the 20th to the 27th', 'course dec 21 - 3 jan', 'Weihnachtsmarkt 1.12 - 23.12 ab 17 Uhr',
+    ],
+    'days counted from another one': [
+      '3 days before 24.12. buy gifts', 'two weeks after 3 january', 'the day before friday', 'eine Woche vor Freitag', '3 Tage nach dem 4.1.',
+    ],
+    'weekdays with a date that is another day': [
+      'Dienstag 24.12. Zahnarzt', 'tuesday the 24th dentist 3pm', 'friday november 6 dentist', 'salı 24 aralık diş', 'Montag 31.2. Zahnarzt',
+      'friday the 13th party', 'watch Friday the 13th', 'Freitag, der 13. Filmabend',
+    ],
+    'days it does not look up, with a time': [
+      'dentist next week at 10', 'nächste Woche 10 Uhr Zahnarzt', 'haftaya saat 10 diş', 'football this weekend 10am',
+      'am Wochenende um 10 Fußball', 'hafta sonu 10:00 maç', 'christmas eve 6pm church', "new year's eve 8pm party", 'easter lunch 1pm',
+      'Heiligabend 18 Uhr Kirche', 'Silvesterparty 20 Uhr', 'Rosenmontag 14 Uhr Umzug', 'yılbaşı 20:00 parti', 'dentist in 3 months 10am',
+      'Zahnarzt im Januar 10 Uhr', 'dentist 31 april 10am', 'dentist 24th 3pm', 'am 5. Zahnarzt 9 Uhr', "24'ünde 10:00 diş",
+      "friday's meeting 10am", 'cumaya 15:00 dişçi', 'every weekday 7am run',
+    ],
+    'months that may be a person or a verb, with a time': [
+      'dentist Jan 15 with Mia 3pm', 'flight May 5 to Berlin 7am', 'send Jan 3 photos at 5pm', 'send march 3 reports 5pm',
+      'meet at 5 may be late', 'um 5 Mai anrufen',
+    ],
+    'days that go with some other week': [
+      'dentist friday week', 'dentist a week on friday 9am', 'dentist two weeks from friday', 'dentist two weeks from today 10am',
+      'dentist the friday after next', 'dentist the first friday in january', 'dentist friday 10am next week', 'the following friday 8pm',
+      'call Ben friday in a week or two', 'dentist friday in a month', 'Zahnarzt übernächsten Freitag', 'Zahnarzt Freitag übernächste Woche',
+      'Zahnarzt eine Woche nach Freitag', 'nächste Woche Zahnarzt Freitag 10 Uhr', 'jeden ersten Montag 18 Uhr', 'öbür cuma diş',
+      'haftaya bugün diş', 'cumadan iki hafta sonra diş', 'geçen hafta cuma 10:00',
+      // The one before those weeks, or the one after them.
+      'dentist in two weeks on monday', 'Kontrolle in 4 Wochen am Montag', 'So in zwei Wochen Brunch',
+    ],
+    'short days with something else than a time behind them': [
+      'Do Elternabend 19 Uhr', 'Mi Schwimmen 17 Uhr', 'mi schwimmen 17 uhr', 'Sat dinner 8pm', 'Fr so um 8 Kino', 'Oma so um 15',
+      'Mo., Mi., Fr. Training 18:00', 'Mo/Mi/Fr Training 18:00',
+    ],
     'too vague': [
       'weekend trip', 'next week dentist', 'christmas', 'in march', 'renew passport before march', 'water plants every day', 'lunch 12-13',
       'kahve 3te', 'be home by 6', "saat 5'e kadar bitir", '2 saat sonra çay', 'ring the bell at Trattoria',
@@ -76,6 +128,7 @@ describe('times', () => {
       'Arzt 9.30 Uhr': 'Arzt | Tue 22 Dec 09:30-10:30',
       'um 9 Uhr 30 Arzt': 'Arzt | Tue 22 Dec 09:30-10:30',
       'Zahnarzt 9.30': 'Zahnarzt | Tue 22 Dec 09:30-10:30',
+      'Zahnarzt um 9.30.': 'Zahnarzt | Tue 22 Dec 09:30-10:30',
       'maç 21.45': 'maç | Tue 22 Dec 21:45-22:45',
       'Sport 19:00 h': 'Sport | Tue 22 Dec 19:00-20:00',
       'pick up 3 pizzas 7pm': 'pick up 3 pizzas | Tue 22 Dec 19:00-20:00',
@@ -89,6 +142,25 @@ describe('times', () => {
       'saat 10 gibi ara': 'ara | Tue 22 Dec 10:00-11:00',
       'meet Ben around 5pm': 'meet Ben | Tue 22 Dec 17:00-18:00',
       '2 pm': '2 pm | Tue 22 Dec 14:00-15:00',
+    });
+  });
+
+  it('means the next such time where the text names no other day', () => {
+    check({
+      'christmas party tonight at 8': 'christmas party | Tue 22 Dec 20:00-21:00',
+      'christmas shopping 10am': 'christmas shopping | Tue 22 Dec 10:00-11:00',
+      'friday christmas dinner 6pm': 'christmas dinner | Fri 25 Dec 18:00-19:00',
+      'last train 23:45': 'last train | Tue 22 Dec 23:45-00:45',
+      'nächster Bus 10:15': 'nächster Bus | Tue 22 Dec 10:15-11:15',
+      "prepare tomorrow's lunch 3pm": "prepare tomorrow's lunch | Tue 22 Dec 15:00-16:00",
+      "Mia's 3rd birthday 3pm": "Mia's 3rd birthday | Tue 22 Dec 15:00-16:00",
+      'meet on the 2nd floor 9am': 'meet on the 2nd floor | Tue 22 Dec 09:00-10:00',
+      'every day 8am pills': 'every day pills | Wed 23 Dec 08:00-09:00',
+      'Wochenendeinkauf 10 Uhr': 'Wochenendeinkauf | Tue 22 Dec 10:00-11:00',
+      'Dünger kaufen 10 Uhr': 'Dünger kaufen | Tue 22 Dec 10:00-11:00',
+      'Fr. Deniz um 10': 'Fr. Deniz | Tue 22 Dec 10:00-11:00',
+      'Do homework 18:00': 'Do homework | Tue 22 Dec 18:00-19:00',
+      'doğum günü 15:00': 'doğum günü | Tue 22 Dec 15:00-16:00',
     });
   });
 
@@ -206,6 +278,35 @@ describe('days', () => {
     check({ 'next monday dentist': 'dentist | Mon 28 Dec', 'next friday dinner': 'dinner | Fri 01 Jan 2027' }, monday);
   });
 
+  it('goes on by the weeks that stand next to a day', () => {
+    check({
+      'Zahnarzt Freitag in zwei Wochen': 'Zahnarzt | Fri 08 Jan 2027',
+      'Zahnarzt Fr in 2 Wochen 9 Uhr': 'Zahnarzt | Fri 08 Jan 2027 09:00-10:00',
+      'Kontrolle heute in einer Woche': 'Kontrolle | Tue 29 Dec',
+      'Kontrolle heute in 14 Tagen': 'Kontrolle | Tue 05 Jan 2027',
+      'dentist friday in two weeks at 9': 'dentist | Fri 08 Jan 2027 09:00-10:00',
+      'dentist monday in 4 weeks': 'dentist | Mon 25 Jan 2027',
+      'dentist in two weeks on friday': 'dentist | Fri 08 Jan 2027',
+      'in 2 Wochen am Freitag um 9 Zahnarzt': 'Zahnarzt | Fri 08 Jan 2027 09:00-10:00',
+      'iki hafta sonra cuma saat 10 diş': 'diş | Fri 08 Jan 2027 10:00-11:00',
+      "check-up in three weeks' time": 'check-up | Tue 12 Jan 2027',
+      'friday of next week lunch': 'lunch | Fri 01 Jan 2027',
+      'Montag der nächsten Woche Zahnarzt': 'Zahnarzt | Mon 28 Dec',
+      // These weeks are part of the plan.
+      'every two weeks on friday 8pm': 'every two weeks | Fri 25 Dec 20:00-21:00',
+      'holiday from monday for two weeks': 'holiday from monday for two weeks | Mon 28 Dec',
+      'friday week 12 training plan': 'week 12 training plan | Fri 25 Dec',
+      'plan next week tomorrow 10am': 'plan next week | Wed 23 Dec 10:00-11:00',
+    });
+  });
+
+  it('looks past a day that something has been going on since', () => {
+    check({
+      'no water since monday, call plumber tomorrow 9am': 'no water since monday, call plumber | Wed 23 Dec 09:00-10:00',
+      'Klempner morgen anrufen, kein Wasser seit 15 Uhr': 'Klempner anrufen, kein Wasser seit 15 Uhr | Wed 23 Dec',
+    });
+  });
+
   it('reads short names next to a time, or after a word like "next"', () => {
     check({
       'so 10:00 Brunch': 'Brunch | Sun 27 Dec 10:00-11:00',
@@ -216,6 +317,40 @@ describe('days', () => {
       'Fr 9.10 Arzt': 'Arzt | Fri 25 Dec 09:10-10:10',
       'am Mi Schwimmen': 'Schwimmen | Wed 23 Dec',
       'nächsten Di Zahnarzt': 'Zahnarzt | Tue 29 Dec',
+    });
+  });
+
+  it('reads short names and the number of the day in front of an hour', () => {
+    check({
+      'Fr um 8 Zahnarzt': 'Zahnarzt | Fri 25 Dec 08:00-09:00',
+      'Elternabend Mi um 19': 'Elternabend | Wed 23 Dec 19:00-20:00',
+      'Oma So um 15': 'Oma | Sun 27 Dec 15:00-16:00',
+      'Mo/Mi um 18 Training': 'Mo/Mi Training | Wed 23 Dec 18:00-19:00',
+      'football sat at 10': 'football | Sat 26 Dec 10:00-11:00',
+      'Sat at 10 football': 'football | Sat 26 Dec 10:00-11:00',
+      'party next sat at 8': 'party | Sat 02 Jan 2027 20:00-21:00',
+      'dentist weds at 11': 'dentist | Wed 23 Dec 11:00-12:00',
+      'Fr., 15 Uhr Zahnarzt': 'Zahnarzt | Fri 25 Dec 15:00-16:00',
+      'Mo, Mi, Fr 18:00 Training': 'Mo, Mi, Fr Training | Fri 25 Dec 18:00-19:00',
+      'Praxis offen Mo-Fr 8-16 Uhr': 'Praxis offen Mo-Fr | Fri 25 Dec 08:00-16:00',
+      'Paz saat 10 kahvaltı': 'kahvaltı | Sun 27 Dec 10:00-11:00',
+      "per 9'da diş": 'diş | Thu 24 Dec 09:00-10:00',
+      'dentist on the 24th at 3': 'dentist | Thu 24 Dec 15:00-16:00',
+      'Zahnarzt am 5. um 9': 'Zahnarzt | Tue 05 Jan 2027 09:00-10:00',
+      'am 24. abends Kirche': 'Kirche | Thu 24 Dec 19:00-20:00',
+      "ayın 5'inde saat 9'da diş": 'diş | Tue 05 Jan 2027 09:00-10:00',
+    });
+  });
+
+  it('knows these words from the names of days', () => {
+    check({
+      'what to do at 5': 'what to do | Tue 22 Dec 17:00-18:00',
+      'call Mo at 5': 'call Mo | Tue 22 Dec 17:00-18:00',
+      "arabayı sat saat 9'da": 'arabayı sat | Tue 22 Dec 09:00-10:00',
+      'we sat at 3 different tables': 'to-do',
+      'So um 10 Leute einladen': 'to-do',
+      'Do um 5 cm kürzen': 'to-do',
+      'Fr um 5 vor 12 Ben treffen': 'to-do',
     });
   });
 
@@ -234,6 +369,46 @@ describe('days', () => {
       'Friday 25th dinner': 'dinner | Fri 25 Dec',
       'wed 2 tickets': '2 tickets | Wed 23 Dec',
       'birthday 29.2.': 'birthday | Tue 29 Feb 2028',
+      '24.12., 9.10 Zahnarzt': 'Zahnarzt | Thu 24 Dec 09:10-10:10',
+    });
+  });
+
+  it('knows them next to a time, however both are written', () => {
+    const dates = ['15.1.', '15.01.2027', '15/1', '2027-01-15', '15-Jan-2027', '15 Jan', 'January 15th, 2027', 'the 15th of January', '15. Jan.', '15 ocak'];
+    const days = ['', 'friday ', 'Fri, ', 'Fr. ', 'Fr., ', 'am Freitag, den ', 'cuma '];
+    const times = ['3pm', 'at 3', '15.00 Uhr', "saat 15:00'te"];
+    const wrong: string[] = [];
+    for (const day of days.flatMap((name) => dates.map((date) => name + date))) {
+      for (const time of times) {
+        const texts = [`${day}, ${time} dentist`, `dentist ${day} ${time}`, `${time} ${day}: dentist`, `dentist ${time}, ${day}`];
+        wrong.push(...texts.filter((text) => read(text) !== 'dentist | Fri 15 Jan 2027 15:00-16:00'));
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('knows a month from a person', () => {
+    check({
+      'dentist Jan 15 at 3 with Mia': 'dentist with Mia | Fri 15 Jan 2027 15:00-16:00',
+      'dentist jan 15 in the morning': 'dentist | Fri 15 Jan 2027 09:00-10:00',
+      'flight Mar 5 to Berlin 7am': 'flight to Berlin | Fri 05 Mar 2027 07:00-08:00',
+      'call Jan 15:30': 'call Jan | Tue 22 Dec 15:30-16:30',
+      'call Jan 3-4pm': 'call Jan | Tue 22 Dec 15:00-16:00',
+      'call Jan 3 times at 5': 'call Jan 3 times | Tue 22 Dec 17:00-18:00',
+    });
+  });
+
+  it('takes a weekday and the date next to it for one day', () => {
+    check({
+      'Friday January 15 dentist 3pm': 'dentist | Fri 15 Jan 2027 15:00-16:00',
+      'Monday, Jan 4: back to school': 'back to school | Mon 04 Jan 2027',
+      'Sat Jan 9 Mia party 2-4pm': 'Mia party | Sat 09 Jan 2027 14:00-16:00',
+      "Thursday December 31 party at Ada's": "party | Thu 31 Dec | Ada's",
+      'friday (jan 15) dentist': 'dentist | Fri 15 Jan 2027',
+      'Freitag, der 25. Zahnarzt': 'Zahnarzt | Fri 25 Dec',
+      'am Freitag, dem 8.1., Zahnarzt 9 Uhr': 'Zahnarzt | Fri 08 Jan 2027 09:00-10:00',
+      'send Jan 3 photos friday': 'send Jan 3 photos | Fri 25 Dec',
+      'meeting at 3 friday jan 15': 'meeting | Fri 15 Jan 2027 15:00-16:00',
     });
   });
 
@@ -256,6 +431,54 @@ describe('days', () => {
     );
   });
 
+  it('takes the first of the days from one to another, and leaves both in the title', () => {
+    const ranges = [
+      '24.12. - 2.1.', '24.12.-02.01.', '24/12 - 2/1', '24.12.2026 bis 02.01.2027', '2026-12-24 to 2027-01-02', '24 dec to 2 jan',
+      'dec 24-jan 2', 'December 24th until January 2nd', '24-Dec-2026 - 2-Jan-2027', 'the 24th of December to the 2nd of January',
+      'dec 24 through 2 jan', 'vom 24. Dezember bis zum 2. Januar', '24 aralık - 2 ocak',
+    ];
+    check(Object.fromEntries(ranges.map((range) => [`holiday ${range}`, `holiday ${range} | Thu 24 Dec`])));
+    check(Object.fromEntries(ranges.map((range) => [`${range}, 17:00 party`, `${range} party | Thu 24 Dec 17:00-18:00`])));
+  });
+
+  it('takes a range in front of a month for days, not for hours', () => {
+    check({
+      'holiday from 3 to 10 january': 'holiday from 3 to 10 january | Sun 03 Jan 2027',
+      'holiday between 3 and 10 january': 'holiday between 3 and 10 january | Sun 03 Jan 2027',
+      'holiday from the 3rd to the 10th of january': 'holiday from the 3rd to the 10th of january | Sun 03 Jan 2027',
+      'camp from 2 to 4 january 5pm': 'camp from 2 to 4 january | Sat 02 Jan 2027 17:00-18:00',
+      'Urlaub von 3 bis 10 Januar': 'Urlaub von 3 bis 10 Januar | Sun 03 Jan 2027',
+      'Urlaub von 3.01 bis 10.01': 'Urlaub von 3.01 bis 10.01 | Sun 03 Jan 2027',
+      'Urlaub vom 3. bis zum 10. Januar': 'Urlaub vom 3. bis zum 10. Januar | Sun 03 Jan 2027',
+      '3 ile 10 ocak arası tatil': '3 ile 10 ocak arası tatil | Sun 03 Jan 2027',
+      'course dec 23 to 3rd of january': 'course dec 23 to 3rd of january | Wed 23 Dec',
+      // It begins in December, which is not what it says.
+      'trip from 28 to 2 january': 'to-do',
+      'Urlaub 28.-2.1.': 'to-do',
+      // Here the month has a day of its own.
+      'work from 9 to 5 dec 28': 'work | Mon 28 Dec 09:00-17:00',
+      'Handwerker von 8 bis 12 am 4. Januar': 'Handwerker | Mon 04 Jan 2027 08:00-12:00',
+      'um 8 bis 10 Uhr Mai anrufen': 'Mai anrufen | Wed 23 Dec 08:00-10:00',
+    });
+  });
+
+  it('reads none out of a street, a web address or a name', () => {
+    check({
+      'Treffen Straße des 17. Juni um 14 Uhr': 'Treffen Straße des 17. Juni | Tue 22 Dec 14:00-15:00',
+      '19 Mayıs Mahallesi yarın 10:00 taşınma': '19 Mayıs Mahallesi taşınma | Wed 23 Dec 10:00-11:00',
+      'monday.com demo friday 10am': 'monday.com demo | Fri 25 Dec 10:00-11:00',
+      'write to friday@example.com tomorrow': 'write to friday@example.com | Wed 23 Dec',
+      'Frau Freitag am Montag um 10 anrufen': 'Frau Freitag anrufen | Mon 28 Dec 10:00-11:00',
+      'Freitag Rechnung 12.30': 'Rechnung 12.30 | Fri 25 Dec',
+      // These are days and times all the same.
+      'Zahnarzt am 17. Juni': 'Zahnarzt | Thu 17 Jun 2027',
+      'toplantı 5 ocak okulda': 'toplantı okulda | Tue 05 Jan 2027',
+      'Ben anrufen.Freitag 10 Uhr': 'Ben anrufen. | Fri 25 Dec 10:00-11:00',
+      'Rechnung um 12.30': 'Rechnung | Tue 22 Dec 12:30-13:30',
+      'pick up ticket at 5': 'pick up ticket | Tue 22 Dec 17:00-18:00',
+    });
+  });
+
   it('keeps in the title what a plan has no place for', () => {
     check({
       'return books by friday': 'return books by friday | Fri 25 Dec',
@@ -269,6 +492,12 @@ describe('days', () => {
       'Urlaub 24.12.-27.12.': 'Urlaub 24.12.-27.12. | Thu 24 Dec',
       'Urlaub 24.-27.12.': 'Urlaub 24.-27.12. | Thu 24 Dec',
       'trip dec 28 - jan 3': 'trip dec 28 - jan 3 | Mon 28 Dec',
+      'trip dec 28 through jan 3': 'trip dec 28 through jan 3 | Mon 28 Dec',
+      'Urlaub 24.12. - 02.01.': 'Urlaub 24.12. - 02.01. | Thu 24 Dec',
+      'Urlaub 24.12. bis zum 2.1.': 'Urlaub 24.12. bis zum 2.1. | Thu 24 Dec',
+      'Müllabfuhr 05.01., 12.01.': 'Müllabfuhr 05.01., 12.01. | Tue 05 Jan 2027',
+      'sale through dec 31': 'sale through dec 31 | Thu 31 Dec',
+      'trip december 24/25 7pm': 'trip december 24/25 | Thu 24 Dec 19:00-20:00',
       'pills 8:00 and 20:00': 'pills 8:00 and 20:00 | Wed 23 Dec 08:00-09:00',
       'run 30 min tomorrow': 'run 30 min | Wed 23 Dec',
       'pazar kahvaltısı': 'pazar kahvaltısı | Sun 27 Dec',
@@ -302,6 +531,47 @@ describe('parts of the day', () => {
       'gece 3 uçuş': 'uçuş | Wed 23 Dec 03:00-04:00',
     });
     check({ 'gece 3 uçuş': 'uçuş | Tue 22 Dec 03:00-04:00' }, { now: at(0, 30) });
+  });
+
+  it('takes no other number next to them for the hour', () => {
+    check({
+      'table for 2 tonight at 8': 'table for 2 | Tue 22 Dec 20:00-21:00',
+      'table for 4 tonight at 7': 'table for 4 | Tue 22 Dec 19:00-20:00',
+      'dinner for 6 tonight': 'dinner for 6 | Tue 22 Dec 19:00-20:00',
+      'movie with 3 tonight at 8': 'movie with 3 | Tue 22 Dec 20:00-21:00',
+      'take 2 tonight': 'take 2 | Tue 22 Dec 19:00-20:00',
+      'Formula 1 tonight': 'Formula 1 | Tue 22 Dec 19:00-20:00',
+      'channel 5 tonight at 9': 'channel 5 | Tue 22 Dec 21:00-22:00',
+      'watch ep 3 tonight': 'watch ep 3 | Tue 22 Dec 19:00-20:00',
+      'friday night 2 pizzas': '2 pizzas | Fri 25 Dec 21:00-22:00',
+      'abends 2 Tabletten': '2 Tabletten | Tue 22 Dec 19:00-20:00',
+      "bu akşam 6 kişilik masa saat 8'de": '6 kişilik masa | Tue 22 Dec 20:00-21:00',
+      '3 gece otel ayırt': 'to-do',
+      '7 tonight cards': 'cards | Tue 22 Dec 19:00-20:00',
+      '3 in the morning alarm': 'alarm | Wed 23 Dec 03:00-04:00',
+    });
+  });
+
+  it('knows by them which seven is meant, even where they stay in the title', () => {
+    check({
+      'run every morning at 7': 'run every morning | Wed 23 Dec 07:00-08:00',
+      'jeden Morgen um 7 laufen': 'jeden Morgen laufen | Wed 23 Dec 07:00-08:00',
+      "her sabah 7'de koşu": 'her sabah koşu | Wed 23 Dec 07:00-08:00',
+      'medicine every night at 11': 'medicine every night | Tue 22 Dec 23:00-00:00',
+      'every evening 8:30 pills': 'every evening pills | Tue 22 Dec 20:30-21:30',
+      "her gece 3'te mama": 'her gece mama | Wed 23 Dec 03:00-04:00',
+      'morning run at 7': 'morning run | Wed 23 Dec 07:00-08:00',
+      'evening class friday at 7': 'evening class | Fri 25 Dec 19:00-20:00',
+      'evening dress friday at 10': 'evening dress | Fri 25 Dec 10:00-11:00',
+      'Abendessen morgen um 7': 'Abendessen | Wed 23 Dec 19:00-20:00',
+      'Nachtschicht Freitag um 10': 'Nachtschicht | Fri 25 Dec 22:00-23:00',
+      'Sonnabend um 9 Markt': 'Markt | Sat 26 Dec 09:00-10:00',
+      "sabah koşusu 7'de": 'sabah koşusu | Wed 23 Dec 07:00-08:00',
+      'evening train 6:20': 'evening train | Tue 22 Dec 18:20-19:20',
+      // No such hour in that part of the day.
+      'morning coat at 3': 'morning coat | Tue 22 Dec 15:00-16:00',
+      'every morning 7pm': 'every morning | Tue 22 Dec 19:00-20:00',
+    });
   });
 
   it('means the rest of this evening when it is evening', () => {
@@ -340,7 +610,7 @@ describe('places', () => {
 
 it('never loses a word, whatever is put together', () => {
   const phrases =
-    'dinner with Mia and Ben|call mum|buy 2 milk|3 l milk|12.50 €|1/2|room 5|so|do|am|per|sat|sun cream|yemek|annemi ara|akşam yemeği|the|a|on|at|um|saat|every|by|bis|her|next|coming|this|bu|for|İş|-|,|(|)|and|friday|Freitag|cuma günü|Do|tomorrow|morgen|yarın|in 3 days|2 hafta sonra|next week|24.12.|24.12.2026|1.5|9.30|12/24|3 jan|jan 3|3-5 january|2026-12-24|on the 24th|8pm|19:00|15 Uhr|8-10pm|10:00-12:00|from 9 to 5|10-12|at 5|saat 5te|halb 9|morning|evening|akşam|gece|abends|tonight|2 hours|for 90 min|1 h 30 min|@ Mama Trattoria|at Bonanza|a@b.de|!|24/7|7'.split(
+    'dinner with Mia and Ben|call mum|buy 2 milk|3 l milk|12.50 €|1/2|room 5|so|do|am|per|sat|sun cream|yemek|annemi ara|akşam yemeği|the|a|on|at|um|saat|every|by|bis|her|next|coming|this|bu|for|İş|-|,|(|)|and|friday|Freitag|cuma günü|Do|tomorrow|morgen|yarın|in 3 days|2 hafta sonra|next week|24.12.|24.12.2026|1.5|9.30|12/24|3 jan|jan 3|3-5 january|2026-12-24|on the 24th|8pm|19:00|15 Uhr|8-10pm|10:00-12:00|from 9 to 5|10-12|at 5|saat 5te|halb 9|morning|evening|akşam|gece|abends|tonight|2 hours|for 90 min|1 h 30 min|@ Mama Trattoria|at Bonanza|a@b.de|!|24/7|7|Fr|weds|week|from|in two weeks|in zwei Wochen|every morning|jeden Morgen|yesterday|2|first|Rechnung|from 3 to 10 january|december 24|black friday|Straße des 17. Juni|19 mayıs caddesi|monday.com'.split(
       '|',
     );
   // What may go with a date, because it means nothing without one.
