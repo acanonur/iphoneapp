@@ -219,6 +219,37 @@ describe('days', () => {
     });
   });
 
+  it('reads short names and the number of the day in front of an hour', () => {
+    check({
+      'Fr um 8 Zahnarzt': 'Zahnarzt | Fri 25 Dec 08:00-09:00',
+      'Elternabend Mi um 19': 'Elternabend | Wed 23 Dec 19:00-20:00',
+      'Oma So um 15': 'Oma | Sun 27 Dec 15:00-16:00',
+      'Mo/Mi um 18 Training': 'Mo/Mi Training | Wed 23 Dec 18:00-19:00',
+      'football sat at 10': 'football | Sat 26 Dec 10:00-11:00',
+      'Sat at 10 football': 'football | Sat 26 Dec 10:00-11:00',
+      'party next sat at 8': 'party | Sat 02 Jan 2027 20:00-21:00',
+      'dentist weds at 11': 'dentist | Wed 23 Dec 11:00-12:00',
+      'Paz saat 10 kahvaltı': 'kahvaltı | Sun 27 Dec 10:00-11:00',
+      "per 9'da diş": 'diş | Thu 24 Dec 09:00-10:00',
+      'dentist on the 24th at 3': 'dentist | Thu 24 Dec 15:00-16:00',
+      'Zahnarzt am 5. um 9': 'Zahnarzt | Tue 05 Jan 2027 09:00-10:00',
+      'am 24. abends Kirche': 'Kirche | Thu 24 Dec 19:00-20:00',
+      "ayın 5'inde saat 9'da diş": 'diş | Tue 05 Jan 2027 09:00-10:00',
+    });
+  });
+
+  it('knows these words from the names of days', () => {
+    check({
+      'what to do at 5': 'what to do | Tue 22 Dec 17:00-18:00',
+      'call Mo at 5': 'call Mo | Tue 22 Dec 17:00-18:00',
+      "arabayı sat saat 9'da": 'arabayı sat | Tue 22 Dec 09:00-10:00',
+      'we sat at 3 different tables': 'to-do',
+      'So um 10 Leute einladen': 'to-do',
+      'Do um 5 cm kürzen': 'to-do',
+      'Fr um 5 vor 12 Ben treffen': 'to-do',
+    });
+  });
+
   it('reads them as numbers', () => {
     check({
       'party 22.12.': 'party | Tue 22 Dec',
