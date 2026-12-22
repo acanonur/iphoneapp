@@ -174,5 +174,10 @@ export function followPlace(before: string, after: string, position: number): nu
 
   target = Math.min(target, lines.length - 1);
   const start = lines.slice(0, target).reduce((sum, text) => sum + text.length + 1, 0);
-  return start + Math.min(above[line]!.length, lines[target]!.length);
+  const left = above[line]!;
+  const right = before.split('\n')[line]!.slice(left.length);
+  const now = lines[target]!;
+  // If somebody has written in the same line, it stays in front of what it was in front of.
+  if (left && now.endsWith(right)) return start + now.length - right.length;
+  return start + Math.min(left.length, now.length);
 }

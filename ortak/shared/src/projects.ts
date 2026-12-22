@@ -640,8 +640,8 @@ export class Projects {
   private readonly joining = new Map<string, Promise<Project>>();
   private readonly unanswered = new Map<string, SentNotes>();
   private readonly ownLines = new OwnLines();
-  /** The notes that are open on this phone, and how to save what was just typed in them. */
-  readonly openNotes = new Map<string, () => void>();
+  /** The notes that are open on this phone, and how to take over what was just typed in them. */
+  readonly openNotes = new Set<{ id: string; save: () => void }>();
 
   private readonly clients = new Map<string, ProjectClient>();
   private readonly phoneArchive: PhoneArchive;
@@ -1340,7 +1340,8 @@ export class Projects {
       const news = answer.space ? answer : { ...answer, ...(await client.me()), rev: answer.rev };
 
       // Whoever has deleted a note cannot have seen what is being typed in it here.
-      for (const note of news.changes.notes ?? []) if (note.deleted) this.openNotes.get(String(note.id))?.();
+      const deleted = (news.changes.notes ?? []).filter((note) => note.deleted).map((note) => note.id);
+      for (const note of this.openNotes) if (deleted.includes(note.id)) note.save();
       const project = this.byId.get(id);
       if (!project || !isShared(project)) return;
       if (answer.rev < since) {

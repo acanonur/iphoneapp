@@ -143,6 +143,13 @@ describe('the cursor', () => {
     expect(follow('a\nb\nc|', 'c')).toBe('c|');
   });
 
+  it('stays in front of what it was in front of when somebody writes in the same line', () => {
+    expect(follow('Tent|', 'Tent, for two')).toBe('Tent, for two|');
+    expect(follow('Tent, t|wo', 'Big tent, two')).toBe('Big tent, t|wo');
+    expect(follow('Milk\nSun cr|eam\nHats', 'Eggs\nMilk\nNew sun cream\nHats')).toBe('Eggs\nMilk\nNew sun cr|eam\nHats');
+    expect(follow('|Tent', 'Big tent')).toBe('|Big tent');
+  });
+
   it('finds the nearest place if its line has gone or is a different one', () => {
     expect(follow('Tent, two|\nHats', 'Tent\nHats')).toBe('Tent|\nHats');
     expect(follow('a\nb|\nc', 'a\nc')).toBe('a\nc|');

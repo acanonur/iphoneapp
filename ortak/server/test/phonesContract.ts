@@ -601,7 +601,10 @@ export function phonesContract(server: { url: () => string }): void {
       [
         'only just typed',
         (phone: Phone) =>
-          void phone.projects.openNotes.set('n1', () => phone.edit('notes', { id: 'n1', body: 'Tent\nPassports' })),
+          void phone.projects.openNotes.add({
+            id: 'n1',
+            save: () => phone.edit('notes', { id: 'n1', body: 'Tent\nPassports' }),
+          }),
       ],
     ])('keeps a note that is deleted while there are words in it that are %s', async (_, write) => {
       const { ada, deniz } = await together();

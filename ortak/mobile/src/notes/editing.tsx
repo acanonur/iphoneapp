@@ -77,11 +77,12 @@ export function useNoteEditor(projectId: string, note: NoteItem | undefined): No
     [id, projectId, save],
   );
 
-  // Nor does somebody else who deletes it meanwhile.
+  // Nor does somebody else who deletes it meanwhile, or whoever puts the app away.
   useEffect(() => {
-    if (!id) return;
-    projects.openNotes.set(id, save);
-    return () => void projects.openNotes.delete(id);
+    if (!id) return undefined;
+    const open = { id, save };
+    projects.openNotes.add(open);
+    return () => void projects.openNotes.delete(open);
   }, [id, save]);
 
   return { title, body, onTyped };
@@ -94,8 +95,8 @@ export function SharedInput({
   ...props
 }: { field: SharedField; onTyped: () => void } & Omit<ComponentProps<typeof Field>, 'value' | 'onChangeText'>) {
   const input = useRef<TextInput>(null);
-  /** What is in the field by now, and where the cursor is in it. */
-  const inside = useRef({ text: field.shown, start: 0, end: 0 });
+  /** What is in the field by now, and where the cursor is in it. It begins at the end. */
+  const inside = useRef({ text: field.shown, start: field.shown.length, end: field.shown.length });
 
   // The input itself has taken over the text by the time this runs, and has put
   // the cursor as far from the end as it was before.
@@ -103,8 +104,11 @@ export function SharedInput({
     const { text, start, end } = inside.current;
     const { shown } = field;
     if (text === shown) return;
-    inside.current = { text: shown, start: followPlace(text, shown, start), end: followPlace(text, shown, end) };
-    if (input.current?.isFocused()) input.current.setSelection?.(inside.current.start, inside.current.end);
+    const isWriting = input.current?.isFocused() ?? false;
+    const follow = (place: number): number =>
+      isWriting ? followPlace(text, shown, place) : Math.max(0, shown.length - (text.length - place));
+    inside.current = { text: shown, start: follow(start), end: follow(end) };
+    if (isWriting) input.current?.setSelection?.(inside.current.start, inside.current.end);
   });
 
   return (

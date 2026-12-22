@@ -75,9 +75,17 @@ describe('a field several people write in', () => {
     expect(bitByBit.settle('Tent\nPassports')).toBe('Tent');
 
     const atOnce = new SharedField('Tent');
-    atOnce.arrived('Tent\nPassports');
-    atOnce.typed('Tent');
+    atOnce.arrived('Tent\nPassports', 1000);
+    atOnce.typed('Tent', 3000);
     expect(atOnce.settle('Tent\nPassports')).toBe('Tent');
+  });
+
+  it('does not take it for deleting when only the cursor has moved', () => {
+    const field = new SharedField('Tent');
+    field.arrived('Tent\nPassports', 1000);
+    // An iPhone says what is in the field then, and the new text is not there yet.
+    field.typed('Tent', 1050);
+    expect([field.shown, field.isUnsaved]).toEqual(['Tent\nPassports', false]);
   });
 
   it('believes somebody who has had time to read it and writes over it', () => {

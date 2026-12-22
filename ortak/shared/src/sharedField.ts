@@ -62,10 +62,11 @@ export class SharedField {
     const { shown } = this;
     let from = shown;
     if (now - this.replacedAt < CROSSING_MS) {
+      // An iPhone also says what is in the field when only the cursor has moved.
+      // This was in it before, so the new text is still on its way there.
+      if (text !== shown && this.versions.includes(text)) return;
       for (const version of this.versions) {
-        // If it is exactly what it was before, they have undone what was put in.
-        const changed = difference(version, text);
-        if (changed > 0 && changed < difference(from, text)) from = version;
+        if (difference(version, text) < difference(from, text)) from = version;
       }
     }
     this.versions = [text];

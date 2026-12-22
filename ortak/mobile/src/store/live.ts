@@ -15,10 +15,13 @@ export function useLiveProjects(): void {
     if (!ready) return undefined;
 
     const follow = (state: AppStateStatus): void => {
-      if (state === 'active') live.start();
-      if (state !== 'background') return;
+      if (state === 'active') {
+        live.start();
+        return;
+      }
+      for (const note of projects.openNotes) note.save();
       projects.flush();
-      live.stop();
+      if (state === 'background') live.stop();
     };
 
     follow(AppState.currentState === 'background' ? 'background' : 'active');
