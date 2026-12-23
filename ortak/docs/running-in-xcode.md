@@ -23,7 +23,9 @@ On the Mac:
   components, then `sudo xcode-select --install` if `git`/`clang` are missing.
 - **Node.js 22.16 or newer** — run `node -v` to check. It comes from
   [nodejs.org](https://nodejs.org).
-- **CocoaPods** — `sudo gem install cocoapods`, or `brew install cocoapods`.
+- **CocoaPods** — `brew install cocoapods`. If there is no `brew` yet, install
+  [Homebrew](https://brew.sh) first, and do the "Next steps" it prints at the end.
+  `sudo gem install cocoapods` fails with the Ruby that comes with macOS.
 
 ---
 
@@ -54,20 +56,48 @@ dependencies into the workspace; the bare project will not link.
 
 ---
 
-## Step 3 — start Metro, then press ▶
+## Step 3 — press ▶
 
-A debug build does not contain any JavaScript. It asks the Metro bundler for it
-at launch, and **nothing in the Xcode project starts Metro**. So first, in a
-**separate terminal window**:
+In Xcode:
+
+1. *Product → Scheme → Edit Scheme… → Run*, set **Build Configuration** to
+   **Release**, and close the window. The app then carries everything it needs, and
+   nothing else has to run on the Mac. Once is enough: it stays when you do step 2
+   again.
+2. Select the **Hane** project in the navigator.
+3. Target **Hane** → *Signing & Capabilities* → set **Team** to your Apple ID.
+   The simulator does not need this. It stays when you do step 2 again.
+4. If Xcode complains the bundle identifier is taken, see
+   [below](#bundle-identifiers).
+5. Pick a simulator or your iPhone in the device menu and press ▶.
+
+First run on a device: connect the iPhone to the Mac with a cable, and tap **Trust**
+on the phone when it asks. If the phone is not in the device menu then, choose
+**Manage Devices** there, select the phone, and press **Pair**. After that, turn on
+**Developer Mode** on the phone, under Settings → Privacy & Security. It is not there
+before. The phone will also refuse to launch an untrusted developer. Settings →
+General → VPN & Device Management → trust your certificate.
+
+With a free Apple ID, the app opens on the phone for seven days. After that, press ▶
+again. What is in the app stays, as long as you do not delete the app from the phone.
+
+### To work on the code
+
+A Debug build shows what you change as soon as you save it. It does not contain any
+JavaScript: it asks the Metro bundler for it at launch, and **nothing in the Xcode
+project starts Metro**. So set Build Configuration to **Debug**, and before you press
+▶, in a **separate terminal window**:
 
 ```bash
 cd ~/hane-app/ortak/mobile
 npx expo start
 ```
 
-Leave it running for as long as you are working in Xcode.
+Leave it running for as long as you are working in Xcode, and start the app with ▶
+there. Do not press the `i` that this window offers: with Xcode 27 it stops with
+`Can't determine id of Simulator app`.
 
-If you forget, the build stops with
+If Metro is not running, the build stops with
 
 > error: Metro is not running on port 8081, and a Debug build has no JavaScript
 > of its own.
@@ -79,25 +109,12 @@ nothing you could act on. The check is a build phase added by
 builds skip it because they embed the bundle, and `npx expo run:ios` skips it
 because it starts Metro itself, after the build.
 
-Then in Xcode:
-
-1. Select the **Hane** project in the navigator.
-2. Target **Hane** → *Signing & Capabilities* → set **Team** to your Apple ID.
-   The simulator does not need this. It stays when you do step 2 again.
-3. If Xcode complains the bundle identifier is taken, see
-   [below](#bundle-identifiers).
-4. Pick a simulator or your iPhone in the device menu and press ▶.
-
-First run on a device: turn on **Developer Mode** on the phone, under Settings →
-Privacy & Security. It will also refuse to launch an untrusted developer. Settings →
-General → VPN & Device Management → trust your certificate.
-
 ### The short way, up to Xcode 26
 
-`npx expo run:ios` does all of step 2 and 3 in one go, and `npx expo run:ios
---device` does it for a phone that is plugged in. **With Xcode 27 it stops** with
-`Can't determine id of Simulator app`, because Xcode 27 has no Simulator app any
-more and this version of Expo looks for one. Use the steps above instead.
+`npx expo run:ios --configuration Release` does all of step 2 and 3 in one go. With
+`--device` at the end it does it for a phone that is plugged in. **With Xcode 27 it
+stops** with `Can't determine id of Simulator app`, because Xcode 27 has no Simulator
+app any more and this version of Expo looks for one. Use the steps above instead.
 
 ---
 
@@ -216,9 +233,10 @@ Hane still opens on an iPad then, at the size of an iPhone.
    ```
 
    Save it, and do [step 2](#step-2--generate-the-xcode-project) again.
-3. In Xcode, choose **Any iOS Device (arm64)** in the device menu, then
-   **Product → Archive**. When it is done, press **Distribute App** and choose
-   App Store Connect.
+3. In Xcode, set **Team** to the one that has the membership, in the same place as
+   in step 3. It is not the one with "Personal Team" in its name. Then choose
+   **Any iOS Device (arm64)** in the device menu, and **Product → Archive**. When it
+   is done, press **Distribute App** and choose App Store Connect.
 4. After a while the build shows up in App Store Connect. Try it with TestFlight
    on a real phone before anybody else does, together with a second person: start
    a project, invite them, and look whether both of you see the same. You add them
@@ -256,7 +274,9 @@ there yet, or it is an older version of it. See
 [step 1 of the README](../README.md#1-get-the-code).
 
 **"Not available yet" when you want to invite somebody.** This build does not know
-where shared projects are kept. See [Sharing projects](#sharing-projects).
+where shared projects are kept. See [Sharing projects](#sharing-projects). If you
+have done that already, choose *Product → Clean Build Folder* in Xcode and press ▶
+again.
 
 **A wall of `npm warn deprecated` lines, and an `npm audit` count.** Expected,
 and not worth acting on: they come from the React Native build toolchain's own
@@ -281,32 +301,36 @@ npx expo prebuild --platform ios --clean
 open ios/Hane.xcworkspace
 ```
 
-If it asks whether to go on, press Return. Afterwards choose your **Team** again,
-as in step 3: it was only in the old `ios/`, and signing fails without it.
+If it asks whether to go on, press Return. Afterwards set **Release** and choose your
+**Team** again, as in step 3: both were only in the old `ios/`. Without the first,
+Xcode asks for Metro, and signing fails without the second.
 
-**`No script URL provided`, `unsanitizedScriptURLString = (null)`, or "No
-bundle URL present" at launch.** Exactly two things cause it.
+**`Metro is not running on port 8081` in Xcode, or `No script URL provided`,
+`unsanitizedScriptURLString = (null)` or "No bundle URL present" at launch.** Xcode
+is making a Debug build, and that needs Metro. There are two ways out.
 
-1. **Metro is not running**, in a Debug build. React Native finds the bundler by
-   probing `http://localhost:8081/status`; when that fails it has no URL at all,
-   which is why the message says `(null)` rather than naming an address it could
-   not reach. Check it yourself on the Mac:
+1. **To look at the app**, build Release: *Product → Scheme → Edit Scheme… → Run →
+   Build Configuration → Release*, as in step 3. A Release build has its JavaScript
+   in it and never asks for Metro.
+
+2. **To work on the code**, start Metro first, as in
+   [To work on the code](#to-work-on-the-code). In the simulator, React Native finds
+   it by probing `http://localhost:8081/status`. A real iPhone asks at the address of
+   the Mac instead, so it has to be in the same Wi-Fi, and allowed to look for devices
+   there. When that fails the app has no URL at all, which is why the message says
+   `(null)` rather than naming an address it could not reach. Check it yourself on the
+   Mac:
 
    ```bash
    curl -s http://localhost:8081/status
    ```
 
-   That must print `packager-status:running`. If it prints nothing, start Metro
-   as in step 3. If Metro *is* running but chose a different port because 8081 was
-   busy, quit it, free 8081, and start it again — the app only looks at 8081
-   unless `RCT_METRO_PORT` says otherwise.
+   That must print `packager-status:running`. If Metro *is* running but chose a
+   different port because 8081 was busy, quit it, free 8081, and start it again —
+   the app only looks at 8081 unless `RCT_METRO_PORT` says otherwise.
 
-2. **The scheme is building Release**, which looks for an embedded
-   `main.jsbundle` instead of asking Metro. Product → Scheme → Edit Scheme →
-   Run → Build Configuration must say **Debug**.
-
-**Build succeeds, screen is blank.** Almost always Metro again; check the
-terminal running it for a red error.
+**A Debug build succeeds, and the screen is blank.** Almost always Metro again;
+check the terminal running it for a red error.
 
 **`The iOS Simulator deployment target … is set to 12.4, but the range of supported
 deployment target versions is 15.0 to …`.** Xcode 27 no longer builds pods that
@@ -317,9 +341,10 @@ have done step 2 again.
 is iOS 27 refusing an app that has not adopted the scene lifecycle.
 `plugins/withSceneLifecycle.js` adds it, again once you have done step 2.
 
-**`Can't determine id of Simulator app` from `npx expo run:ios`.** Xcode 27 has no
-Simulator app any more, and Expo's command looks for one. Build from Xcode as in
-steps 2 and 3, or without a window:
+**`Can't determine id of Simulator app` from `npx expo run:ios`, or after pressing
+`i` in the window of `npx expo start`.** Xcode 27 has no Simulator app any more, and
+Expo's commands look for one. Build from Xcode as in steps 2 and 3, or without a
+window:
 
 ```bash
 cd ~/hane-app/ortak/mobile
