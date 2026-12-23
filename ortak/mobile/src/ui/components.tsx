@@ -43,6 +43,7 @@ import {
   type LayoutRectangle,
   type ScrollViewProps,
   type TextInputProps,
+  type TextProps,
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
@@ -141,22 +142,46 @@ export function Screen({
 
 /**
  * The title of a tab, which stays where it is while the page below it scrolls,
- * and whatever belongs at the right, which is the first to be cut short when
- * there is not room for both. Where less than `room` is left for it, on a small
- * phone or with large text, it goes below the title.
+ * and whatever belongs at the right, or `below` it where there is not room for
+ * both in one line.
  */
-export function ScreenHeader({ title, right, room }: { title: string; right: ReactNode; room: number }) {
-  const rest = useRoomFor(room);
-
+export function ScreenHeader({
+  title,
+  size = typography.title.fontSize,
+  below = false,
+  right,
+}: {
+  title: string;
+  size?: number;
+  below?: boolean;
+  right: ReactNode;
+}) {
   return (
     <On.Provider value="roof">
       <View style={styles.header}>
-        <Text style={[typography.title, { flexShrink: 1 }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+        <Text
+          style={[typography.title, { fontSize: size, lineHeight: Math.round(size * 1.22), flexShrink: 1 }]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={TITLE_GROWS}
+        >
           {title}
         </Text>
-        <View style={[rest, styles.headerRight]}>{right}</View>
+        <View style={[styles.headerRight, below && { width: '100%' }]}>{right}</View>
       </View>
     </On.Provider>
+  );
+}
+
+/** The name of a page is large already, and does not need to grow any further with the text. */
+export const TITLE_GROWS = 1.6;
+
+/** What a card or a part of a page is called. */
+export function Heading({ children, style }: { children: ReactNode; style?: TextStyle }) {
+  return (
+    // Any larger, and "Wednesday" would be broken in two on a small phone.
+    <Text style={[typography.heading, style]} maxFontSizeMultiplier={2.35}>
+      {children}
+    </Text>
   );
 }
 
@@ -180,7 +205,7 @@ export function Section({
   return (
     <View style={{ gap }}>
       <View style={styles.sectionHead}>
-        <Text style={[typography.heading, { flexShrink: 1 }]}>{title}</Text>
+        <Heading style={{ flexShrink: 1 }}>{title}</Heading>
         {typeof meta === 'string' ? <Text style={typography.tiny}>{meta}</Text> : meta}
         {action ? (
           <Pressable
@@ -232,6 +257,9 @@ export function useRoomFor(points: number): ViewStyle {
 // Words
 // ---------------------------------------------------------------------------
 
+/** For whole sentences: an iPhone then leaves no single word for the last line. */
+const noLastWord = { lineBreakStrategyIOS: 'push-out' } as const satisfies TextProps;
+
 export function Muted({
   children,
   numberOfLines,
@@ -246,6 +274,7 @@ export function Muted({
     <Text
       style={[typography.small, onRoof && { color: colors.onRoofMuted }, style]}
       numberOfLines={numberOfLines}
+      {...noLastWord}
     >
       {children}
     </Text>
@@ -264,7 +293,7 @@ export function Late({ children }: { children: ReactNode }) {
 export function EmptyState({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
   return (
     <View style={{ gap: spacing.sm }}>
-      <Text style={typography.heading}>{title}</Text>
+      <Heading>{title}</Heading>
       <Muted>{body}</Muted>
       {action ? <View style={{ marginTop: spacing.md }}>{action}</View> : null}
     </View>
@@ -323,8 +352,14 @@ export function NoticeCard({
 }) {
   return (
     <Card tone={tone}>
-      <Text style={[styles.kicker, tone === 'danger' && { color: colors.danger }]}>{kicker}</Text>
-      {typeof children === 'string' ? <Text style={typography.body}>{children}</Text> : children}
+      <Text style={tone === 'danger' ? styles.wrong : typography.subheading}>{kicker}</Text>
+      {typeof children === 'string' ? (
+        <Text style={typography.body} {...noLastWord}>
+          {children}
+        </Text>
+      ) : (
+        children
+      )}
     </Card>
   );
 }
@@ -680,10 +715,13 @@ export function TextTabs<T extends string>({
   tabs,
   value,
   onChange,
+  still = false,
 }: {
   tabs: readonly TextTab<T>[];
   value: T | null;
   onChange: (value: T) => void;
+  /** Stays where it is, for where another tap in the same place turns the active one off again. */
+  still?: boolean;
 }) {
   const track = useRef<ScrollView>(null);
   const width = useRef(0);
@@ -692,7 +730,7 @@ export function TextTabs<T extends string>({
   useEffect(() => {
     // Chosen from another screen, it takes a moment until this one is there.
     const timer = setTimeout(() => {
-      const place = value === null ? undefined : places.get(value);
+      const place = still || value === null ? undefined : places.get(value);
       if (place) track.current?.scrollTo({ x: place.x + (place.width - width.current) / 2 });
     }, 100);
     return () => clearTimeout(timer);
@@ -837,7 +875,11 @@ export function Field({
       {hint ? (
         <View style={styles.hintRow}>
           {hintIcon}
-          <Text style={[styles.hint, onRoof && { color: colors.onRoofMuted }]} numberOfLines={3}>
+          <Text
+            style={[styles.hint, onRoof && { color: colors.onRoofMuted }]}
+            numberOfLines={4}
+            {...noLastWord}
+          >
             {hint}
           </Text>
         </View>
@@ -848,7 +890,8 @@ export function Field({
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.bg },
-  behindRoof: { position: 'absolute', top: 0, left: 0, right: 0, height: '50%', backgroundColor: colors.roof },
+  // As far as a finger can pull a page down, and not so far that it would show above the keyboard.
+  behindRoof: { position: 'absolute', top: 0, left: 0, right: 0, height: '40%', backgroundColor: colors.roof },
   pageContent: { flexGrow: 1, backgroundColor: colors.bg },
   safeRoof: { flex: 1, backgroundColor: colors.roof },
   roof: {
@@ -881,12 +924,15 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingBottom: 8,
   },
-  headerRight: { flexDirection: 'row', justifyContent: 'flex-end' },
+  headerRight: { flexGrow: 1, maxWidth: '100%', flexDirection: 'row', justifyContent: 'flex-end' },
+  // As high as the button in it, also where there is none.
   sectionHead: {
+    minHeight: 30,
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    alignContent: 'center',
     columnGap: spacing.md,
     rowGap: spacing.xs,
   },
@@ -906,7 +952,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   lateLabel: { fontFamily: fonts.bold, fontSize: 13, lineHeight: 18, color: colors.onLate },
-  kicker: { fontFamily: fonts.bold, fontSize: 14.5, lineHeight: 20, color: colors.accentText },
+  wrong: { ...typography.subheading, color: colors.danger },
 
   card: {
     backgroundColor: colors.surface,

@@ -78,7 +78,7 @@ function ShutOut() {
   const project = useStore((state) => state.project);
 
   return (
-    <NoticeCard kicker="You are not in this project any more">
+    <NoticeCard kicker="You are not in this project any more" tone="danger">
       <Text style={typography.body}>
         Somebody took you out, or it was deleted. What was in it is still on this phone.
       </Text>

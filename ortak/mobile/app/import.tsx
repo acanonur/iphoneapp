@@ -22,7 +22,7 @@ import { ApiError } from '../../shared/src/client.js';
 import { TEXT_LIMITS } from '../../shared/src/limits.js';
 import { count, explain } from '../src/projects/words.js';
 import { projects, useStore } from '../src/store/useStore.js';
-import { Button, Card, Field, Tag, Muted, Row, Screen, Section } from '../src/ui/components.js';
+import { Button, Card, Field, Heading, Tag, Muted, Row, Screen, Section } from '../src/ui/components.js';
 import { colors, fonts, relativeDay, shortDateTime, spacing, typography } from '../src/ui/theme.js';
 
 export default function ImportScreen() {
@@ -149,7 +149,7 @@ export default function ImportScreen() {
   return (
     <Screen scroll>
       <Card>
-        <Text style={typography.heading}>How to get the file</Text>
+        <Heading>How to get the file</Heading>
         <Text style={typography.small}>
           1. Open the chat in WhatsApp{'\n'}
           2. Tap the contact or group name{'\n'}
@@ -191,7 +191,7 @@ export default function ImportScreen() {
           </Card>
 
           {preview.dateOrderAmbiguous ? (
-            <Card>
+            <Card style={styles.question}>
               <Text style={typography.subheading}>Which way round are the dates?</Text>
               <Muted>
                 Every date in this export works either way, so it can’t be worked out from the file.
@@ -220,21 +220,24 @@ export default function ImportScreen() {
             </Card>
           ) : null}
 
-          <Section title="First few messages">
-            <View style={{ gap: 6 }}>
-              {preview.sample.map((message, index) => (
-                <Card key={index} style={styles.message}>
-                  <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <Text style={[typography.tiny, styles.author]}>{message.author ?? 'WhatsApp'}</Text>
-                    <Text style={typography.tiny}>{shortDateTime(message.sentAt)}</Text>
-                  </Row>
-                  <Text style={typography.body} numberOfLines={3}>
-                    {message.body}
-                  </Text>
-                </Card>
-              ))}
-            </View>
-          </Section>
+          {/* As far below the cards as a heading is everywhere else. */}
+          <View style={{ paddingTop: spacing.section - spacing.lg }}>
+            <Section title="First few messages">
+              <View style={{ gap: 6 }}>
+                {preview.sample.map((message, index) => (
+                  <Card key={index} style={styles.message}>
+                    <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                      <Text style={[typography.tiny, styles.author]}>{message.author ?? 'WhatsApp'}</Text>
+                      <Text style={typography.tiny}>{shortDateTime(message.sentAt)}</Text>
+                    </Row>
+                    <Text style={typography.body} numberOfLines={3}>
+                      {message.body}
+                    </Text>
+                  </Card>
+                ))}
+              </View>
+            </Section>
+          </View>
 
           <View style={{ gap: spacing.sm }}>
             <Button
@@ -256,9 +259,11 @@ export default function ImportScreen() {
 }
 
 const styles = StyleSheet.create({
+  // It has to be answered. Its words stay where those of the other cards are.
+  question: { padding: spacing.lg - 2, borderWidth: 2, borderColor: colors.accentText },
   /** The words to look for in WhatsApp. */
   toTap: { fontFamily: fonts.semi, color: colors.text },
   // As they look in the chat itself.
   message: { paddingVertical: 12, paddingHorizontal: 14, gap: 2 },
-  author: { flexShrink: 1, fontFamily: fonts.semi, color: colors.accentText },
+  author: { flexShrink: 1, fontFamily: fonts.semi, color: colors.text },
 });

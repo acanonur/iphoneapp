@@ -15,7 +15,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type TextStyle } from 'react-native';
 import { formatDuration, type DayTimeline, type TimelineBlock } from '../../../shared/src/timeline.js';
-import { Card, Muted, Row, pressedStyle } from './components.js';
+import { Card, Muted, Row, pressedStyle, useRoomFor } from './components.js';
 import { AlertIcon, PinIcon } from './icons.js';
 import { colors, clockTime, fonts, memberTint, radius, typography } from './theme.js';
 
@@ -115,13 +115,17 @@ function Block({
   onPressEvent?: (eventId: string) => void;
   onPressGap?: (block: TimelineBlock) => void;
 }) {
+  // Where the hour leaves less than this, with the largest text, it goes above.
+  const room = useRoomFor(72);
+
   if (block.kind === 'gap') {
     return (
       <Pressable
         onPress={onPressGap ? () => onPressGap(block) : undefined}
         accessibilityRole="button"
-        style={({ pressed }) => [styles.gap, pressed && pressedStyle]}
+        style={({ pressed }) => [room, styles.gap, pressed && pressedStyle]}
       >
+        <View style={styles.line} />
         <Text style={typography.tiny}>
           {formatDuration(block.minutes)} free
           {onPressGap && block.minutes >= 45 ? (
@@ -144,7 +148,7 @@ function Block({
     const ink = (block.ownerId && memberColors[block.ownerId]) || colors.outline;
     const about = [(block.ownerId && memberNames[block.ownerId]) || '', ...details(block)].filter(Boolean);
     return (
-      <View style={[styles.block, { minHeight, backgroundColor: colors.elsewhere }]}>
+      <View style={[room, styles.block, { minHeight, backgroundColor: colors.elsewhere }]}>
         <Bar block={block} ink={ink} />
         <View style={styles.words}>
           <Title block={block} style={styles.busyTitle}>
@@ -165,6 +169,7 @@ function Block({
       onPress={onPressEvent && block.eventId ? () => onPressEvent(block.eventId!) : undefined}
       accessibilityRole="button"
       style={({ pressed }) => [
+        room,
         styles.block,
         { minHeight, backgroundColor: memberTint(block.color) },
         pressed && pressedStyle,
@@ -221,22 +226,14 @@ const styles = StyleSheet.create({
     color: colors.text,
     flexShrink: 1,
   },
-  slot: { flexDirection: 'row', gap: 6 },
+  slot: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 6 },
   time: { paddingTop: 2 },
   timeOfPlan: { fontFamily: fonts.semi, color: colors.text },
-  // The line and the bars are on one axis.
-  gap: {
-    flex: 1,
-    minHeight: 44,
-    justifyContent: 'center',
-    marginLeft: 8,
-    borderLeftWidth: 2,
-    borderLeftColor: colors.line,
-    paddingLeft: 10,
-  },
+  gap: { minHeight: 44, justifyContent: 'center', paddingLeft: 20 },
+  // On one axis with the bars.
+  line: { position: 'absolute', left: 8, top: 0, bottom: 0, width: 2, backgroundColor: colors.line },
   invitation: { fontFamily: fonts.semi, color: colors.accentText },
   block: {
-    flex: 1,
     flexDirection: 'row',
     gap: 9,
     borderRadius: radius.md,

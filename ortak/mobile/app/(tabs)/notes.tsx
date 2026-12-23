@@ -153,6 +153,7 @@ function NoteList() {
             tabs={chips.map(({ path, label, count }) => ({ value: path, label, count }))}
             value={tagFilter}
             onChange={(path) => setTagFilter(tagFilter === path ? null : path)}
+            still
           />
         ) : null}
 
@@ -268,12 +269,12 @@ function LinkList() {
                     hitSlop={{ top: 12, bottom: 10 }}
                     style={({ pressed }) => pressed && pressedStyle}
                   >
-                    <Text style={[typography.subheading, { color: colors.accentText }]} numberOfLines={2}>
+                    <Text style={[typography.subheading, { color: colors.accentText }]} numberOfLines={3}>
                       {link.title || link.url}
                     </Text>
                   </Pressable>
                   {link.description ? (
-                    <Text style={[typography.small, { color: colors.text }]} numberOfLines={2}>
+                    <Text style={[typography.small, { color: colors.text }]} numberOfLines={3}>
                       {link.description}
                     </Text>
                   ) : null}

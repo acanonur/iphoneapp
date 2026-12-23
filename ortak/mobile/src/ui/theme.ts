@@ -16,8 +16,8 @@
  *  - **People have inks.** Coral for the first to join and teal for the second,
  *    which are the two in the app's icon, then blue, pear, rose and violet. A
  *    person's colour only ever says *who*: their avatar, their plans.
- *  - **Red is late, owed or about to be deleted**, and green is owed to you.
- *    They are never decoration.
+ *  - **Red is late, owed, gone wrong or about to be deleted**, and green is
+ *    owed to you. They are never decoration.
  *
  * **Bricolage Grotesque**, whose round h is a cousin of the one in the icon,
  * sets the titles and the big numbers. **Figtree** sets everything you read or

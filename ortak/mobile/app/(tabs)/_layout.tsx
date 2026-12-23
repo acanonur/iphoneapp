@@ -1,6 +1,7 @@
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import {
   CalendarIcon,
@@ -30,6 +31,9 @@ const TABS: { name: string; label: string; Icon: (p: IconProps) => React.ReactEl
  */
 function HaneTabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  // The line at the bottom of an iPhone leaves more room than there has to be.
+  // That of an iPad does not, and Android's buttons need all of theirs.
+  const below = Platform.OS !== 'android' && insets.bottom > 30 ? insets.bottom - 10 : insets.bottom;
 
   return (
     <View
@@ -37,10 +41,10 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
         backgroundColor: colors.bg,
         paddingHorizontal: 12,
         paddingTop: 6,
-        // The bar at the bottom of an iPhone leaves more room than there has to be.
-        paddingBottom: Math.max(insets.bottom - 10, 14),
+        paddingBottom: Math.max(below, 14),
       }}
     >
+      <FadeOut />
       <View
         style={[
           COLUMN,
@@ -107,6 +111,25 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
           );
         })}
       </View>
+    </View>
+  );
+}
+
+const FADE = 16;
+
+/** What scrolls fades into the paper just above the bar, instead of ending at a line. */
+function FadeOut() {
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', top: -FADE, left: 0, right: 0, height: FADE }}>
+      <Svg width="100%" height={FADE}>
+        <Defs>
+          <LinearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={colors.bg} stopOpacity={0} />
+            <Stop offset="1" stopColor={colors.bg} stopOpacity={1} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height={FADE} fill="url(#fade)" />
+      </Svg>
     </View>
   );
 }

@@ -38,6 +38,7 @@ import {
   Body,
   Button,
   Card,
+  EmptyState,
   Field,
   Inset,
   Late,
@@ -54,7 +55,7 @@ import {
   wholeHeight,
 } from '../ui/components.js';
 import { Findable } from '../ui/Findable.js';
-import { colors, fonts, relativeDayInText, spacing, typography } from '../ui/theme.js';
+import { colors, relativeDayInText, spacing, typography } from '../ui/theme.js';
 
 const INTERVALS: readonly (readonly [number, string])[] = [
   [1, 'Daily'],
@@ -243,14 +244,12 @@ export function ChoresList() {
         ) : null}
 
         {chores.length === 0 ? (
-          <Card>
-            <Text style={typography.subheading}>No chores yet</Text>
-            <Muted>
-              Add the jobs that come round again — bins, laundry, the bathroom. Ticking one off
-              brings it back when it is due again
-              {store.alone ? '.' : ', and Hane keeps count of whose turn it is and who did what.'}
-            </Muted>
-          </Card>
+          <EmptyState
+            title="No chores yet"
+            body={`Add the jobs that come round again — bins, laundry, the bathroom. Ticking one off brings it back when it is due again${
+              store.alone ? '.' : ', and Hane keeps count of whose turn it is and who did what.'
+            }`}
+          />
         ) : null}
 
         {sections.map((section) => (
@@ -309,7 +308,7 @@ function ChoreRow({
           onLongPress={onOpen}
           accessibilityRole="button"
         >
-          <Text style={[typography.body, { fontFamily: fonts.semi }]} numberOfLines={2}>
+          <Text style={typography.body} numberOfLines={2}>
             {chore.title}
           </Text>
           {overdue ? (

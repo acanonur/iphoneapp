@@ -195,10 +195,10 @@ export default function SearchScreen() {
       {query.trim() && !results ? <ActivityIndicator color={colors.accentText} /> : null}
 
       {results?.incomplete ? (
-        <Card>
-          <Muted>
+        <Card tone="danger">
+          <Text style={typography.body}>
             Chats that are kept on a server could not be searched just now. Everything else is here.
-          </Muted>
+          </Text>
         </Card>
       ) : null}
 

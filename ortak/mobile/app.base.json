@@ -15,6 +15,7 @@
       "bundleIdentifier": "com.canonur.ortak",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "UIStatusBarStyle": "UIStatusBarStyleLightContent",
         "NSCalendarsFullAccessUsageDescription": "Hane copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy.",
         "NSCalendarsUsageDescription": "Hane copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy.",
         "NSRemindersFullAccessUsageDescription": "Hane copies your to-dos into the Reminders list you choose.",

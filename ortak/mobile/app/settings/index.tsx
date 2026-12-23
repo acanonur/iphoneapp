@@ -19,6 +19,7 @@ import {
   Button,
   Card,
   Field,
+  Heading,
   Muted,
   Row,
   Rows,
@@ -43,7 +44,7 @@ export default function SettingsScreen() {
     // Keyed, so that the name fields start afresh when there is another project.
     <Screen scroll key={project.id}>
       <View style={{ gap: 2 }}>
-        <Text style={typography.heading}>{project.name}</Text>
+        <Heading>{project.name}</Heading>
         <Muted>
           {describeProject(project, link)}
           {shared && !link.shutOut && link.lastSyncAt
@@ -227,7 +228,8 @@ function Person({ member }: { member: Member }) {
             small
             disabled={busy}
             onPress={ask}
-            style={{ minHeight: 44 }}
+            // With what it reaches out above and below, as high as the row.
+            style={{ minHeight: 36 }}
           />
         )}
       </Row>

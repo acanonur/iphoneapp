@@ -45,7 +45,7 @@ read; one that means a single thing is only seen.
 | Aubergine | The house: the roof, and whatever can be tapped. Solid for the one main action of a page, lilac for all the others, and the words of a link | decoration |
 | Butter yellow | You are here: the tab, the segment, the filter that is on | a button, a warning |
 | A person's ink | Who: an avatar, whose plan it is, who did how much | a status |
-| Red | Late, owed, or about to be deleted | a person, an accent |
+| Red | Late, owed, gone wrong, or about to be deleted | a person, an accent |
 | Green | Owed to you | "done": a ticked box is aubergine, like every other control |
 
 ## Palette
@@ -63,7 +63,7 @@ read; one that means a single thing is only seen.
 | `accentText` | `#60356a` | `#e2b7ec` | links, icons, tick boxes |
 | `here` | `#ffd45c` | `#f7cb55` | where you are |
 | `late` | `#c6203b` | `#cf2743` | the ground of a late label |
-| `danger` | `#b9152f` | `#fe839d` | what you owe, and words that delete |
+| `danger` | `#b9152f` | `#fe839d` | what you owe, what went wrong, and words that delete |
 | `success` | `#096338` | `#75da9c` | what you are owed |
 
 Contrast is calculated from the tokens after WCAG 2. Text on paper is 14.6:1 in
@@ -98,6 +98,16 @@ A tab is a `TabScreen` with a `Page` in it, and in that a `Roof` and a `Body`:
 A page that opens on top of a tab has the phone's own title bar in the colour of
 the roof, and is a `Screen`, with what belongs in the roof as its `roof`.
 
+The title of a tab gives way to the project next to it, because the name says
+whose list this is. It gets smaller, from 36 points down to 26 and on every tab by
+the same amount, before a name is cut short. Where even that leaves too little, on
+a very small phone or with large text, the project goes below the title.
+
+A list of things to tick off is set in the regular weight. Where an hour or an
+amount stands next to a name, the name is semi-bold, so that it holds its own. The
+title of a card is bold and black, and red only where something is wrong. An empty
+list is a few words on the paper, not a card.
+
 Fields, muted text, filters and avatars know what they stand on and take the
 colours for it, so a `Field` is the same line of code in the roof and on a card.
 
@@ -128,9 +138,10 @@ The app opens on Today, on the first launch as on every other: no welcome, no
 form. Whoever is new has one person's calendar and to-do list, called Personal.
 
 Five tabs: Today, Calendar, Lists, Notes, Money. The tab bar is a white card
-above the bottom edge, with the active tab on yellow. Lists has three segments:
-To do, Chores, Shopping. The chat archive opens from the archive icon in the
-Notes header, and its messages still turn up in Search.
+above the bottom edge, with the active tab on yellow, and what scrolls fades into
+the paper just above it. Lists has three segments: To do, Chores, Shopping. The
+chat archive opens from the archive icon in the Notes header, and its messages
+still turn up in Search.
 
 Every tab shows one project at a time. The button in the roof says which, and is
 the way to all the others, to starting one and to joining one. Today also has a

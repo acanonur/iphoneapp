@@ -29,8 +29,10 @@ import {
   Rows,
   Screen,
   Section,
+  Seg,
   Tag,
   rowStyle,
+  useRoomFor,
 } from '../../src/ui/components.js';
 import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { colors, fonts, memberInk, radius, relativeDay, spacing, typography } from '../../src/ui/theme.js';
@@ -62,6 +64,7 @@ export default function TripScreen() {
 
   const [showAdd, setShowAdd] = useState(false);
   const [newMember, setNewMember] = useState('');
+  const nameAndSums = useRoomFor(150);
 
   // In an effect, not during render — setting navigation options while
   // rendering is a side effect React will complain about.
@@ -188,7 +191,7 @@ export default function TripScreen() {
                           <Avatar name={nameOf(from)} color={colorOf(from)} />
                           <Text style={typography.body}>→</Text>
                           <Avatar name={nameOf(to)} color={colorOf(to)} />
-                          <Text style={[typography.body, { flexShrink: 1 }]}>{says}</Text>
+                          <Text style={[styles.name, { flexShrink: 1 }]}>{says}</Text>
                         </Row>
                       </View>
                       <Text style={[typography.subheading, isMe(from) && { color: colors.danger }]}>
@@ -214,20 +217,22 @@ export default function TripScreen() {
                 <View key={payment.id} style={styles.entry}>
                   <Row gap={spacing.md} style={styles.line}>
                     <View style={[styles.words, { gap: 2 }]}>
-                      <Text style={typography.body}>
+                      <Text style={styles.name}>
                         {who(payment.fromMemberId)} paid {who(payment.toMemberId, 'you')}
                       </Text>
                       <Text style={typography.tiny}>{relativeDay(payment.settledAt)}</Text>
                     </View>
-                    <Text style={typography.subheading}>
-                      {formatCents(payment.amountCents, trip.currency)}
-                    </Text>
+                    <View style={styles.sum}>
+                      <Text style={typography.subheading}>
+                        {formatCents(payment.amountCents, trip.currency)}
+                      </Text>
+                      <DeleteLink
+                        question="Delete this payment?"
+                        what="What it settled is owed again."
+                        onDelete={() => deletePayment(projects, payment)}
+                      />
+                    </View>
                   </Row>
-                  <DeleteLink
-                    question="Delete this payment?"
-                    what="What it settled is owed again."
-                    onDelete={() => deletePayment(projects, payment)}
-                  />
                 </View>
               ))}
             </Rows>
@@ -247,14 +252,17 @@ export default function TripScreen() {
           <Rows>
             {summary.balances.map((balance) => (
               <View key={balance.memberId} style={[rowStyle, styles.line]}>
-                <Row gap={spacing.md} style={styles.words}>
+                <Row gap={spacing.md} style={nameAndSums}>
                   <Avatar name={nameOf(balance.memberId)} color={colorOf(balance.memberId)} size={38} />
                   <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={typography.body}>{who(balance.memberId)}</Text>
-                    <Text style={typography.tiny}>
-                      paid {formatCents(balance.paidCents, trip.currency)} · used{' '}
-                      {formatCents(balance.owedCents, trip.currency)}
-                    </Text>
+                    <Text style={styles.name}>{who(balance.memberId)}</Text>
+                    {/* Too long for one line, it breaks between the two and not inside one of them. */}
+                    <View accessible style={styles.sums}>
+                      <Text style={typography.tiny}>
+                        paid {formatCents(balance.paidCents, trip.currency)} ·
+                      </Text>
+                      <Text style={typography.tiny}>used {formatCents(balance.owedCents, trip.currency)}</Text>
+                    </View>
                   </View>
                 </Row>
                 <Text
@@ -316,13 +324,14 @@ export default function TripScreen() {
                   <Findable id={expense.id} />
                   <Row gap={spacing.md} style={styles.line}>
                     <View style={[styles.words, { gap: 2 }]}>
-                      <Text style={typography.body}>{expense.description}</Text>
+                      <Text style={styles.name}>{expense.description}</Text>
                       <Text style={typography.tiny}>
                         {who(expense.paidBy)} paid · {relativeDay(expense.spentAt)} ·{' '}
-                        {expense.splits.length} way{expense.splits.length === 1 ? '' : 's'}
+                        {expense.splits.length}
+                        {'\u00a0'}way{expense.splits.length === 1 ? '' : 's'}
                       </Text>
                     </View>
-                    <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                    <View style={styles.sum}>
                       <Text style={typography.subheading}>
                         {formatCents(expense.amountCents, expense.currency)}
                       </Text>
@@ -335,13 +344,13 @@ export default function TripScreen() {
                           )}
                         </Text>
                       ) : null}
+                      <DeleteLink
+                        question="Delete this expense?"
+                        what={expense.description}
+                        onDelete={() => store.remove('expenses', expense.id)}
+                      />
                     </View>
                   </Row>
-                  <DeleteLink
-                    question="Delete this expense?"
-                    what={expense.description}
-                    onDelete={() => store.remove('expenses', expense.id)}
-                  />
                 </View>
               ))}
             </Rows>
@@ -375,7 +384,8 @@ function DeleteLink({
       danger
       small
       onPress={() => askToDelete(question, what, onDelete)}
-      style={{ alignSelf: 'flex-start' }}
+      // It takes up a line of small text, and can be tapped above and below it as well.
+      style={{ marginVertical: -10 }}
     />
   );
 }
@@ -483,10 +493,14 @@ function AddExpense({
         </Row>
       </View>
 
-      <Row style={{ flexWrap: 'wrap' }}>
-        <Tag label="Evenly" selected={mode === 'equal'} onPress={() => setMode('equal')} />
-        <Tag label="By shares" selected={mode === 'shares'} onPress={() => setMode('shares')} />
-      </Row>
+      <Seg
+        options={[
+          { value: 'equal', label: 'Evenly' },
+          { value: 'shares', label: 'By shares' },
+        ]}
+        value={mode}
+        onChange={setMode}
+      />
 
       {mode === 'shares' ? (
         <View style={{ gap: spacing.sm }}>
@@ -523,6 +537,8 @@ const styles = StyleSheet.create({
   // Where a sum would leave too little room for what it is about, with large text, it goes below.
   line: { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: spacing.xs },
   words: { flexGrow: 1, flexBasis: '55%' },
-  // The button at the end of it has some room of its own.
-  entry: { paddingTop: 12, paddingBottom: 2 },
+  name: { ...typography.body, fontFamily: fonts.semi },
+  sum: { alignItems: 'flex-end', gap: 2 },
+  sums: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 3 },
+  entry: { paddingVertical: 14 },
 });

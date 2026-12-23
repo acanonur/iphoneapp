@@ -25,7 +25,7 @@ export default function InviteScreen() {
 
   if (project.personal) {
     return (
-      <Screen>
+      <Screen scroll>
         <EmptyState
           title="Personal is only for you"
           body="To do something with others, start a project for it. You can bring along what belongs there."
@@ -38,7 +38,7 @@ export default function InviteScreen() {
   if (serviceUrl) return <FirstInvite serverUrl={serviceUrl} />;
 
   return (
-    <Screen>
+    <Screen scroll>
       <EmptyState
         title="Not available yet"
         body={

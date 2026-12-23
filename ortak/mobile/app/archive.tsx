@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Text } from 'react-native';
+import { ActivityIndicator, Platform, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import type { ArchiveChat } from '../../shared/src/chatArchive.js';
 import type { SearchHit } from '../../shared/src/search.js';
@@ -126,7 +126,7 @@ export default function ArchiveScreen() {
           {chats === null ? (
             problem ? null : <ActivityIndicator color={colors.accentText} />
           ) : chats.length === 0 ? (
-            <Card>
+            <View style={{ gap: spacing.sm }}>
               <Text style={typography.subheading}>Nothing archived yet.</Text>
               <Muted>
                 {Platform.OS === 'ios'
@@ -138,9 +138,9 @@ export default function ArchiveScreen() {
                 label="Import a chat"
                 block
                 onPress={() => router.push('/import')}
-                style={{ marginTop: spacing.sm }}
+                style={{ marginTop: spacing.md }}
               />
-            </Card>
+            </View>
           ) : (
             chats.map((chat) => (
               <Card key={chat.chatName} onPress={() => open(chat.chatName)} style={{ gap: 2 }}>

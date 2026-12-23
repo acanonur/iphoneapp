@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useState, type ReactNode } from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
+import { Platform, Pressable, Switch, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import type { CalendarSettings } from '../../../shared/src/calendarWork.js';
 import { isShared } from '../../../shared/src/projects.js';
@@ -108,7 +108,7 @@ export default function CalendarSettingsScreen() {
               label="Choose a calendar"
               variant="secondary"
               onPress={() => void showCalendars()}
-              style={{ alignSelf: 'flex-start' }}
+              block
             />
           ) : (
             <Picker
@@ -156,7 +156,7 @@ export default function CalendarSettingsScreen() {
               label="Choose calendars"
               variant="secondary"
               onPress={() => void showCalendars()}
-              style={{ alignSelf: 'flex-start' }}
+              block
             />
           ) : (
             <Rows>
@@ -205,6 +205,8 @@ export default function CalendarSettingsScreen() {
                   value={settings.shareBusyTitles}
                   onValueChange={(shareBusyTitles) => change({ shareBusyTitles })}
                   trackColor={{ true: colors.accent, false: colors.line }}
+                  // Android's own is teal. An iPhone's has a shadow, which it would lose.
+                  thumbColor={Platform.OS === 'android' ? colors.onAccent : undefined}
                   accessibilityLabel="Also show what it is"
                 />
               </View>
@@ -223,7 +225,7 @@ export default function CalendarSettingsScreen() {
               label="Choose a list"
               variant="secondary"
               onPress={() => void showLists()}
-              style={{ alignSelf: 'flex-start' }}
+              block
             />
           ) : (
             <Picker

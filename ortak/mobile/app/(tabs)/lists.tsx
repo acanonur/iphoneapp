@@ -390,7 +390,7 @@ function ShoppingList() {
   );
   /** A price needs a wider field with large text, and goes below the name where both do not fit. */
   const priceScale = Math.min(2, Math.max(1, useWindowDimensions().fontScale));
-  const nameOfBought = useRoomFor(90);
+  const nameOfThing = useRoomFor(90);
 
   function add(name: string, category: string | null = null) {
     const trimmed = name.trim();
@@ -497,7 +497,7 @@ function ShoppingList() {
           <View style={{ gap: spacing.lg }}>
             {suggestions.length > 0 ? (
               <View style={{ gap: spacing.sm }}>
-                <Text style={typography.label}>Usual suspects</Text>
+                <Text style={[typography.label, { paddingHorizontal: 2 }]}>Usual suspects</Text>
                 <Row style={{ flexWrap: 'wrap' }}>
                   {suggestions.map((s) => (
                     <Tag key={s.name} label={s.name} onPress={onceHere(() => add(s.name, s.category))} />
@@ -527,15 +527,20 @@ function ShoppingList() {
                         <Pressable
                           style={styles.words}
                           accessibilityRole="button"
+                          accessibilityLabel={[item.name, item.quantity, by && `added by ${by}`]
+                            .filter(Boolean)
+                            .join(', ')}
                           accessibilityState={{ expanded: open }}
                           onPress={() => setOpened(open ? null : item.id)}
                           onLongPress={() => remove(item)}
                         >
-                          <Row style={{ justifyContent: 'space-between' }}>
-                            <Text style={[typography.body, { flexShrink: 1 }]}>{item.name}</Text>
+                          <Row gap={spacing.md} style={styles.thing}>
+                            <View style={[nameOfThing, { gap: 3 }]}>
+                              <Text style={typography.body}>{item.name}</Text>
+                              {by ? <Text style={typography.tiny}>added by {by}</Text> : null}
+                            </View>
                             {item.quantity ? <Text style={styles.quantity}>{item.quantity}</Text> : null}
                           </Row>
-                          {by ? <Text style={typography.tiny}>added by {by}</Text> : null}
                         </Pressable>
                       </View>
                       {open ? (
@@ -573,7 +578,7 @@ function ShoppingList() {
                       <Findable id={item.id} />
                       <TickBox label={item.name} checked onPress={() => toggle(item)} />
                       <Row gap={spacing.md} style={{ flex: 1, flexWrap: 'wrap', rowGap: 6 }}>
-                        <View style={[nameOfBought, { gap: 3 }]}>
+                        <View style={[nameOfThing, { gap: 3 }]}>
                           <Text style={[typography.body, { color: colors.textMuted }]}>{item.name}</Text>
                           {by ? <Text style={typography.tiny}>{by} got this</Text> : null}
                         </View>
@@ -594,6 +599,7 @@ function ShoppingList() {
                             paddingHorizontal: 12,
                             borderRadius: radius.md,
                             textAlign: 'right',
+                            fontFamily: item.priceCents != null ? fonts.bold : fonts.body,
                           }}
                         />
                       </Row>
@@ -628,5 +634,6 @@ const styles = StyleSheet.create({
   details: { gap: 14, paddingTop: 4, paddingLeft: 38, paddingBottom: 14 },
   remove: { alignSelf: 'flex-start' },
   shoppers: { fontFamily: fonts.semi, fontSize: 15, lineHeight: 20, color: colors.onRoof, flexShrink: 1 },
+  thing: { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 3 },
   quantity: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 20, color: colors.text, flexShrink: 0 },
 });

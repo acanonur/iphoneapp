@@ -197,5 +197,5 @@ const styles = StyleSheet.create({
   message: { paddingVertical: 12, paddingHorizontal: 14, gap: 2 },
   // Its words stay where those of the others are.
   sought: { paddingVertical: 10, paddingHorizontal: 12, borderWidth: 2, borderColor: colors.accentText },
-  author: { flexShrink: 1, fontFamily: fonts.semi, color: colors.accentText },
+  author: { flexShrink: 1, fontFamily: fonts.semi, color: colors.text },
 });

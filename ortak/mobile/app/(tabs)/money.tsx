@@ -25,6 +25,7 @@ import {
   Body,
   Button,
   Card,
+  EmptyState,
   Field,
   Muted,
   NoticeCard,
@@ -140,14 +141,10 @@ export default function MoneyScreen() {
 
         <Body>
           {rows.length === 0 ? (
-            <Card>
-              <Text style={typography.subheading}>No ledgers yet</Text>
-              <Muted>
-                Make one for a holiday, add whoever is coming — including friends who don’t use the app
-                — and log what each person pays. Hane works out how to settle up in only a few
-                transfers.
-              </Muted>
-            </Card>
+            <EmptyState
+              title="No ledgers yet"
+              body="Make one for a holiday, add whoever is coming — including friends who don’t use the app — and log what each person pays. Hane works out how to settle up in only a few transfers."
+            />
           ) : (
             <Section title="Ledgers">
               {rows.map(({ trip, memberCount, summary, myNet }) => (
@@ -156,7 +153,7 @@ export default function MoneyScreen() {
                     <Text style={[typography.subheading, { flexGrow: 1, flexBasis: '55%' }]}>
                       {trip.name}
                     </Text>
-                    <Text style={styles.sum}>{formatCents(summary.totalCents, trip.currency)}</Text>
+                    <Muted>{formatCents(summary.totalCents, trip.currency)}</Muted>
                   </Row>
 
                   <Row gap={spacing.md} style={styles.line}>

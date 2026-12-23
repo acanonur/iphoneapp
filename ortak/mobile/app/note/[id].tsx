@@ -14,7 +14,7 @@ import { newId } from '../../src/util/id.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
 import { parseTags, buildBacklinkIndex } from '../../../shared/src/tags.js';
 import type { NoteItem } from '../../../shared/src/types.js';
-import { Button, Card, Muted, Row, Screen, Tag, pressedStyle } from '../../src/ui/components.js';
+import { Button, Card, Heading, Muted, Row, Screen, Tag, pressedStyle } from '../../src/ui/components.js';
 import { PinIcon } from '../../src/ui/icons.js';
 import {
   clockTime,
@@ -166,7 +166,7 @@ function OpenNote({ id }: { id: string }) {
 
       {/* ---- Linked calendar entry (Agenda's idea) ---- */}
       <Card>
-        <Text style={typography.heading}>Attached to</Text>
+        <Heading>Attached to</Heading>
 
         {linkedEvent ? (
           <Row style={{ justifyContent: 'space-between' }}>
@@ -225,7 +225,7 @@ function OpenNote({ id }: { id: string }) {
       {/* ---- Backlinks ---- */}
       {links.incoming.length > 0 || links.outgoing.length > 0 || links.unresolved.length > 0 ? (
         <Card>
-          <Text style={typography.heading}>Links</Text>
+          <Heading>Links</Heading>
 
           <View style={{ gap: spacing.xl }}>
             {links.outgoing.length > 0 ? (
@@ -303,9 +303,7 @@ function OpenNote({ id }: { id: string }) {
       ) : null}
 
       <Card>
-        <Text style={typography.heading}>
-          {Platform.OS === 'ios' ? 'Send to Apple Notes' : 'Send a copy'}
-        </Text>
+        <Heading>{Platform.OS === 'ios' ? 'Send to Apple Notes' : 'Send a copy'}</Heading>
         <Muted>
           {Platform.OS === 'ios'
             ? 'iOS doesn’t let any app write into Apple Notes directly — that’s an Apple restriction, not something Hane can work around. These get a copy across in a couple of taps.'
