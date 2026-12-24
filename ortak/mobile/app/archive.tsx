@@ -131,7 +131,7 @@ export default function ArchiveScreen() {
               <Muted>
                 {Platform.OS === 'ios'
                   ? 'In WhatsApp, open a chat, tap its name, then Export chat → Without media → Save to Files, and pick it here. '
-                  : 'In WhatsApp, open a chat → ⋮ → More → Export chat → Without media, then pick Hane. '}
+                  : 'In WhatsApp, open a chat → ⋮ → More → Export chat → Without media, then pick Mandalina. '}
                 Everything in it becomes searchable and stops disappearing up the scrollback.
               </Muted>
               <Button

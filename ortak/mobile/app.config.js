@@ -2,10 +2,10 @@
  * App config, as JavaScript so it can read the environment.
  *
  * `ORTAK_SERVER_URL` is where shared projects are kept. It is settled here, when
- * the app is built, because nobody who uses Hane should ever be asked for it.
+ * the app is built, because nobody who uses Mandalina should ever be asked for it.
  * Put it in `ortak/mobile/.env`, where every way of building the app finds it:
  *
- *   ORTAK_SERVER_URL=https://hane.example.com
+ *   ORTAK_SERVER_URL=https://mandalina.example.com
  *
  * Without it the app is complete for one person, and says so when somebody
  * tries to invite others.

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Hane",
+    "name": "Mandalina",
     "slug": "ortak",
     "version": "0.2.0",
     "orientation": "portrait",
@@ -16,10 +16,10 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "UIStatusBarStyle": "UIStatusBarStyleLightContent",
-        "NSCalendarsFullAccessUsageDescription": "Hane copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy.",
-        "NSCalendarsUsageDescription": "Hane copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy.",
-        "NSRemindersFullAccessUsageDescription": "Hane copies your to-dos into the Reminders list you choose.",
-        "NSRemindersUsageDescription": "Hane copies your to-dos into the Reminders list you choose."
+        "NSCalendarsFullAccessUsageDescription": "Mandalina copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy.",
+        "NSCalendarsUsageDescription": "Mandalina copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy.",
+        "NSRemindersFullAccessUsageDescription": "Mandalina copies your to-dos into the Reminders list you choose.",
+        "NSRemindersUsageDescription": "Mandalina copies your to-dos into the Reminders list you choose."
       },
       "buildNumber": "1",
       "privacyManifests": {
@@ -50,12 +50,17 @@
             "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
           }
         ]
+      },
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-dark.png",
+        "tinted": "./assets/icon-tinted.png"
       }
     },
     "android": {
       "package": "com.canonur.ortak",
       "adaptiveIcon": {
-        "backgroundColor": "#231f2b",
+        "backgroundColor": "#593062",
         "foregroundImage": "./assets/adaptive-icon.png",
         "monochromeImage": "./assets/adaptive-icon-mono.png"
       },
@@ -69,7 +74,7 @@
       [
         "expo-calendar",
         {
-          "calendarPermission": "Hane copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy."
+          "calendarPermission": "Mandalina copies your plans into the calendar you choose, and can tell the people you share a project with when you are busy."
         }
       ],
       "expo-document-picker",
@@ -91,6 +96,7 @@
       ],
       "./plugins/withMetroCheck",
       "./plugins/withPodDeploymentTarget",
+      "./plugins/withReleaseRun",
       "./plugins/withSceneLifecycle"
     ],
     "experiments": {
@@ -100,7 +106,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#231f2b"
+      "backgroundColor": "#593062"
     },
     "web": {
       "favicon": "./assets/favicon.png"

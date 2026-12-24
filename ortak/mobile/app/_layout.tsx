@@ -78,7 +78,7 @@ export default function RootLayout() {
         <StatusBar style="light" />
         <Screen noHeader scroll>
           <EmptyState
-            title="Hane could not open"
+            title="Mandalina could not open"
             body="What is saved on this phone could not be read just now. Nothing has been deleted."
             action={<Button label="Try again" onPress={() => void openStore()} />}
           />
@@ -112,7 +112,7 @@ export default function RootLayout() {
         }}
       >
         {/* The title is what a long press on the back button of the next page lists. */}
-        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Hane' }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Mandalina' }} />
         <Stack.Screen name="projects" options={{ title: 'Projects' }} />
         <Stack.Screen name="start" options={{ title: 'New project' }} />
         <Stack.Screen name="join" options={{ title: 'Join a project' }} />

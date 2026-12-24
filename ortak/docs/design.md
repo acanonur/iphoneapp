@@ -1,35 +1,38 @@
-# Hane under One Roof
+# Mandalina under One Roof
 
 The app's visual system, and where each decision lives in the code.
 
 ## The name and the mark
 
-The app was called Ortak (Turkish: "shared"). It is now Hane — Turkish for
-"household". It was briefly Ikimiz, "the two of us", which was dropped because
-a household is not always two people.
+Mandalina is Turkish for "mandarin": one fruit that comes in pieces, so that there
+is one for everybody. The app had other names before: Ortak ("shared") at first,
+for a short time Ikimiz ("the two of us"), and Hane ("household") until December
+2026.
 
-The logo is a lowercase h: a coral stem and a teal arch on a dark plum ground
-(`#231f2b`). Two inks making one letter, in a shape that stands like a doorway.
+The logo is that fruit. One piece of it is on its way to somebody, and it is in
+the yellow that means "you are here" in the app, so it is yours. The stem and the
+leaf together are a tick, because the app is also where things get done. The fruit
+is orange (`#ff922b`), the piece yellow (`#ffd45c`), the leaf pear green
+(`#b3c750`), and the ground is the aubergine of the roof (`#593062`).
 
 It is drawn by a script, [`scripts/make-icons.py`](../scripts/make-icons.py),
-not kept as an opaque binary. Run it to regenerate `mobile/assets/`: the icon,
-the Android adaptive foreground and its monochrome layer, the splash, the
-favicon and `logo.svg`. The same geometry is drawn in-app by
-[`mobile/src/ui/Logo.tsx`](../mobile/src/ui/Logo.tsx).
+not kept as an opaque binary. Run it to regenerate `mobile/assets/`: the icon with
+its dark and its tinted version, the Android adaptive foreground and its
+monochrome layer, the launch picture, the favicon and `logo.svg`. The web pages
+have the same three shapes, in [`server/src/pages.ts`](../server/src/pages.ts).
 
-The mark is two solid shapes with no gradient, so it stays recognisable when
-the OS tints or desaturates icons.
+The mark is three flat shapes with an even gap between them and no gradient, so it
+stays recognisable when it is small, tinted or in one colour.
 
 ## The system in one paragraph
 
 Every page has the same **roof**: a solid block in aubergine, the colour of the
 house, with what the page is about and the one box to type in. What the
 household has lives below it, on warm paper, in white cards. Bricolage
-Grotesque, a sturdy sans serif whose round h is a cousin of the one in the icon,
-sets titles and big numbers; Figtree sets everything you read or tap. Radii are
-9 for the smallest things, 12 for chips, 16 for boxes and buttons, 20 for cards
-and 28 for the roof. There is one soft shadow, under cards in light mode, and
-none in dark.
+Grotesque, a sturdy sans serif, sets titles and big numbers; Figtree sets
+everything you read or tap. Radii are 9 for the smallest things, 12 for chips, 16
+for boxes and buttons, 20 for cards and 28 for the roof. There is one soft shadow,
+under cards in light mode, and none in dark.
 
 Tokens live in [`mobile/src/ui/theme.ts`](../mobile/src/ui/theme.ts); the
 components built from them are in
@@ -153,9 +156,9 @@ there is something in the app, and stay away once they are closed.
 
 Colours are assigned by join order on the phone (`memberInk` in `theme.ts`,
 applied in the store), not taken from the server, so all phones and both themes
-agree: first to join is coral, second is teal, the two in the icon, then blue,
-pear, rose and violet. From the seventh person on they repeat. Friends who exist
-only on a ledger continue the same sequence.
+agree: first to join is coral, second is teal, then blue, pear, rose and violet.
+From the seventh person on they repeat. Friends who exist only on a ledger
+continue the same sequence.
 
 ## What changed from Two Inks, and why
 
@@ -172,7 +175,7 @@ only on a ledger continue the same sequence.
 
 - Live theme switching without a relaunch.
 - A layered icon file for Apple's Icon Composer. The flat icon is accepted by
-  the App Store, but a layered one renders better in the tinted and clear icon
-  modes; `mobile/assets/logo.svg` has the mark as one shape per ink to start
-  from.
+  the App Store and has a dark and a tinted version, but with layers the phone can
+  put light and depth between the parts; `mobile/assets/logo.svg` has the mark as
+  one shape per colour to start from.
 - Widgets, which need native targets.

@@ -25,13 +25,13 @@ export function ProjectNotices() {
     <>
       {saveFailed ? (
         <NoticeCard kicker="This phone is full" tone="danger">
-          Hane cannot save anything new. Make some room, and keep Hane open until this message is gone.
+          Mandalina cannot save anything new. Make some room, and keep Mandalina open until this message is gone.
         </NoticeCard>
       ) : null}
 
       {unreadable > 0 ? (
         <NoticeCard kicker={`${count(unreadable, 'project')} could not be opened`}>
-          Nothing has been deleted. A newer version of Hane may be able to open it.
+          Nothing has been deleted. A newer version of Mandalina may be able to open it.
         </NoticeCard>
       ) : null}
 
@@ -147,7 +147,7 @@ const SETTLED_IN = 3;
  * The next step, whichever that is: a project to share, somebody to share it
  * with, or nothing at all.
  *
- * Hane opens as one person's calendar and lists, and has to be that before it
+ * Mandalina opens as one person's calendar and lists, and has to be that before it
  * is anything else. So whoever is new only gets a way in for an invite they may
  * have been sent, and hears about projects once they have settled in.
  */

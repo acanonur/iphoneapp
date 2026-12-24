@@ -1,4 +1,4 @@
-/** A link that leads nowhere leads back to where Hane was, not to the router's own error page. */
+/** A link that leads nowhere leads back to where Mandalina was, not to the router's own error page. */
 
 import { useEffect } from 'react';
 import { useRouter } from 'expo-router';

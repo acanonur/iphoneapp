@@ -7,7 +7,7 @@
  * app. `useShareIntake` reads the link itself and the root layout then opens the
  * capture screen, on top of wherever the person was.
  *
- * The others have to wait while Hane is still opening. On an iPhone a link that
+ * The others have to wait while Mandalina is still opening. On an iPhone a link that
  * launches the app is passed on a moment later (see plugins/withSceneLifecycle.js),
  * and without a screen to go to the router would let it drop.
  */

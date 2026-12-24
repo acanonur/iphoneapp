@@ -44,7 +44,7 @@ export default function InviteScreen() {
         body={
           __DEV__
             ? 'This build does not know where to keep shared projects. Run “npm run setup” in ortak/cloud once, then build the app again.'
-            : 'This version of Hane cannot share projects yet. Yours is safe on this phone, and can be shared as soon as it can.'
+            : 'This version of Mandalina cannot share projects yet. Yours is safe on this phone, and can be shared as soon as it can.'
         }
       />
     </Screen>

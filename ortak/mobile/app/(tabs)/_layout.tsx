@@ -29,7 +29,7 @@ const TABS: { name: string; label: string; Icon: (p: IconProps) => React.ReactEl
  * Search, because "too many options" is the standing complaint about apps in
  * this category and a tab is the most expensive place to put a rarely-used one.
  */
-function HaneTabBar({ state, navigation }: BottomTabBarProps) {
+function BottomTabs({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   // The line at the bottom of an iPhone leaves more room than there has to be.
   // That of an iPad does not, and Android's buttons need all of theirs.
@@ -136,7 +136,7 @@ function FadeOut() {
 
 export default function TabsLayout() {
   return (
-    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <HaneTabBar {...props} />}>
+    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <BottomTabs {...props} />}>
       {TABS.map((tab) => (
         <Tabs.Screen key={tab.name} name={tab.name} options={{ title: tab.label }} />
       ))}

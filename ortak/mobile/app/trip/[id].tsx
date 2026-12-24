@@ -316,7 +316,7 @@ export default function TripScreen() {
           ) : null}
 
           {expenses.length === 0 ? (
-            <Muted>No expenses yet. Add what somebody paid and Hane works out who owes what.</Muted>
+            <Muted>No expenses yet. Add what somebody paid and Mandalina works out who owes what.</Muted>
           ) : (
             <Rows>
               {expenses.map((expense) => (

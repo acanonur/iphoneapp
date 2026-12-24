@@ -10,6 +10,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import type { Files } from '../../../shared/src/documents.js';
 import type { LegacyState } from '../../../shared/src/projects.js';
 
+/** Called what the app was called when this was written. Nobody sees it, and under another name it would be empty. */
 const folder = new Directory(Paths.document, 'hane');
 
 export const phoneFiles: Files = {

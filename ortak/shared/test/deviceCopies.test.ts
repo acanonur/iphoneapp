@@ -17,7 +17,7 @@ interface Entry {
   at: number | null;
   done?: boolean;
   alarm?: number | null;
-  byHane: boolean;
+  byApp: boolean;
 }
 
 /** The calendar or reminders app of a phone, with a person who can meddle with it. */
@@ -45,7 +45,7 @@ class App<T extends EventItem | TaskItem> implements CopyTarget<T> {
 
   async ours(place: string): Promise<FoundEntry[]> {
     return [...this.entries]
-      .filter(([, entry]) => entry.byHane && entry.place === place)
+      .filter(([, entry]) => entry.byApp && entry.place === place)
       .map(([nativeId, { title, at, done }]) => ({ nativeId, title, at, done }));
   }
 
@@ -53,7 +53,7 @@ class App<T extends EventItem | TaskItem> implements CopyTarget<T> {
     this.calls.push(`create ${record.title}`);
     if (this.refuses.has(record.title)) throw new Error('No.');
     const nativeId = `native-${++this.nextId}`;
-    this.entries.set(nativeId, { place, byHane: true, alarm: settings.defaultReminderMinutes, ...describeRecord(record) });
+    this.entries.set(nativeId, { place, byApp: true, alarm: settings.defaultReminderMinutes, ...describeRecord(record) });
     this.onCreate?.();
     return nativeId;
   }
@@ -181,8 +181,8 @@ describe('plans in the phone’s calendar', () => {
     plan('e2', 'Dentist');
     plan('e3', 'Yoga');
     const at = (id: string) => projects.personal.entities.events[id]!.startsAt as number;
-    calendar.entries.set('a', { place: 'home', title: 'Dentist', at: at('e1'), byHane: true });
-    calendar.entries.set('b', { place: 'home', title: 'Yoga', at: at('e3'), byHane: false });
+    calendar.entries.set('a', { place: 'home', title: 'Dentist', at: at('e1'), byApp: true });
+    calendar.entries.set('b', { place: 'home', title: 'Yoga', at: at('e3'), byApp: false });
     await copies.run();
 
     expect(calendar.shows()).toEqual(['Dentist', 'Dentist', 'Yoga', 'Yoga']);
@@ -283,7 +283,7 @@ describe('plans in the phone’s calendar', () => {
 describe('on a new phone where the calendars have other ids', () => {
   let own: string;
 
-  /** Set up from a backup: Hane remembers everything, and everything is called something else. */
+  /** Set up from a backup: Mandalina remembers everything, and everything is called something else. */
   async function moveToNewPhone(calendars: [id: string, name: string][], reNumber = true): Promise<void> {
     projects.flush();
     const { entries } = calendar;
@@ -445,7 +445,7 @@ describe('to-dos in Reminders', () => {
     choose(projects.personal.id, { reminderListId: 'home' });
     const nine = new Date(Date.now() + 24 * HOUR).setHours(9, 0, 0, 0);
     todo('t1', 'Water the plants', { dueAt: nine + 1000 });
-    reminders.entries.set('a', { place: 'home', title: 'Water the plants', at: nine, byHane: true });
+    reminders.entries.set('a', { place: 'home', title: 'Water the plants', at: nine, byApp: true });
     await copies.run();
     expect(reminders.shows()).toEqual(['Water the plants']);
   });
@@ -533,7 +533,7 @@ describe('busy times', () => {
     expect(published(id).map((block) => block.label)).toEqual(['Secret meeting', 'Secret meeting']);
   });
 
-  describe('from a calendar that Hane copies plans into', () => {
+  describe('from a calendar that Mandalina copies plans into', () => {
     let id: string;
 
     beforeEach(async () => {
@@ -541,13 +541,13 @@ describe('busy times', () => {
       choose(id, { calendarId: 'work', availabilityCalendarIds: ['work'], shareBusyTitles: true });
       choose(projects.personal.id, { calendarId: 'work' });
       calendar.busy = async () =>
-        [...calendar.entries].map(([externalId, { title, at, byHane }]) => ({
-          startsAt: at!, endsAt: at! + HOUR, label: title, sourceCalendarId: 'work', externalId, ours: byHane,
+        [...calendar.entries].map(([externalId, { title, at, byApp }]) => ({
+          startsAt: at!, endsAt: at! + HOUR, label: title, sourceCalendarId: 'work', externalId, ours: byApp,
         }));
     });
 
-    const put = (title: string, inHours: number, byHane: boolean) =>
-      calendar.entries.set(title, { place: 'work', title, at: Date.now() + inHours * HOUR, byHane });
+    const put = (title: string, inHours: number, byApp: boolean) =>
+      calendar.entries.set(title, { place: 'work', title, at: Date.now() + inHours * HOUR, byApp });
     const entry = (title: string) => [...calendar.entries.values()].find((one) => one.title === title)!;
 
     /** What the others get to know: "2: Lunch" for something called that in two hours. */
@@ -566,7 +566,7 @@ describe('busy times', () => {
       expect(await told()).toEqual(['2: Lunch', '4: null']);
     });
 
-    it('nor after a plan was renamed, or “from Hane” deleted in the calendar', async () => {
+    it('nor after a plan was renamed, or “from Mandalina” deleted in the calendar', async () => {
       plan('e1', 'Our dinner', 3, id);
       plan('e2', 'Our walk', 4, id);
       plan('e3', 'My dentist', 5);
@@ -575,8 +575,8 @@ describe('busy times', () => {
       calendar.refuses.add('Our breakfast').add('My surgery');
       projects.edit(id, 'events', [{ id: 'e1', title: 'Our breakfast' }]);
       projects.edit(projects.personal.id, 'events', [{ id: 'e3', title: 'My surgery' }]);
-      entry('Our walk').byHane = false;
-      entry('My therapy').byHane = false;
+      entry('Our walk').byApp = false;
+      entry('My therapy').byApp = false;
       expect(await told()).toEqual(['5: null', '6: null']);
     });
 
@@ -598,7 +598,7 @@ describe('busy times', () => {
       expect(await told()).toEqual(['-2: null']);
     });
 
-    it('tells them at once about a plan that was added, moved or deleted in Hane', async () => {
+    it('tells them at once about a plan that was added, moved or deleted in Mandalina', async () => {
       const times = () => published(id).map(({ startsAt }) => Math.round((Number(startsAt) - Date.now()) / HOUR));
       await copies.run();
       plan('e1', 'Yoga', 5);
@@ -630,7 +630,7 @@ describe('busy times', () => {
     it('takes no appointment for a plan because it has the number of an old copy', async () => {
       plan('e1', 'Our dinner', 3, id);
       await copies.run();
-      Object.assign(entry('Our dinner'), { title: 'Flight', byHane: false });
+      Object.assign(entry('Our dinner'), { title: 'Flight', byApp: false });
       expect(await told()).toEqual(['3: Flight']);
     });
   });
@@ -673,7 +673,7 @@ describe('busy times', () => {
     expect(published(id)).toHaveLength(1);
   });
 
-  it('takes everything back when the phone’s settings no longer allow Hane to look', async () => {
+  it('takes everything back when the phone’s settings no longer allow Mandalina to look', async () => {
     const { id } = await sharedProject();
     calendar.busyTimes = [meeting('m1', 2)];
     choose(id, { availabilityCalendarIds: ['work'], shareBusyTitles: true });

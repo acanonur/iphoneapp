@@ -16,19 +16,19 @@ import { lookAgain, useCopyTrouble } from './useDeviceCopies.js';
 
 const TROUBLES: Record<CopyWhat, Partial<Record<CopyTrouble, string>>> = {
   calendar: {
-    permission: 'Hane may not use your calendar, so new plans are not copied into it.',
+    permission: 'Mandalina may not use your calendar, so new plans are not copied into it.',
     gone: 'The calendar that your plans were copied into is gone.',
     hidden:
-      'The calendar that your plans are copied into is switched off in your calendar app, so Hane cannot see what is in it. Switch it on there, or choose another.',
-    failed: 'Some plans could not be copied into your calendar. Hane tries again when you next open it.',
+      'The calendar that your plans are copied into is switched off in your calendar app, so Mandalina cannot see what is in it. Switch it on there, or choose another.',
+    failed: 'Some plans could not be copied into your calendar. Mandalina tries again when you next open it.',
   },
   reminders: {
-    permission: 'Hane may not use your reminders, so new to-dos are not copied into them.',
+    permission: 'Mandalina may not use your reminders, so new to-dos are not copied into them.',
     gone: 'The list that your to-dos were copied into is gone.',
-    failed: 'Some to-dos could not be copied into Reminders. Hane tries again when you next open it.',
+    failed: 'Some to-dos could not be copied into Reminders. Mandalina tries again when you next open it.',
   },
   busy: {
-    permission: 'Hane may not use your calendar, so the others are no longer told when you are busy.',
+    permission: 'Mandalina may not use your calendar, so the others are no longer told when you are busy.',
     gone: 'A calendar you ticked is not on this phone, so the others no longer see all the times you are busy.',
   },
 };
@@ -71,7 +71,7 @@ export function CopyNotice({ kind }: { kind: 'calendar' | 'reminders' }) {
     <Offer
       hint="calendar"
       title="See these in your phone’s calendar too"
-      body="Hane can copy your plans into Apple Calendar, Google or Outlook, whichever you use, and keep them up to date there."
+      body="Mandalina can copy your plans into Apple Calendar, Google or Outlook, whichever you use, and keep them up to date there."
     >
       <Button label="Choose a calendar" variant="secondary" block onPress={() => void choose()} />
     </Offer>

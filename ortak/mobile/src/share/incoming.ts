@@ -1,9 +1,9 @@
 /**
- * Catching things shared into Hane from other apps.
+ * Catching things shared into Mandalina from other apps.
  *
  * This is the quick way to keep a single WhatsApp message — the plumber's
  * number, the Airbnb link, the address for Saturday — without exporting a whole
- * chat: long-press the message in WhatsApp → Share → Hane. Sharing an exported
+ * chat: long-press the message in WhatsApp → Share → Mandalina. Sharing an exported
  * chat `.txt` works the same way and goes straight to the import screen.
  *
  * Two mechanisms, because they cover different routes in:
@@ -14,7 +14,7 @@
  *    see "App Groups" in docs/running-in-xcode.md.
  *
  *  - **Deep links** (`ortak://save?text=…&url=…`), which is what an iOS
- *    Shortcut targets and what makes the "Save to Hane" recipe in the README
+ *    Shortcut targets and what makes the "Save to Mandalina" recipe in the README
  *    work without any custom build at all.
  */
 

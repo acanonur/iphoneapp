@@ -25,9 +25,9 @@ it('can be kept for one app', async () => {
 });
 
 it('sends people to the store once the app is in it', async () => {
-  const { request } = await serviceWith({ STORE_URL: 'https://apps.example.com/hane' });
+  const { request } = await serviceWith({ STORE_URL: 'https://apps.example.com/mandalina' });
   for (const path of ['/', '/j/ABCD-EFGH']) {
-    expect((await request('GET', path)).text).toContain('href="https://apps.example.com/hane"');
+    expect((await request('GET', path)).text).toContain('href="https://apps.example.com/mandalina"');
   }
 });
 

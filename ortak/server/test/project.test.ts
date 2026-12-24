@@ -280,10 +280,10 @@ describe('what only the Node server does', () => {
     expect((await host.request('GET', '/privacy')).text).toContain('The person who runs this server.');
 
     await app.close();
-    serve({ CONTACT_NAME: 'Ada <& Sons>', CONTACT_EMAIL: 'help@example.com', STORE_URL: 'https://apps.example.com/hane' });
+    serve({ CONTACT_NAME: 'Ada <& Sons>', CONTACT_EMAIL: 'help@example.com', STORE_URL: 'https://apps.example.com/mandalina' });
     const home = await host.request('GET', '/');
     expect(home.text).toContain('href="mailto:help@example.com"');
-    expect(home.text).toContain('href="https://apps.example.com/hane"');
+    expect(home.text).toContain('href="https://apps.example.com/mandalina"');
     const policy = await host.request('GET', '/privacy');
     expect(policy.text).toContain('Ada &lt;&amp; Sons&gt;, <a href="mailto:help@example.com">');
     expect(policy.text).toContain('Chats you import into a shared project are kept with that project');
@@ -294,9 +294,9 @@ describe('what only the Node server does', () => {
     const page = await app.fastify.inject({
       method: 'GET',
       url: `/j/${code}`,
-      headers: { host: 'inner:8788', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'hane.example.com' },
+      headers: { host: 'inner:8788', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'mandalina.example.com' },
     });
-    expect(page.payload).toContain(encodeURIComponent('https://hane.example.com'));
+    expect(page.payload).toContain(encodeURIComponent('https://mandalina.example.com'));
     expect(page.headers['content-security-policy']).toContain("default-src 'none'");
   });
 });

@@ -30,7 +30,7 @@ export default function ImportScreen() {
   const projectName = useStore((s) => s.project.name);
   const router = useRouter();
   const navigation = useNavigation();
-  // Set when a chat export was shared into Hane rather than picked by hand.
+  // Set when a chat export was shared into Mandalina rather than picked by hand.
   const { fileUri, fileName } = useLocalSearchParams<{ fileUri?: string; fileName?: string }>();
 
   const [file, setFile] = useState<{ name: string; content: string } | null>(null);
@@ -68,7 +68,7 @@ export default function ImportScreen() {
     [archive],
   );
 
-  // Opened by sharing an export into Hane: skip straight to the preview.
+  // Opened by sharing an export into Mandalina: skip straight to the preview.
   useEffect(() => {
     if (!fileUri) return;
     void loadFile(fileUri, fileName || 'WhatsApp Chat.txt');
@@ -158,7 +158,7 @@ export default function ImportScreen() {
           5.{' '}
           {Platform.OS === 'ios'
             ? 'Choose Save to Files. In Files, tap the zip to unpack it, then pick the _chat.txt inside it below'
-            : 'Share it into Hane, or save it and pick it below'}
+            : 'Share it into Mandalina, or save it and pick it below'}
         </Text>
       </Card>
 

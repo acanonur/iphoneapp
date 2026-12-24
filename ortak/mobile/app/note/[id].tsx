@@ -306,8 +306,8 @@ function OpenNote({ id }: { id: string }) {
         <Heading>{Platform.OS === 'ios' ? 'Send to Apple Notes' : 'Send a copy'}</Heading>
         <Muted>
           {Platform.OS === 'ios'
-            ? 'iOS doesn’t let any app write into Apple Notes directly — that’s an Apple restriction, not something Hane can work around. These get a copy across in a couple of taps.'
-            : 'To another notes app, or to somebody who is not in Hane.'}
+            ? 'iOS doesn’t let any app write into Apple Notes directly — that’s an Apple restriction, not something Mandalina can work around. These get a copy across in a couple of taps.'
+            : 'To another notes app, or to somebody who is not in Mandalina.'}
         </Muted>
 
         <View style={{ marginTop: spacing.sm, gap: spacing.sm }}>

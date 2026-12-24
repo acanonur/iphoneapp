@@ -1,5 +1,5 @@
 /**
- * The landing pad for anything shared into Hane from another app — a WhatsApp
+ * The landing pad for anything shared into Mandalina from another app — a WhatsApp
  * message someone forwarded, a link, an address.
  *
  * Reached from the share sheet on Android, from an `ortak://save?text=…` link
@@ -308,7 +308,7 @@ export default function CaptureScreen() {
         <Card>
           <Text style={typography.subheading}>Getting here faster</Text>
           <Muted>
-            Share into Hane from any app — long-press a WhatsApp message, tap Share, pick Hane. Sharing
+            Share into Mandalina from any app — long-press a WhatsApp message, tap Share, pick Mandalina. Sharing
             a whole exported chat opens the importer instead.
           </Muted>
         </Card>

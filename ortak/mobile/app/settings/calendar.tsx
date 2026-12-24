@@ -48,7 +48,7 @@ export default function CalendarSettingsScreen() {
   const several = useStore((s) => s.projects.length > 1);
   const { settings } = project.phone;
 
-  // Null as long as Hane may not look.
+  // Null as long as Mandalina may not look.
   const [calendars, setCalendars] = useState<Choice[] | null>(null);
   const [lists, setLists] = useState<Choice[] | null>(null);
 
@@ -101,7 +101,7 @@ export default function CalendarSettingsScreen() {
         <Section title="Copy plans into">
           <Muted>
             Whatever you choose passes them on to your other devices. Changing a plan there does not change
-            it in Hane.
+            it in Mandalina.
           </Muted>
           {calendars === null ? (
             <Button
@@ -119,7 +119,7 @@ export default function CalendarSettingsScreen() {
           )}
           {calendars && listed(settings.calendarId, ...counting).length < calendars.length ? (
             <Muted>
-              Calendars that are switched off in your calendar app are not listed: Hane cannot see what is in them.
+              Calendars that are switched off in your calendar app are not listed: Mandalina cannot see what is in them.
             </Muted>
           ) : null}
           {settings.calendarId === null && project.phone.calendarCopies.length > 0 ? (
@@ -179,7 +179,7 @@ export default function CalendarSettingsScreen() {
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={typography.body}>Not on this phone</Text>
                     <Text style={typography.tiny}>
-                      You ticked {missing.length === 1 ? 'a calendar' : `${missing.length} calendars`} that Hane
+                      You ticked {missing.length === 1 ? 'a calendar' : `${missing.length} calendars`} that Mandalina
                       cannot find here.
                     </Text>
                   </View>
@@ -218,7 +218,7 @@ export default function CalendarSettingsScreen() {
       {phoneReminders ? (
         <Section title="Copy to-dos into Reminders">
           <Muted>
-            Siri and your watch can see them there. Ticking one off there does not tick it off in Hane.
+            Siri and your watch can see them there. Ticking one off there does not tick it off in Mandalina.
           </Muted>
           {lists === null ? (
             <Button

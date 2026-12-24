@@ -1,39 +1,41 @@
-# Hane
+# Mandalina
 
 A calendar, to-do lists and notes, for yourself and for what you do with
 others, on iPhone and Android.
 
-Hane opens on your own day. There is no account, no form and nothing to set up:
+Mandalina opens on your own day. There is no account, no form and nothing to set up:
 type "dentist friday 9am" and it is in your calendar, type "buy stamps" and it
 is on your list. When you want to do something with others, start a project for
 it, such as your home, a trip or a wedding, and send them an invite. Everybody
 in a project sees what is in it. What is under Personal stays yours, on your
 phone.
 
-*Hane* is Turkish for "household", and that is what a project does best: one
-calendar that writes into **everybody's own** calendar, one to-do list, the
-chores that come round again and whose turn they are, one shopping list you can
-both watch while you are in the shop, one notebook, and one ledger for the money
-you share, day to day and on holiday.
+*Mandalina* is Turkish for "mandarin": one fruit that comes in pieces, so that
+there is one for everybody. A project is like that at home: one calendar that
+writes into **everybody's own** calendar, one to-do list, the chores that come
+round again and whose turn they are, one shopping list you can both watch while
+you are in the shop, one notebook, and one ledger for the money you share, day to
+day and on holiday.
 
-> **It used to be called Ortak** ("shared"). The folder is still `ortak/`, and
-> so are the bundle identifier (`com.canonur.ortak`), the `ortak://` link scheme
-> and the `ORTAK_SERVER_URL` build variable — renaming those would orphan the
-> app already on your phones and break invites already sent. Everything a person
-> sees says Hane.
+> **It had other names before**: Ortak ("shared") at first, and Hane ("household")
+> until December 2026. The folder is still `ortak/`, and so are the bundle
+> identifier (`com.canonur.ortak`), the `ortak://` link scheme and the
+> `ORTAK_SERVER_URL` build variable — renaming those would orphan the app already
+> on your phones and break invites already sent. Everything a person sees says
+> Mandalina.
 
 It runs on **iOS and Android** from one codebase. Everything is kept on the
 phone, and works without a connection. Only a project that somebody has been
 invited to is kept online as well, so that all their phones can reach it: by a
 small sharing service that whoever publishes the app puts online once
 ([`cloud/`](cloud/README.md)), or by [a server of your own](#a-server-of-your-own).
-Nobody who uses Hane is ever asked where.
+Nobody who uses Mandalina is ever asked where.
 
 Nothing is iOS-first: the calendar integration uses EventKit on iOS and the
 Calendar Provider on Android through the same API, and every screen is shared
 code. Two things differ. Copying to-dos into Apple Reminders is iOS-only, because
 Android has no equivalent system list, and it is hidden on Android rather than
-shown broken. And Hane's own row in the share sheet is Android-only for now: on
+shown broken. And Mandalina's own row in the share sheet is Android-only for now: on
 the iPhone, [a Shortcut](#ios-shortcut-recipes) takes its place.
 
 <p>
@@ -52,9 +54,9 @@ the iPhone, [a Shortcut](#ios-shortcut-recipes) takes its place.
 It is designed on its own **One Roof** system — an aubergine roof on every page,
 white cards on warm paper below it, yellow for where you are, a colour for each
 person (coral and teal first), Bricolage Grotesque for titles and Figtree for
-everything else, in light and dark. The logo is a lowercase h in two inks, a
-coral stem and a teal arch. See [`docs/design.md`](docs/design.md) for how that
-maps onto the code.
+everything else, in light and dark. The logo is a mandarin: one piece of it is
+already for somebody, and its leaf is a tick. See
+[`docs/design.md`](docs/design.md) for how that maps onto the code.
 
 ---
 
@@ -83,7 +85,7 @@ A survey of ten leading productivity apps (Fantastical, Things 3, OmniFocus,
 Structured, Craft, Ulysses, BBEdit, Agenda, GoodNotes, Bear) found that none of
 them does all three of: run on iOS *and* Android, support real shared
 collaboration, and write two-way into each person's own native calendar. That
-intersection is exactly what Hane is.
+intersection is exactly what Mandalina is.
 
 Its "best-of features worth adopting" list is implemented here:
 
@@ -112,26 +114,27 @@ Before this version the category was surveyed again (November 2026) — couples
 and household organisers this time, not general productivity apps. What it
 found, and what was done about it:
 
-| Finding | What Hane does |
+| Finding | What Mandalina does |
 |---|---|
 | Incumbents charge roughly $30–80 a year and put basics — ad-free use, month view, reminders, even sharing itself — behind the subscription. | Nothing is gated. There is no account, no plan and no ad. |
 | Cupla, the closest couples app, has calendar, lists and chores but **no shared money**; a reviewer asks for it outright. | Money is a tab, with an everyday ledger alongside trips. |
 | Recurring chores with turns are now expected in the category. | **Chores**, with rotation and a 30-day split of who did what. |
 | "Busy, too many options" is the complaint even in a five-star review of the category leader. | Five tabs instead of six; the chat archive moved under Notes. The new design groups by card instead of ruling everything into a ledger. |
-| TimeTree does not keep external calendars in sync inside a shared calendar (its own support pages say so). | Already Hane's strongest point — it reads and writes each person's real calendar — so it was left alone. |
+| TimeTree does not keep external calendars in sync inside a shared calendar (its own support pages say so). | Already Mandalina's strongest point — it reads and writes each person's real calendar — so it was left alone. |
 | Privacy-first rivals exist but are Apple-only (iCloud sync) or web-only; none found is self-hosted *and* native on both iOS and Android. | That intersection is still what this is: what is yours stays on your phone, and shared projects can live on your own server. |
 
 The research was narrow in places and says so: user complaints rest on single
-reviews, Android listings and Reddit were not covered, and "name not in use"
-means no App Store listing called Hane turned up in a search — not a
-trademark clearance. (The name was briefly Ikimiz, "the two of us", and was
-changed because a household is not always two.)
+reviews, and Android listings and Reddit were not covered.
+
+The name was looked up on its own, on 23 December 2026: there was no app called
+Mandalina in the App Store of Turkey, Germany or the United States, nor in Google
+Play. That is not a trademark clearance.
 
 ## Three honest constraints
 
 Two of the things you asked for are limited by the phone platforms rather than
 by effort. Rather than pretend otherwise, here is exactly what is and isn't
-possible, and what Hane does instead.
+possible, and what Mandalina does instead.
 
 ### ✅ Calendar — works fully, no compromise
 
@@ -142,7 +145,7 @@ database that every configured account feeds into:
   Exchange account you've added in Settings → Calendar → Accounts
 - **Android** — the Calendar Provider lists the Google accounts on the device
 
-So Hane writes **native calendar events** through `expo-calendar`. No OAuth, no
+So Mandalina writes **native calendar events** through `expo-calendar`. No OAuth, no
 Google API key, no separate calendar to check. One of you picks an iCloud
 calendar, another a Google one, and the same shared event is written into each.
 Once it's in iCloud or Google, it syncs onward on its own — to your Mac, your
@@ -167,14 +170,14 @@ create, read or edit notes in it. That's an Apple restriction; no library or
 trick works around it, and anything claiming otherwise is doing something that
 will break.
 
-So Hane keeps the note as the original and gives you three real ways to get a
+So Mandalina keeps the note as the original and gives you three real ways to get a
 copy across:
 
 1. **Share sheet** — every note has an Export button. Tap it, tap Notes. Two
    taps, works on a stock phone, nothing to set up. This is the default.
 2. **On a Mac**, where AppleScript *is* allowed to write to Notes:
    `scripts/sync-notes-to-apple-notes.sh` pulls every note of a shared project
-   into a "Hane" folder in Notes. Put it on a cron and it's automatic.
+   into a "Mandalina" folder in Notes. Put it on a cron and it's automatic.
 3. **A Shortcut**, for one tap or full automation, if your shared projects are on
    a server of your own. That server hands out any note as plain text, which the
    built-in "Create Note" action can use. The recipe is [below](#ios-shortcut-recipes).
@@ -182,28 +185,28 @@ copy across:
 For **to-dos** the picture is better, because Reminders *is* part of EventKit and
 fully writable. Choose a Reminders list under Settings → Your calendar and your
 to-dos are copied into it, where Siri, your watch and the Lock Screen can all see
-them. One direction only: ticking one off there does not tick it off in Hane.
+them. One direction only: ticking one off there does not tick it off in Mandalina.
 
 ### ⚠️ WhatsApp — no API for reading your chats
 
 WhatsApp has no API that lets another app read your personal conversations. The
 Business API only covers messages sent to a business number. Libraries that
 drive WhatsApp Web (`whatsapp-web.js`, Baileys and friends) violate WhatsApp's
-Terms of Service and get phone numbers banned — so Hane doesn't use them.
+Terms of Service and get phone numbers banned — so Mandalina doesn't use them.
 
 What WhatsApp *does* support is the export built into the app, and that turns
 out to be enough for what you actually wanted — not losing information, and
 finding it again:
 
 - **Whole conversations.** In WhatsApp: open the chat → tap the contact or group
-  name → **Export chat** → **Without media**. On **Android**, share it into Hane.
+  name → **Export chat** → **Without media**. On **Android**, share it into Mandalina.
   On the **iPhone**, choose **Save to Files**, and tap the zip there to unpack it.
   Then open the archive with the icon at the top of Notes, tap **Import** and pick
   the `_chat.txt`. Every message becomes searchable forever, on your phone.
   Re-exporting the same group next year is safe and cheap: message ids are
   fingerprints of the content, so only genuinely new messages are added.
 - **Single messages, as they happen.** Long-press a message in WhatsApp → Share
-  → Hane. On **Android** that is a real share-sheet target, an `ACTION_SEND`
+  → Mandalina. On **Android** that is a real share-sheet target, an `ACTION_SEND`
   filter generated by the `expo-share-intent` config plugin. On **iOS** the
   equivalent extension needs an App Group, which a free Apple ID cannot create,
   so it ships disabled and a [Shortcut](#ios-shortcut-recipes) fills the same
@@ -223,7 +226,7 @@ Turkish.
 ┌──────────────────────┐          ┌──────────────────────┐
 │  iPhone              │          │  Android phone       │
 │                      │          │                      │
-│  Hane                │          │  Hane                │
+│  Mandalina           │          │  Mandalina           │
 │   every project,     │          │   every project,     │
 │   search, chats      │          │   search, chats      │
 │    ↓ EventKit        │          │    ↓ CalendarProvider│
@@ -285,25 +288,33 @@ You need Node.js 22.16 or newer. `node -v` shows which one you have, and
 ### 1. Get the code
 
 ```bash
-[ -d ~/hane-app ] || git clone https://github.com/acanonur/iphoneapp.git ~/hane-app
-cd ~/hane-app &&
+[ -d ~/mandalina-app ] || mv ~/hane-app ~/mandalina-app 2>/dev/null ||
+  git clone https://github.com/acanonur/iphoneapp.git ~/mandalina-app
+cd ~/mandalina-app &&
   git fetch origin HEAD &&
   git show FETCH_HEAD:ortak/scripts/update.sh | bash
 ```
 
-This makes the folder `hane-app` in your home folder. The repository holds more
-than one app, and Hane is in `ortak/`.
+This makes the folder `mandalina-app` in your home folder. The repository holds more
+than one app, and Mandalina is in `ortak/`. If you have a folder called `hane-app`
+from before, quit Xcode first: that folder gets the new name, and keeps what is in it.
 
 **To get a newer version later**, paste the same block again, and go through steps
 2 and 3 again. What you have changed yourself stays, such as the version number of
 the app. If something cannot stay, the block names it and says how to get it back.
 
-**If it ends with `fatal: path 'ortak/scripts/update.sh' does not exist`**, the
-version that this guide belongs to is still being worked on, and what you have now
-is an older one. This fetches the new one from the branch it is on:
+**If the app on your phones is still called Hane**, put the new version on all of them
+on the same day, before anybody adds or changes a plan. Until then, a calendar that
+several of you copy into can have a plan twice, and what somebody has typed into it
+there can get lost.
+
+**If the line with ✓ does not say Mandalina**, or if the block ends with
+`fatal: path 'ortak/scripts/update.sh' does not exist`, the version that this guide
+belongs to is still being worked on, and what you have now is an older one. This
+fetches the new one from the branch it is on:
 
 ```bash
-cd ~/hane-app &&
+cd ~/mandalina-app &&
   git fetch origin claude/ikimiz-redesign &&
   git show FETCH_HEAD:ortak/scripts/update.sh | bash
 ```
@@ -311,10 +322,12 @@ cd ~/hane-app &&
 ### 2. Put sharing online
 
 The app is complete for one person without this. To share projects, phones need
-a place that all of them can reach:
+a place that all of them can reach. **Did you put one online when the app was called
+Hane, with a domain of your own or a secret?** Then read
+[this](cloud/README.md#good-to-know) first.
 
 ```bash
-cd ~/hane-app/ortak/cloud
+cd ~/mandalina-app/ortak/cloud
 npm ci
 npm run setup
 ```
@@ -329,7 +342,7 @@ Would you rather keep everything at home? Use
 
 ### 3. Build the app
 
-Hane uses the phone's calendar, so it needs a build of its own rather than Expo
+Mandalina uses the phone's calendar, so it needs a build of its own rather than Expo
 Go.
 
 **For iPhone**, go on with [`docs/running-in-xcode.md`](docs/running-in-xcode.md).
@@ -341,8 +354,9 @@ first, open Android Studio once, and plug in a phone that has USB debugging turn
 on. Then:
 
 ```bash
-cd ~/hane-app/ortak/mobile
+cd ~/mandalina-app/ortak/mobile
 npm ci
+npx expo prebuild --platform android
 npx expo run:android
 ```
 
@@ -353,7 +367,9 @@ It goes on running while you try the app out. Ctrl-C stops it.
 > raises two libraries' out-of-date iOS targets, which Xcode 27 treats as errors,
 > and `withSceneLifecycle` adopts the scene lifecycle iOS 27 insists on: without
 > it the app closes the moment it is opened. Both can go when the app moves to a
-> newer Expo SDK (it is on 54).
+> newer Expo SDK (it is on 54). The other two in there are about ▶ in Xcode:
+> `withReleaseRun` lets it build the app the way it goes into the App Store, and
+> `withMetroCheck` stops a Debug build that finds no Metro.
 
 ### 4. Use it
 
@@ -361,9 +377,9 @@ It goes on running while you try the app out. Ctrl-C stops it.
    once. Nothing asks for a name or an account.
 2. **Something with others?** Tap **Personal** at the top, then **Start a
    project**. It takes a name, and you can bring along what you already have.
-3. **Invite someone**, in the project's settings or on Today. This is when Hane
+3. **Invite someone**, in the project's settings or on Today. This is when Mandalina
    asks what the others should call you. Send the invite however you normally talk.
-4. **The others** tap the link, then **Open in Hane**. Or they choose **Join with
+4. **The others** tap the link, then **Open in Mandalina**. Or they choose **Join with
    an invite** and paste the message, or type the eight characters in it.
 5. **Everybody for themselves:** Settings → **Your calendar** is where you choose
    which calendar plans are copied into, and which ones count when you are busy.
@@ -380,7 +396,7 @@ rather keep its projects at home. It needs Node.js 22.16 or newer and
 machine that all your phones can reach:
 
 ```bash
-cd ~/hane-app/ortak/server
+cd ~/mandalina-app/ortak/server
 npm ci
 cp -n .env.example .env
 npm start
@@ -395,7 +411,7 @@ projects there, and put it behind HTTPS. [Caddy](https://caddyserver.com) does t
 with this as its `Caddyfile`:
 
 ```
-hane.example.com
+mandalina.example.com
 reverse_proxy localhost:8788
 ```
 
@@ -404,10 +420,10 @@ nginx hands on less by itself. It has to be told to pass on `Host`,
 live, and to accept up to 26 MB at a time.
 
 The app has to know where it is before you build it. On the computer you build it
-on, put this into `~/hane-app/ortak/mobile/.env`:
+on, put this into `~/mandalina-app/ortak/mobile/.env`:
 
 ```
-ORTAK_SERVER_URL=https://hane.example.com
+ORTAK_SERVER_URL=https://mandalina.example.com
 ORTAK_SIGNUP_SECRET=the same as SIGNUP_SECRET, if you have set one
 ```
 
@@ -420,20 +436,20 @@ runs, what has changed lately is in a second file next to it. This puts a copy
 into your home folder, and starts the server again:
 
 ```bash
-cd ~/hane-app/ortak/server
-cp data/ortak.db ~/hane-backup.db
+cd ~/mandalina-app/ortak/server
+cp data/ortak.db ~/mandalina-backup.db
 npm start
 ```
 
-Keep `hane-backup.db` on another disk as well, together with the file `.env`, or one
+Keep `mandalina-backup.db` on another disk as well, together with the file `.env`, or one
 broken disk takes both.
 
 To put the copy back, stop the server and paste this, which starts it again:
 
 ```bash
-cd ~/hane-app/ortak/server &&
+cd ~/mandalina-app/ortak/server &&
   mkdir -p data &&
-  cp ~/hane-backup.db data/ortak.db &&
+  cp ~/mandalina-backup.db data/ortak.db &&
   rm -f data/ortak.db-wal data/ortak.db-shm &&
   npm start -- --put-back
 ```
@@ -441,11 +457,11 @@ cd ~/hane-app/ortak/server &&
 `--put-back` is for this one time. The next time, start it with `npm start` again.
 
 On a new disk, get [the code](#1-get-the-code) first, run `npm ci` in
-`~/hane-app/ortak/server`, and put `.env` back there and `hane-backup.db` into your
+`~/mandalina-app/ortak/server`, and put `.env` back there and `mandalina-backup.db` into your
 home folder. Do not start the server before that: without its data, it tells every
 phone that it is in no project any more.
 
-Then open Hane on every phone. The server tells it what has happened, and it
+Then open Mandalina on every phone. The server tells it what has happened, and it
 fetches everything again and sends what the copy did not have. Some things are as
 they were when the copy was made:
 
@@ -453,7 +469,7 @@ they were when the copy was made:
 - Whoever has joined since then has to join again. What they had added comes along,
   except words in somebody else's note that nobody else had seen yet.
 - Whoever was taken out since then is in the project again, and the invite code is
-  the old one. If that matters, open Hane on your own phone first, take them out
+  the old one. If that matters, open Mandalina on your own phone first, take them out
   again and make a new code.
 
 Two things work only with a server of your own: chats you import into a shared
@@ -467,9 +483,9 @@ text.
 Two small Shortcuts fill the gaps iOS leaves. Both take about two minutes in the
 Shortcuts app.
 
-### "Save to Hane" — how sharing into Hane works on iOS
+### "Save to Mandalina" — how sharing into Mandalina works on iOS
 
-Hane ships with its iOS share extension **turned off**, because the extension
+Mandalina ships with its iOS share extension **turned off**, because the extension
 needs an App Group and a free Apple ID cannot create one — see
 [`docs/running-in-xcode.md`](docs/running-in-xcode.md) for the details and for
 how to turn it on with a paid developer account.
@@ -477,16 +493,16 @@ how to turn it on with a paid developer account.
 This Shortcut does the same job without the extension, and is the route to use
 otherwise. **Android is unaffected either way**: it has the full share sheet.
 
-1. Shortcuts → **+** → name it *Save to Hane*
+1. Shortcuts → **+** → name it *Save to Mandalina*
 2. Tap ⓘ → turn on **Show in Share Sheet**, accept **Text** and **URLs**
 3. Add action **URL Encode** → set it to *Shortcut Input*
 4. Add action **Open URLs** → set it to `ortak://save?text=` and, right behind
    it, *URL Encoded Text*
 
-Now: long-press a message in WhatsApp → Share → *Save to Hane*, and Hane opens
+Now: long-press a message in WhatsApp → Share → *Save to Mandalina*, and Mandalina opens
 on the capture screen with the text already filled in.
 
-### "Hane note → Apple Notes" — automatic note export
+### "Mandalina note → Apple Notes" — automatic note export
 
 This one needs a [server of your own](#a-server-of-your-own), and a
 [token](#a-token-for-a-script).
@@ -510,25 +526,32 @@ It copies the notes of one shared project, wherever that is kept. Put in the
 address from `ortak/mobile/.env`, and [a token](#a-token-for-a-script):
 
 ```bash
-export ORTAK_URL=https://hane.example.com
+export ORTAK_URL=https://mandalina.example.com
 export ORTAK_TOKEN=your-token
-~/hane-app/ortak/scripts/sync-notes-to-apple-notes.sh
+~/mandalina-app/ortak/scripts/sync-notes-to-apple-notes.sh
 ```
 
-They appear in a folder called "Hane" in Notes on the Mac, and therefore on the
+They appear in a folder called "Mandalina" in Notes on the Mac, and therefore on the
 iPhone too, since Notes syncs through iCloud. Put another name after the command
 for a folder of another name. On a cron it's fully automatic:
 
 ```
-*/30 * * * * ORTAK_URL=... ORTAK_TOKEN=... ~/hane-app/ortak/scripts/sync-notes-to-apple-notes.sh
+*/30 * * * * ORTAK_URL=... ORTAK_TOKEN=... ~/mandalina-app/ortak/scripts/sync-notes-to-apple-notes.sh
+```
+
+**Did you set this up when the app was called Hane?** The copies stay in the folder
+"Hane" then. A cron needs the new name of the folder on your Mac, and this puts it in:
+
+```bash
+crontab -l | sed 's/hane-app/mandalina-app/' | crontab -
 ```
 
 The first run needs permission: System Settings → Privacy & Security →
 Automation → allow your terminal to control Notes.
 
-It's **one direction** — Hane → Notes. Editing the copy in Notes doesn't come
-back, and the next run overwrites it. Hane stays the original. What is deleted in
-Hane stays in Notes.
+It's **one direction** — Mandalina → Notes. Editing the copy in Notes doesn't come
+back, and the next run overwrites it. Mandalina stays the original. What is deleted in
+Mandalina stays in Notes.
 
 Set it up on one Mac only. A second one would make copies of its own.
 
@@ -538,7 +561,7 @@ A script takes part in a project like a person does: it joins with the invite
 code. Put in your address and your code, and this prints its token:
 
 ```bash
-curl -s https://hane.example.com/api/spaces/join \
+curl -s https://mandalina.example.com/api/spaces/join \
   -H 'content-type: application/json' \
   -d '{"inviteCode":"ABCD-EFGH","userName":"My Mac"}'
 ```
@@ -546,7 +569,7 @@ curl -s https://hane.example.com/api/spaces/join \
 It is the text after `"token":`. If your server has a `SIGNUP_SECRET`, it refuses
 this until the secret is in there as well: `"userName":"My Mac","signupSecret":"…"`.
 
-Everybody sees "My Mac" among the people in the project, and Hane counts it as one
+Everybody sees "My Mac" among the people in the project, and Mandalina counts it as one
 of them. Chores that **take turns** come round to it too, so choose **Whoever** for
 the chores in that project. New ledgers have it on them, so tap it off under
 **Split between** when you add an expense there. To take the token out of use, take
@@ -558,9 +581,9 @@ the chores in that project. New ledgers have it on them, so tap it off under
 
 **Sharing when you are busy is opt-in, and times only by default.** You choose
 which of your calendars count, for each project, and titles stay private unless
-you turn them on. Plans that Hane has copied there from your other projects count
+you turn them on. Plans that Mandalina has copied there from your other projects count
 as well, but what they are is never sent. A phone looks again every half hour while
-Hane is open, and when you come back to it after more than five minutes. It sends
+Mandalina is open, and when you come back to it after more than five minutes. It sends
 only what has changed.
 
 **Tasks sort themselves.** A to-do is in exactly one bucket, decided by its
@@ -585,7 +608,7 @@ into its notes.
 
 **Search folds the characters SQLite won't.** `remove_diacritics` handles ş, ğ,
 ö, ü and ç, but not the Turkish dotless **ı** — which is exactly the character
-you'd skip typing on a German or English keyboard. Hane folds ı, İ and ß itself
+you'd skip typing on a German or English keyboard. Mandalina folds ı, İ and ß itself
 at both index and query time, so "alisveris" finds "Alışveriş" and "strasse"
 finds "Straße".
 
@@ -611,15 +634,15 @@ it was kept.
 ## Testing
 
 ```bash
-cd ~/hane-app/ortak/shared && npm ci && npm test
+cd ~/mandalina-app/ortak/shared && npm ci && npm test
 ```
 
 ```bash
-cd ~/hane-app/ortak/server && npm ci && npm test
+cd ~/mandalina-app/ortak/server && npm ci && npm test
 ```
 
 ```bash
-cd ~/hane-app/ortak/cloud && npm ci && npm test
+cd ~/mandalina-app/ortak/cloud && npm ci && npm test
 ```
 
 The logic lives in `shared`, where it can be tested without a phone, so that is
@@ -646,7 +669,7 @@ Honest list of what a second pass would add:
   credentials and a token table
 - **Editing a plan** — plans can be added and removed, but not changed yet
 - **Recurring events** — chores repeat, but calendar events are still single
-- **Invite links that open Hane directly** — they open a web page with a button.
+- **Invite links that open Mandalina directly** — they open a web page with a button.
   Going straight to the app needs a domain of your own
 - **Moving to a new phone** — your phone's own backup covers it, but there is no
   export, and somebody without a backup starts afresh with what was only theirs
@@ -655,8 +678,8 @@ Honest list of what a second pass would add:
   nudges you; that waits on push notifications
 - **Live theme switching** — light and dark follow the phone, but a change made
   while the app is open applies at the next launch
-- **Name clearance** — "Hane" was only checked against App Store search
-  results, not trademarks or domains
+- **Name clearance** — "Mandalina" was only looked up in the App Store and in
+  Google Play, not in trademark registers or among domains
 - **Reading Reminders back** — the mirror is one-way; a two-way merge between
   two independent to-do stores is a much bigger promise than it looks
 - **Widgets and App Intents** — table stakes on iOS, and the survey flags them;

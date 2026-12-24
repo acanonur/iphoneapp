@@ -35,7 +35,7 @@ const file = (path: string) => join(root, path);
 const read = (path: string) => readFileSync(file(path), 'utf8');
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'hane-setup-'));
+  root = mkdtempSync(join(tmpdir(), 'mandalina-setup-'));
   mkdirSync(file('cloud/node_modules/wrangler/bin'), { recursive: true });
   mkdirSync(file('mobile'));
   copyFileSync(fileURLToPath(new URL('../setup.mjs', import.meta.url).href), file('cloud/setup.mjs'));
@@ -66,7 +66,7 @@ it('puts the service online, tries it out and tells the app', async () => {
 
   expect(output).toContain('Sharing works.');
   expect(output).toContain(`Privacy Policy URL   ${origin}/privacy`);
-  expect(output).toContain('Until now it used http://192.168.1.20:8788');
+  expect(output).toContain('Until now it used http://192.168.1.20:8788, and projects that are shared already go on using that.');
   expect(code).toBe(0);
   expect(read('cloud/calls').split('\n')).toEqual(['whoami', 'login', 'deploy', '']);
   expect(JSON.parse(read('cloud/deployed'))).toEqual([
@@ -94,7 +94,7 @@ it('remembers the answers', async () => {
 });
 
 it('prefers a domain of your own, and saves it even if it cannot be reached yet', async () => {
-  const targets = ['https://hane.example.workers.dev', 'nowhere.invalid (custom domain - zone id: 1) [production: enabled]'];
+  const targets = ['https://mandalina.example.workers.dev', 'nowhere.invalid (custom domain - zone id: 1) [production: enabled]'];
   const { code, output } = await setUp(['Ada', 'help@example.com'], targets);
   expect(output).toContain('cannot be reached from here yet');
   expect(code).toBe(1);

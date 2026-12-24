@@ -125,7 +125,7 @@ function useCopyingInWords(): string {
   if (plansTrouble) return 'Not all of your plans are copied. Calendar says why.';
   if (todosTrouble) return 'Not all of your to-dos are copied. Lists says why.';
   if (busyTrouble) return 'The others do not see all the times you are busy. Calendar says why.';
-  if (!calendarId && !reminderListId) return 'See what is in Hane in your phone’s own apps too';
+  if (!calendarId && !reminderListId) return 'See what is in Mandalina in your phone’s own apps too';
   const what = !reminderListId ? 'Plans' : !calendarId ? 'To-dos' : 'Plans and to-dos';
   return `${what} are copied into your phone’s own apps`;
 }

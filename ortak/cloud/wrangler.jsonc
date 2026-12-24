@@ -2,17 +2,19 @@
 // see README.md.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "hane",
+  // `npm run dev` goes on under the old name, hane: on a computer, projects are
+  // stored under it.
+  "name": "mandalina",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_compat"],
 
-  // The free address, hane.<your name>.workers.dev. Versions of the app that
+  // The free address, mandalina.<your name>.workers.dev. Versions of the app that
   // people have already installed go on using it, so leave it on when you add a
   // domain of your own.
   "workers_dev": true,
   "preview_urls": false,
-  // "routes": [{ "pattern": "hane.example.com", "custom_domain": true }],
+  // "routes": [{ "pattern": "mandalina.example.com", "custom_domain": true }],
 
   "durable_objects": {
     "bindings": [

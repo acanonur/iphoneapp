@@ -28,15 +28,15 @@ export function privacyPage({ contact, whereKept, logs, keepsChats, backups }: P
     .join(', ');
 
   return page(
-    'Privacy policy – Hane',
+    'Privacy policy – Mandalina',
     'Privacy policy',
     `<p>Last changed on ${LAST_CHANGED}</p>
 
-<p><strong>In short:</strong> what you write in Hane stays on your phone, unless you share it. What you share can be seen by the people you share it with. There is no account, no advertising and no tracking.</p>
+<p><strong>In short:</strong> what you write in Mandalina stays on your phone, unless you share it. What you share can be seen by the people you share it with. There is no account, no advertising and no tracking.</p>
 
 <h2>What stays on your phone</h2>
-<p>Everything under Personal, and every project you have not invited anyone to. If your phone makes backups of itself, it is part of those. We never receive it. The one exception: if you show others when you are busy, they see that you are busy at the time of a plan that Hane has copied into that calendar from another project, but not what it is.</p>
-<p>If you let Hane use your calendar or reminders, it reads and writes them on the phone.</p>
+<p>Everything under Personal, and every project you have not invited anyone to. If your phone makes backups of itself, it is part of those. We never receive it. The one exception: if you show others when you are busy, they see that you are busy at the time of a plan that Mandalina has copied into that calendar from another project, but not what it is.</p>
+<p>If you let Mandalina use your calendar or reminders, it reads and writes them on the phone.</p>
 <p>${
       keepsChats
         ? 'Chats you import into Personal stay on the phone too. Chats you import into a shared project are kept with that project, and everyone in it can read them.'
@@ -49,7 +49,7 @@ export function privacyPage({ contact, whereKept, logs, keepsChats, backups }: P
 <ul>
 <li>the name you give yourself, and the name of the project;</li>
 <li>what is in the project, such as plans, to-dos, shopping, notes, links and expenses, with who added it, when it was last changed, and whether anyone else has changed it;</li>
-<li>the times at which you are busy, if you turn that on for calendars you choose. What the appointments are called goes along only if you turn that on as well, and never for a plan that Hane has copied there from another project.</li>
+<li>the times at which you are busy, if you turn that on for calendars you choose. What the appointments are called goes along only if you turn that on as well, and never for a plan that Mandalina has copied there from another project.</li>
 </ul>
 <p>While you have the shopping list open, the others see that you are shopping. That is not kept.</p>
 <p>We do not ask for your e-mail address, your phone number, your contacts or where you are. What you share is used to show it to the people in the project, and for nothing else. It is not sold, and nobody uses it for advertising.</p>
@@ -64,7 +64,7 @@ export function privacyPage({ contact, whereKept, logs, keepsChats, backups }: P
 
 <h2 id="delete">How to delete it</h2>
 <ul>
-<li>Leave the project: in Hane, open the project’s settings and choose <strong>Leave this project</strong>. Your name comes off the list of people, and your busy times are deleted, at once. You decide whether everything else you added is deleted with them. What others have worked on as well stays as it is, such as a note you both wrote in, or a chore of yours that they ticked off. So does a ledger of shared expenses that others have entered or changed something in: it stays complete, with your name next to what you paid and what you owe, because they still need it to settle up.</li>
+<li>Leave the project: in Mandalina, open the project’s settings and choose <strong>Leave this project</strong>. Your name comes off the list of people, and your busy times are deleted, at once. You decide whether everything else you added is deleted with them. What others have worked on as well stays as it is, such as a note you both wrote in, or a chore of yours that they ticked off. So does a ledger of shared expenses that others have entered or changed something in: it stays complete, with your name next to what you paid and what you owe, because they still need it to settle up.</li>
 <li>When the last person leaves, the whole project is deleted.</li>
 <li>When something in a project is deleted, what it said is deleted here too. With a ledger goes everything that is in it.</li>
 <li>No longer have the phone? Someone else in the project can take you out in its settings. If there is nobody else, ${writeToUs} and include the invite code.</li>

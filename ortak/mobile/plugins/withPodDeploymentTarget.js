@@ -23,13 +23,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { withDangerousMod } = require('@expo/config-plugins');
 
-const MARKER = '# hane: raise pod deployment targets';
+/** Shows that it is in there already. Without the app's name, because `ios/` may have been made under an older one. */
+const MARKER = 'raise pod deployment targets';
 
 /** Matches Expo SDK 54's own minimum; no pod may sit below the app. */
 const MINIMUM = '15.1';
 
 const SNIPPET = [
-  `    ${MARKER}`,
+  `    # mandalina: ${MARKER}`,
   '    installer.pods_project.targets.each do |target|',
   '      target.build_configurations.each do |build_configuration|',
   "        current = build_configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET']",

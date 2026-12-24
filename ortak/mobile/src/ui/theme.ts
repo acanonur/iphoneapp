@@ -1,10 +1,10 @@
 /**
- * The Hane design system — "One Roof" — as tokens.
+ * The Mandalina design system — "One Roof" — as tokens.
  *
- * *Hane* is Turkish for "household". Every page has the same **roof**: a solid
- * block in the colour of the house, with what the page is about and the one box
- * to type in. Everything the household has lives below it, on warm paper, in
- * white cards.
+ * The app is for what people have in common at home, so every page has the same
+ * **roof**: a solid block in the colour of the house, with what the page is about
+ * and the one box to type in. Everything the household has lives below it, on
+ * warm paper, in white cards.
  *
  * Every colour has one job, so that it can be read without a legend:
  *
@@ -14,14 +14,16 @@
  *  - **Butter yellow is where you are.** The tab, the segment, the filter that
  *    is on. Nothing else is yellow.
  *  - **People have inks.** Coral for the first to join and teal for the second,
- *    which are the two in the app's icon, then blue, pear, rose and violet. A
- *    person's colour only ever says *who*: their avatar, their plans.
+ *    then blue, pear, rose and violet. A person's colour only ever says *who*:
+ *    their avatar, their plans.
  *  - **Red is late, owed, gone wrong or about to be deleted**, and green is
  *    owed to you. They are never decoration.
  *
- * **Bricolage Grotesque**, whose round h is a cousin of the one in the icon,
- * sets the titles and the big numbers. **Figtree** sets everything you read or
- * tap.
+ * The orange of the icon is not among them. In here it would be taken for the
+ * coral of the first person.
+ *
+ * **Bricolage Grotesque** sets the titles and the big numbers. **Figtree** sets
+ * everything you read or tap.
  *
  * Every text here has a contrast of at least 4.5 to 1 with what it is meant to
  * stand on, and every edge that says "this can be used" at least 3 to 1.

@@ -143,7 +143,7 @@ export default function MoneyScreen() {
           {rows.length === 0 ? (
             <EmptyState
               title="No ledgers yet"
-              body="Make one for a holiday, add whoever is coming — including friends who don’t use the app — and log what each person pays. Hane works out how to settle up in only a few transfers."
+              body="Make one for a holiday, add whoever is coming — including friends who don’t use the app — and log what each person pays. Mandalina works out how to settle up in only a few transfers."
             />
           ) : (
             <Section title="Ledgers">

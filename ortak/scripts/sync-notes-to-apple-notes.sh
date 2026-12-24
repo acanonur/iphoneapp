@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Copy the notes of a shared Hane project into Apple Notes on a Mac.
+# Copy the notes of a shared Mandalina project into Apple Notes on a Mac.
 #
 # iOS gives no app write access to Apple Notes, but macOS does — through
 # AppleScript — so this is the one place the copy can be made automatically
@@ -8,28 +8,22 @@
 # so they never get mixed up with anything you wrote by hand.
 #
 # Usage:
-#   export ORTAK_URL=https://hane.example.com
+#   export ORTAK_URL=https://mandalina.example.com
 #   export ORTAK_TOKEN=...            # "A token for a script" in the README
-#   ~/hane-app/ortak/scripts/sync-notes-to-apple-notes.sh [folder-name]
+#   ~/mandalina-app/ortak/scripts/sync-notes-to-apple-notes.sh [folder-name]
 #
 # On a schedule, e.g. every 30 minutes:
-#   */30 * * * * ORTAK_URL=... ORTAK_TOKEN=... ~/hane-app/ortak/scripts/sync-notes-to-apple-notes.sh
+#   */30 * * * * ORTAK_URL=... ORTAK_TOKEN=... ~/mandalina-app/ortak/scripts/sync-notes-to-apple-notes.sh
 #
-# One direction only: Hane → Apple Notes. Editing the copy in Notes does not
-# come back, and the next run overwrites it. Hane stays the shared original.
-# What is deleted in Hane stays in Notes.
+# One direction only: Mandalina → Apple Notes. Editing the copy in Notes does not
+# come back, and the next run overwrites it. Mandalina stays the shared original.
+# What is deleted in Mandalina stays in Notes.
 
 set -euo pipefail
 
-FOLDER="${1:-Hane}"
-
-# Which copy belongs to which note, one line each: folder, note, copy. The title
-# does not tell: several notes can have the same one, or none, and people change it.
-RECORD="${HOME}/Library/Application Support/Hane/apple-notes.tsv"
-
 if [[ -z "${ORTAK_URL:-}" || -z "${ORTAK_TOKEN:-}" ]]; then
   echo "Set ORTAK_URL and ORTAK_TOKEN first." >&2
-  echo "  export ORTAK_URL=https://hane.example.com" >&2
+  echo "  export ORTAK_URL=https://mandalina.example.com" >&2
   echo "  export ORTAK_TOKEN=your-token" >&2
   exit 1
 fi
@@ -113,11 +107,31 @@ on run argv
 end run
 '
 
-copies="$(osascript -e "$LIST_COPIES" "$FOLDER")" || {
+no_access() {
   echo "Could not look into Notes. The first run needs permission: System Settings →" >&2
   echo "Privacy & Security → Automation → allow your terminal to control Notes." >&2
   exit 1
 }
+
+record_of() { printf '%s' "${HOME}/Library/Application Support/$1/apple-notes.tsv"; }
+
+# The app used to be called Hane. Whoever has copies from then keeps them where they
+# are. The oldest are in no record, so without one Notes itself is asked.
+NAME=Mandalina
+if [[ -e "$(record_of Hane)" ]]; then
+  NAME=Hane
+elif [[ ! -e "$(record_of Mandalina)" ]]; then
+  has_hane="$(osascript -e 'tell application "Notes" to exists folder "Hane"')" || no_access
+  if [[ "$has_hane" == true ]]; then NAME=Hane; fi
+fi
+
+FOLDER="${1:-$NAME}"
+
+# Which copy belongs to which note, one line each: folder, note, copy. The title
+# does not tell: several notes can have the same one, or none, and people change it.
+RECORD="$(record_of "$NAME")"
+
+copies="$(osascript -e "$LIST_COPIES" "$FOLDER")" || no_access
 
 mkdir -p "$(dirname "$RECORD")"
 touch "$RECORD"

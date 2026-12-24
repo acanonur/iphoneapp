@@ -63,8 +63,8 @@ const space = { id: 'space', name: 'Home', baseCurrency: 'EUR', inviteCode: 'ABC
 const member = { id: 'ada', name: 'Ada', color: '#111111' };
 const friend = { id: 'deniz', name: 'Deniz', color: '#222222' };
 const server = {
-  serverUrl: 'https://hane.test',
-  socketUrl: () => 'wss://hane.test/api/ws?token=t',
+  serverUrl: 'https://mandalina.test',
+  socketUrl: () => 'wss://mandalina.test/api/ws?token=t',
   joinSpace: () => throughTheAir(() => ({ token: 't', space, user: member, features: [] })),
   push: (changes: Record<string, { id: string }[]>) =>
     throughTheAir(() => {
@@ -100,7 +100,7 @@ beforeEach(async () => {
   });
   await projects.open();
   live = new LiveProjects(projects);
-  const joined = projects.join({ inviteCode: 'ABCD-2345', serverUrl: 'https://hane.test', userName: 'Ada' });
+  const joined = projects.join({ inviteCode: 'ABCD-2345', serverUrl: 'https://mandalina.test', userName: 'Ada' });
   await after(0);
   await joined;
   id = projects.active.id;
@@ -116,7 +116,7 @@ describe('a live connection', () => {
     expect(sockets).toHaveLength(0);
     live.start();
     await after(100);
-    expect(sockets.map((socket) => socket.url)).toEqual(['wss://hane.test/api/ws?token=t']);
+    expect(sockets.map((socket) => socket.url)).toEqual(['wss://mandalina.test/api/ws?token=t']);
     live.stop();
     expect(sockets[0]!.readyState).toBe(3);
     await after(120_000);

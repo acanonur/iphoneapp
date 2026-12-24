@@ -247,7 +247,7 @@ export function ChoresList() {
           <EmptyState
             title="No chores yet"
             body={`Add the jobs that come round again — bins, laundry, the bathroom. Ticking one off brings it back when it is due again${
-              store.alone ? '.' : ', and Hane keeps count of whose turn it is and who did what.'
+              store.alone ? '.' : ', and Mandalina keeps count of whose turn it is and who did what.'
             }`}
           />
         ) : null}
