@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mandalina",
     "slug": "ortak",
-    "version": "0.2.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "ortak",
     "userInterfaceStyle": "automatic",
@@ -64,6 +64,12 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "monochromeImage": "./assets/adaptive-icon-mono.png"
       },
+      "versionCode": 1,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "permissions": [
         "android.permission.READ_CALENDAR",
         "android.permission.WRITE_CALENDAR"

@@ -345,6 +345,8 @@ Would you rather keep everything at home? Use
 Mandalina uses the phone's calendar, so it needs a build of its own rather than Expo
 Go.
 
+**To put it in the App Store and Google Play**, see [`docs/publishing/`](docs/publishing/README.md).
+
 **For iPhone**, go on with [`docs/running-in-xcode.md`](docs/running-in-xcode.md).
 It covers opening the project in Xcode, signing it, and putting it on a real
 phone. There is no `.xcodeproj` in the repository, because Expo generates it.
