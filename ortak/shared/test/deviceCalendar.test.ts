@@ -29,7 +29,7 @@ const DEVICE_CALENDAR = fileURLToPath(new URL('../../mobile/src/calendar/deviceC
 let turnOn: (os: System) => Phone;
 let phone: Phone;
 let app: DeviceCalendar;
-/** What Hane calls the calendar "Home". */
+/** What Mandalina calls the calendar "Home". */
 let home: string;
 
 const calendarCalled = async (title: string): Promise<string> =>
@@ -73,14 +73,14 @@ describe.each(['ios', 'android'] as const)('plans in the calendar on %s', (os) =
     expect(entry()).toMatchObject({
       calendarId: '1',
       title: 'School play',
-      notes: 'Bring cake\n\n— from Hane',
+      notes: 'Bring cake\n\n— from Mandalina',
       startDate: tomorrow + 17 * HOUR,
       alarms: [{ relativeOffset: -30 }],
     });
 
     const moved = plan({ title: 'School concert', startsAt: tomorrow + 3 * DAY, endsAt: tomorrow + 4 * DAY, allDay: true });
     expect(await phoneCalendar.update(id, moved, DEFAULT_CALENDAR_SETTINGS)).toBe(true);
-    expect(entry()).toMatchObject({ title: 'School concert', allDay: true, notes: '— from Hane' });
+    expect(entry()).toMatchObject({ title: 'School concert', allDay: true, notes: '— from Mandalina' });
     expect(await phoneCalendar.ours(home, [shownOfPlan(moved)])).toEqual([
       { nativeId: id, title: 'School concert', at: tomorrow + 3 * DAY },
     ]);
@@ -91,11 +91,12 @@ describe.each(['ios', 'android'] as const)('plans in the calendar on %s', (os) =
   });
 
   it.each([
-    ['below “from Hane”', '— from Hane\nTickets are in the drawer'],
-    ['right behind it', '— from Hane, tickets are in the drawer'],
-    ['above it', 'Tickets are in the drawer\n\n— from Hane'],
-    ['in Google Calendar on the web', '— from Hane<br>Tickets are in the drawer'],
-    ['in an entry from the first version', '— shared in Hane\nTickets are in the drawer'],
+    ['below “from Mandalina”', '— from Mandalina\nTickets are in the drawer'],
+    ['right behind it', '— from Mandalina, tickets are in the drawer'],
+    ['above it', 'Tickets are in the drawer\n\n— from Mandalina'],
+    ['in Google Calendar on the web', '— from Mandalina<br>Tickets are in the drawer'],
+    ['in an entry from when the app was called Hane', '— from Hane\nTickets are in the drawer'],
+    ['in one from the first version of that', '— shared in Hane\nTickets are in the drawer'],
   ])('knows its own entries when somebody has typed something %s', async (_where, notes) => {
     const { title, startsAt, endsAt } = plan();
     phone.add({ title, startDate: startsAt, endDate: endsAt, notes });
@@ -103,7 +104,7 @@ describe.each(['ios', 'android'] as const)('plans in the calendar on %s', (os) =
     expect(await app.phoneCalendar.ours(home, [shownOfPlan(plan())])).toHaveLength(1);
   });
 
-  it('keeps what somebody has typed below “from Hane”, and where they have said it is', async () => {
+  it('keeps what somebody has typed below “from Mandalina”, and where they have said it is', async () => {
     const { phoneCalendar } = app;
     const id = await phoneCalendar.create(home, plan(), DEFAULT_CALENDAR_SETTINGS);
     const entry = () => phone.entries.get(id)!;
@@ -111,11 +112,18 @@ describe.each(['ios', 'android'] as const)('plans in the calendar on %s', (os) =
     entry().location = 'Market Street 5';
     for (const notes of ['Bring cake', 'Bring wine']) {
       await phoneCalendar.update(id, plan({ notes }), DEFAULT_CALENDAR_SETTINGS);
-      expect(entry().notes).toBe(`${notes}\n\n— from Hane\nTickets are in the drawer`);
+      expect(entry().notes).toBe(`${notes}\n\n— from Mandalina\nTickets are in the drawer`);
       expect(entry().location).toBe('Market Street 5');
     }
     await phoneCalendar.update(id, plan({ location: 'Town hall' }), DEFAULT_CALENDAR_SETTINGS);
     expect(entry().location).toBe('Town hall');
+  });
+
+  it('puts its new name under an entry from when the app was called Hane, and leaves the rest', async () => {
+    const { title, startsAt, endsAt } = plan();
+    const id = phone.add({ title, startDate: startsAt, endDate: endsAt, notes: 'Bring cake\n\n— from Hane\nTickets are in the drawer' });
+    expect(await app.phoneCalendar.update(id, plan({ notes: 'Bring wine' }), DEFAULT_CALENDAR_SETTINGS, shownOfPlan(plan()))).toBe(true);
+    expect(phone.entries.get(id)!.notes).toBe('Bring wine\n\n— from Mandalina\nTickets are in the drawer');
   });
 
   it('finds its entries however far apart they are, and each of them once', async () => {
@@ -134,13 +142,13 @@ describe.each(['ios', 'android'] as const)('plans in the calendar on %s', (os) =
 describe.each(['ios', 'android'] as const)('what takes up time on %s', (os) => {
   beforeEach(() => start(os));
 
-  it('is everything that is going on in between, and says what Hane has put there', async () => {
+  it('is everything that is going on in between, and says what Mandalina has put there', async () => {
     const add = (title: string, from: number, to: number, more = {}) =>
       phone.add({ title, startDate: tomorrow + from * DAY, endDate: tomorrow + to * DAY, ...more });
     add('Over', -3, -1);
     add('Holiday', -3, 2);
     add('Lunch', 1, 1.1, { notes: 'With Ben' });
-    add('Dinner', 2, 2.1, { notes: 'With Mia\n\n— from Hane' });
+    add('Dinner', 2, 2.1, { notes: 'With Mia\n\n— from Mandalina' });
     add('Festival', 29, 33);
     add('Too late', 31, 32);
     add('Not chosen', 1, 2, { calendarId: '2' });
@@ -167,7 +175,7 @@ describe('to-dos in Reminders', () => {
 
     const change = (more: Partial<TaskItem>) => reminders.update(id, todo(more), DEFAULT_CALENDAR_SETTINGS);
     expect(await change({ dueAt: tomorrow, notes: 'For Mia' })).toBe(true);
-    expect(phone.reminders.get(id)!.notes).toBe('For Mia\n\n— from Hane\nThe yellow ones');
+    expect(phone.reminders.get(id)!.notes).toBe('For Mia\n\n— from Mandalina\nThe yellow ones');
     expect(await reminders.ours('list', [])).toEqual([{ nativeId: id, title: 'Buy flowers', at: tomorrow, done: false }]);
 
     // Reminders does not take a date away, so there has to be a new one.
@@ -181,11 +189,11 @@ describe('to-dos in Reminders', () => {
   });
 });
 
-/** Hane as a whole, with everything but the screens. */
+/** Mandalina as a whole, with everything but the screens. */
 let projects: Projects;
 let copies: DeviceCopies;
 
-async function openHane(): Promise<void> {
+async function openApp(): Promise<void> {
   let nextId = 0;
   const nowhere = {
     createSpace: async () => ({
@@ -226,11 +234,11 @@ const agenda = (): string[] =>
 describe('an Android phone that was set up from a backup of another', () => {
   beforeEach(async () => {
     await start('android');
-    await openHane();
+    await openApp();
   });
 
   /**
-   * Hane's own files come along, and the entries with the person's account. But
+   * Mandalina's own files come along, and the entries with the person's account. But
    * Android numbers both entries and calendars, and here it does so anew.
    */
   function moveToNewPhone(calendars = phone.calendars): void {
@@ -297,7 +305,7 @@ describe('an Android phone that was set up from a backup of another', () => {
     expect(projects.personal.phone.settings.calendarId).toBe(await calendarCalled('Home'));
   });
 
-  it('leaves alone what somebody else’s Hane has put there, even under a number it remembers', async () => {
+  it('leaves alone what somebody else’s Mandalina has put there, even under a number it remembers', async () => {
     const { id } = projects.personal;
     choose(id, { calendarId: home });
     for (const [n, title] of ['Dentist', 'School play', 'Yoga'].entries()) add(id, `e${n}`, title, n + 1);
@@ -373,7 +381,7 @@ describe('an Android phone that was set up from a backup of another', () => {
 describe('on Android, a calendar that is switched off in the calendar app', () => {
   beforeEach(async () => {
     await start('android');
-    await openHane();
+    await openApp();
   });
 
   const switchHome = (isVisible: boolean): void => {
@@ -383,7 +391,7 @@ describe('on Android, a calendar that is switched off in the calendar app', () =
   it('gets nothing written into it, because nobody can say what is there already', async () => {
     const { id } = projects.personal;
     choose(id, { calendarId: home });
-    phone.add({ title: 'Dentist', startDate: tomorrow + DAY + 17 * HOUR, endDate: tomorrow + DAY + 18 * HOUR, notes: '— from Hane' });
+    phone.add({ title: 'Dentist', startDate: tomorrow + DAY + 17 * HOUR, endDate: tomorrow + DAY + 18 * HOUR, notes: '— from Mandalina' });
     add(id, 'e1', 'Dentist', 1);
     switchHome(false);
     await copies.run();

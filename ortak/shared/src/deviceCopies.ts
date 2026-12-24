@@ -1,5 +1,5 @@
 /**
- * Keeping the phone's calendar and reminders in line with Hane.
+ * Keeping the phone's calendar and reminders in line with Mandalina.
  *
  * `calendarWork.ts` says what is missing; this does it, one thing at a time,
  * and keeps the books. It is written against a small interface instead of the
@@ -46,7 +46,7 @@ export interface Place {
  */
 export const nativePlace = (id: string): string => id.split('|')[0]!;
 
-/** Something in the phone's calendar or reminders that Hane put there. */
+/** Something in the phone's calendar or reminders that Mandalina put there. */
 export interface FoundEntry {
   nativeId: string;
   title: string;
@@ -56,15 +56,15 @@ export interface FoundEntry {
   done?: boolean;
 }
 
-/** A calendar app or a reminders app, as far as Hane needs one. */
+/** A calendar app or a reminders app, as far as Mandalina needs one. */
 export interface CopyTarget<T> {
   /** Entries are only numbered, as on Android, and have other numbers on another phone. */
   numbered?: boolean;
-  /** Whether Hane may use it. Must not ask. */
+  /** Whether Mandalina may use it. Must not ask. */
   allowed(): Promise<boolean>;
   /** Every calendar or list there is on this phone. */
   places(): Promise<Place[]>;
-  /** What Hane has put in `place`, at least around the time of these. */
+  /** What Mandalina has put in `place`, at least around the time of these. */
   ours(place: string, around: readonly Shown[]): Promise<FoundEntry[]>;
   create(place: string, record: T, settings: CalendarSettings): Promise<string>;
   /**
@@ -77,7 +77,7 @@ export interface CopyTarget<T> {
 
 /** Something in the phone's calendar that takes up time. */
 export interface BusyEntry extends CalendarBlock {
-  /** Whether Hane has put it there, be it on this phone or on another. */
+  /** Whether Mandalina has put it there, be it on this phone or on another. */
   ours?: boolean;
 }
 
@@ -175,7 +175,7 @@ export class DeviceCopies {
   private readonly lookedFor = new Map<string, string>();
   /** When a project's busy times were last published, with what choices, and after how many changes. */
   private readonly published = new Map<string, { choices: string; changes: number; at: number }>();
-  /** How often Hane has changed something in the phone's calendar. */
+  /** How often Mandalina has changed something in the phone's calendar. */
   private changes = 0;
 
   constructor(
@@ -256,7 +256,7 @@ export class DeviceCopies {
     this.onTrouble();
   }
 
-  /** What keeps Hane from writing into this calendar or list, if anything. */
+  /** What keeps Mandalina from writing into this calendar or list, if anything. */
   private async obstacle(target: CopyTarget<never>, id: string): Promise<CopyTrouble | null> {
     if (!(await target.allowed())) return 'permission';
     const place = (await target.places()).find((one) => one.id === id);
@@ -356,7 +356,7 @@ export class DeviceCopies {
   }
 
   /**
-   * Entries that Hane made but has no record of.
+   * Entries that Mandalina made but has no record of.
    *
    * The app may have been closed in the middle of this, or deleted and
    * installed again, or two people may be copying into one family calendar.
@@ -587,7 +587,7 @@ export class DeviceCopies {
     const { changes } = this;
     const last = this.published.get(id);
     if (last?.choices === choices && last.changes === changes && now - last.at < oldest) return;
-    // Whoever takes the calendar away from Hane does not want it shown to others.
+    // Whoever takes the calendar away from Mandalina does not want it shown to others.
     if (await calendar.refused()) return withdraw();
 
     const isAllowed = await calendar.allowed();

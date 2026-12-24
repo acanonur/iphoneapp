@@ -1,6 +1,7 @@
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import {
   CalendarIcon,
@@ -10,7 +11,7 @@ import {
   WalletIcon,
   type IconProps,
 } from '../../src/ui/icons.js';
-import { colors, elevation, fonts, radius } from '../../src/ui/theme.js';
+import { COLUMN, colors, elevation, fonts } from '../../src/ui/theme.js';
 
 const TABS: { name: string; label: string; Icon: (p: IconProps) => React.ReactElement }[] = [
   { name: 'index', label: 'Today', Icon: SunIcon },
@@ -21,27 +22,38 @@ const TABS: { name: string; label: string; Icon: (p: IconProps) => React.ReactEl
 ];
 
 /**
- * The tab bar: a rounded bar floating a little above the bottom edge, with the
- * active tab picked out as a coral-tinted pill.
+ * The tab bar: a white card a little above the bottom edge, with butter yellow
+ * behind the tab you are on.
  *
  * Five destinations, not six — the chat archive is reached from Notes and from
  * Search, because "too many options" is the standing complaint about apps in
  * this category and a tab is the most expensive place to put a rarely-used one.
  */
-function HaneTabBar({ state, navigation }: BottomTabBarProps) {
+function BottomTabs({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  // The line at the bottom of an iPhone leaves more room than there has to be.
+  // That of an iPad does not, and Android's buttons need all of theirs.
+  const below = Platform.OS !== 'android' && insets.bottom > 30 ? insets.bottom - 10 : insets.bottom;
 
   return (
-    <View style={{ backgroundColor: colors.bg, paddingHorizontal: 12, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 10) }}>
+    <View
+      style={{
+        backgroundColor: colors.bg,
+        paddingHorizontal: 12,
+        paddingTop: 6,
+        paddingBottom: Math.max(below, 14),
+      }}
+    >
+      <FadeOut />
       <View
         style={[
+          COLUMN,
           {
             flexDirection: 'row',
             backgroundColor: colors.surface,
-            borderRadius: radius.pill,
-            padding: 5,
-            borderWidth: 1,
-            borderColor: colors.dividerSoft,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            padding: 6,
           },
           elevation.card,
         ]}
@@ -49,7 +61,7 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
         {TABS.map((tab) => {
           const routeIndex = state.routes.findIndex((r) => r.name === tab.name);
           const focused = state.index === routeIndex;
-          const tint = focused ? colors.accent700 : colors.textMuted;
+          const tint = focused ? colors.onHere : colors.textMuted;
 
           return (
             <Pressable
@@ -74,20 +86,22 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
                 flex: 1,
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 2,
-                paddingVertical: 7,
-                borderRadius: radius.pill,
-                backgroundColor: focused ? colors.accent100 : 'transparent',
+                gap: 3,
+                minHeight: 54,
+                borderRadius: 20,
+                borderCurve: 'continuous',
+                backgroundColor: focused ? colors.here : 'transparent',
               }}
             >
-              <tab.Icon size={21} color={tint} strokeWidth={focused ? 2.2 : 1.8} />
+              <tab.Icon size={23} color={tint} strokeWidth={focused ? 2.3 : 1.9} />
               <Text
                 numberOfLines={1}
+                adjustsFontSizeToFit
                 maxFontSizeMultiplier={1.2}
                 style={{
-                  fontFamily: focused ? fonts.heading : fonts.headingSemi,
-                  fontSize: 10.5,
-                  lineHeight: 13,
+                  fontFamily: focused ? fonts.bold : fonts.semi,
+                  fontSize: 11.5,
+                  lineHeight: 14,
                   color: tint,
                 }}
               >
@@ -101,9 +115,28 @@ function HaneTabBar({ state, navigation }: BottomTabBarProps) {
   );
 }
 
+const FADE = 16;
+
+/** What scrolls fades into the paper just above the bar, instead of ending at a line. */
+function FadeOut() {
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', top: -FADE, left: 0, right: 0, height: FADE }}>
+      <Svg width="100%" height={FADE}>
+        <Defs>
+          <LinearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={colors.bg} stopOpacity={0} />
+            <Stop offset="1" stopColor={colors.bg} stopOpacity={1} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height={FADE} fill="url(#fade)" />
+      </Svg>
+    </View>
+  );
+}
+
 export default function TabsLayout() {
   return (
-    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <HaneTabBar {...props} />}>
+    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <BottomTabs {...props} />}>
       {TABS.map((tab) => (
         <Tabs.Screen key={tab.name} name={tab.name} options={{ title: tab.label }} />
       ))}

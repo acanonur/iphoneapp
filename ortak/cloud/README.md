@@ -1,6 +1,6 @@
-# Hane's sharing service
+# Mandalina's sharing service
 
-Hane keeps everything on the phone. Only when somebody invites others to a
+Mandalina keeps everything on the phone. Only when somebody invites others to a
 project does that project need a place that all their phones can reach. This is
 that place: a small service on Cloudflare that you put online once. Nobody who
 uses the app is ever asked about it.
@@ -11,8 +11,11 @@ You need [the code](../README.md#1-get-the-code), Node.js 22.16 or newer, and a
 Cloudflare account. The free plan is enough to start with. If you have no account
 yet, you can make one on the way.
 
+**Did you put it online when the app was called Hane, with a domain of your own or a
+secret?** Then read [this](#good-to-know) first.
+
 ```bash
-cd ~/hane-app/ortak/cloud
+cd ~/mandalina-app/ortak/cloud
 npm ci
 npm run setup
 ```
@@ -25,7 +28,7 @@ It asks for three things:
    on your computer.
 3. **A `workers.dev` subdomain**, the first time you use Cloudflare for this.
    Pick it with care. It becomes part of every invite link
-   (`https://hane.your-choice.workers.dev/j/ABCD-EFGH`), and apps that people
+   (`https://mandalina.your-choice.workers.dev/j/ABCD-EFGH`), and apps that people
    have already installed cannot follow you to another one.
 
 Then it puts the service online, writes its address into `ortak/mobile/.env`,
@@ -52,10 +55,10 @@ Two things are left to do:
 What somebody never shares is not collected, because it never leaves the phone.
 
 Once the app is in the App Store, the invite page can tell people who do not have
-Hane yet where to get it. This opens the file with the settings:
+Mandalina yet where to get it. This opens the file with the settings:
 
 ```bash
-open -a Xcode ~/hane-app/ortak/cloud/wrangler.jsonc
+open -a Xcode ~/mandalina-app/ortak/cloud/wrangler.jsonc
 ```
 
 Put the address of the app's page in the App Store between the quotation marks
@@ -105,12 +108,28 @@ same Cloudflare account. In `wrangler.jsonc`, put it into the line with `routes`
 and take away the `//` in front of that line. Then run the setup again, and build
 the app again. The first address keeps working, for the apps that know it.
 
+**Did you put it online when the app was called Hane?** Then it is at an address that
+begins with `hane.`, and the setup puts a second one next to it. Projects that are shared
+already stay with the first and go on working there, so leave it online. The link in an
+invite from before works too, but typing its code does not, in an app that was built with
+the new address. If you gave the first one a domain of your own or a secret, change
+`"name"` in `wrangler.jsonc` to `"hane"` before you run the setup. Then there is no second
+one, and everything stays as it is.
+
+Once nobody needs the first one any more, this takes it down for good, with every
+project that is still in it:
+
+```bash
+cd ~/mandalina-app/ortak/cloud
+npx wrangler delete hane
+```
+
 **To put a new version online**, [get it](../README.md#1-get-the-code), and run the
 setup again. Do this before you release an app that goes with it. What people have
 shared stays.
 
 **When something does not work**, look in Cloudflare's dashboard, under Workers &
-Pages → hane → Observability. It shows what went wrong in the last days, and
+Pages → mandalina → Observability. It shows what went wrong in the last days, and
 nothing else: who asked for what is not written down, and the privacy policy
 says so.
 
@@ -129,7 +148,7 @@ Without the code there is no good way to find it.
 built with the same one can start or join projects:
 
 ```bash
-cd ~/hane-app/ortak/cloud
+cd ~/mandalina-app/ortak/cloud
 npx wrangler secret put SIGNUP_SECRET
 ```
 
@@ -140,7 +159,7 @@ apart and look.
 **To take it down for good**, with every shared project in it:
 
 ```bash
-cd ~/hane-app/ortak/cloud
+cd ~/mandalina-app/ortak/cloud
 npx wrangler delete
 ```
 
@@ -149,7 +168,7 @@ There is no way back from that. What is on people's phones stays there.
 ## Trying it out on your own computer
 
 ```bash
-cd ~/hane-app/ortak/cloud
+cd ~/mandalina-app/ortak/cloud
 npm ci
 npm run dev
 ```
@@ -161,7 +180,7 @@ the simulator finds it.
 These are the tests:
 
 ```bash
-cd ~/hane-app/ortak/cloud
+cd ~/mandalina-app/ortak/cloud
 npm ci
 npm test
 npm run typecheck

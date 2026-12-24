@@ -74,7 +74,7 @@ interface Invite {
  * The link that opens the app directly.
  *
  * This is what the button on the invite page points at, and what older versions
- * of Hane sent as the invite itself, so it has to go on being understood.
+ * of Mandalina sent as the invite itself, so it has to go on being understood.
  */
 export function buildJoinLink(input: Invite): string {
   const server = normaliseServerUrl(input.serverUrl) ?? input.serverUrl.trim();
@@ -107,14 +107,14 @@ export function buildInviteMessage(
   const code = normaliseInviteCode(input.inviteCode) ?? input.inviteCode.trim();
 
   const opening = project
-    ? `Join ${project} on Hane${from ? ` — ${from} invited you` : ''}.`
-    : `Join me on Hane${from ? ` — ${from}` : ''}.`;
+    ? `Join ${project} on Mandalina${from ? ` — ${from} invited you` : ''}.`
+    : `Join me on Mandalina${from ? ` — ${from}` : ''}.`;
 
   if (input.page === false) {
     return [
       opening,
       '',
-      'Open Hane and choose “Join with an invite”, then paste this:',
+      'Open Mandalina and choose “Join with an invite”, then paste this:',
       buildJoinLink(input),
       ...(input.byHand === false ? [] : ['', `Or type the code by hand: ${code}`]),
     ].join('\n');
@@ -124,7 +124,7 @@ export function buildInviteMessage(
     opening,
     '',
     buildInviteLink(input),
-    ...(input.byHand === false ? [] : ['', `Or open Hane, choose “Join with an invite” and type ${code}`]),
+    ...(input.byHand === false ? [] : ['', `Or open Mandalina, choose “Join with an invite” and type ${code}`]),
   ].join('\n');
 }
 
@@ -139,7 +139,7 @@ const TYPED_CODE = new RegExp(
   'iu',
 );
 
-/** A code among other words, written as Hane shows it, and not part of an address or a longer number. */
+/** A code among other words, written as Mandalina shows it, and not part of an address or a longer number. */
 const WRITTEN_CODE = new RegExp(
   `(?<![\\p{L}\\p{N}/=@#&]|[\\p{L}\\p{N}][._${DASH}])(${HALF})[${DASH}](${HALF})(?![\\p{L}\\p{N}/=@#]|[._${DASH}][\\p{L}\\p{N}])`,
   'giu',

@@ -59,7 +59,7 @@ describe('join links', () => {
 
   it('survives being pasted inside a whole forwarded message', () => {
     const message = buildInviteMessage({ ...invite, spaceName: 'Ev', invitedBy: 'Ada' });
-    expect(message).toContain('Join Ev on Hane');
+    expect(message).toContain('Join Ev on Mandalina');
     expect(message).toContain('Ada invited you');
     expect(parseJoinInput(message)).toEqual({
       inviteCode: 'ABCD-2345',
@@ -83,17 +83,17 @@ describe('join links', () => {
 });
 
 describe('invite pages', () => {
-  const invite = { serverUrl: 'https://hane.example.com/', inviteCode: 'abcd2345' };
+  const invite = { serverUrl: 'https://mandalina.example.com/', inviteCode: 'abcd2345' };
 
   it('sends a link that a chat app will make tappable', () => {
-    expect(buildInviteLink(invite)).toBe('https://hane.example.com/j/ABCD-2345');
+    expect(buildInviteLink(invite)).toBe('https://mandalina.example.com/j/ABCD-2345');
     const message = buildInviteMessage({ ...invite, spaceName: 'Home' });
-    expect(message).toContain('https://hane.example.com/j/ABCD-2345');
+    expect(message).toContain('https://mandalina.example.com/j/ABCD-2345');
     expect(message).not.toContain('ortak://');
   });
 
   it('is understood when pasted, on its own or inside a message', () => {
-    const expected = { inviteCode: 'ABCD-2345', serverUrl: 'https://hane.example.com' };
+    const expected = { inviteCode: 'ABCD-2345', serverUrl: 'https://mandalina.example.com' };
     expect(parseJoinInput(buildInviteLink(invite))).toEqual(expected);
     expect(parseJoinInput(buildInviteMessage({ ...invite, spaceName: 'Home', invitedBy: 'Ada' }))).toEqual(expected);
     expect(parseJoinInput(`look: ${buildInviteLink(invite)}, ok?`)).toEqual(expected);
@@ -103,7 +103,7 @@ describe('invite pages', () => {
     for (const page of [true, false]) {
       for (const [spaceName, invitedBy] of [['TEAM-BERG', 'Ada'], ['Haus-2627', 'Ada'], ['Home', 'JEAN-MARC'], ['MATH-CS24', 'PETE-JANE']]) {
         const message = buildInviteMessage({ ...invite, page, spaceName, invitedBy });
-        expect(parseJoinInput(message), message).toEqual({ inviteCode: 'ABCD-2345', serverUrl: 'https://hane.example.com' });
+        expect(parseJoinInput(message), message).toEqual({ inviteCode: 'ABCD-2345', serverUrl: 'https://mandalina.example.com' });
       }
     }
   });
@@ -182,8 +182,8 @@ describe('parseJoinInput on a message somebody wrote by hand', () => {
       '*FGEG-82CF* or _FGEG-82CF_, both are the same',
       'type FGEG–82CF', // a dash as a phone corrects it
       'type FGEG\u201182CF',
-      'Or open Hane, choose “Join with an invite” and type FGEG-82CF',
-      'Join Home on Hane, as we said on 22-24 December.\n\nFGEG-82CF\n\nAda',
+      'Or open Mandalina, choose “Join with an invite” and type FGEG-82CF',
+      'Join Home on Mandalina, as we said on 22-24 December.\n\nFGEG-82CF\n\nAda',
     ]) {
       expect(read(text), text).toBe('FGEG-82CF');
     }
@@ -192,8 +192,8 @@ describe('parseJoinInput on a message somebody wrote by hand', () => {
   });
 
   it('takes none when there are two in it', () => {
-    const link = 'https://hane.example.com/j/FGEG-82CF';
-    for (const text of ['FGEG-82CF or ABCD-2345', `${link}\nno, wait, ABCD-2345`, `${link} https://hane.example.com/j/ABCD-2345`]) {
+    const link = 'https://mandalina.example.com/j/FGEG-82CF';
+    for (const text of ['FGEG-82CF or ABCD-2345', `${link}\nno, wait, ABCD-2345`, `${link} https://mandalina.example.com/j/ABCD-2345`]) {
       expect(parseJoinInput(text), text).toEqual({ inviteCode: null, serverUrl: null, several: true });
     }
     expect(read(`${link} (that is fgeg-82cf)`)).toBe('FGEG-82CF');

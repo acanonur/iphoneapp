@@ -22,15 +22,22 @@
  * forwarded a moment after start-up, once JavaScript is listening; React
  * Native's `getInitialURL` only knows about the old launch path.
  *
+ * iOS keeps the name of the delegate with what it remembers about the app's
+ * window, and the name begins with that of the app: `Hane.SceneDelegate` on
+ * phones that have had the app since it was called Hane. Nothing says for sure
+ * what iOS does when an update no longer has a class of that name, and without a
+ * delegate the screen stays black. So the old name goes on working.
+ *
  * Delete this plugin when the Expo SDK is upgraded past the point where its
  * own template adopts scenes.
  */
 const { withAppDelegate, withInfoPlist } = require('@expo/config-plugins');
 
-const MARKER = '// hane: scene lifecycle';
+/** Shows that it is in there already. Without the app's name, because `ios/` may have been made under an older one. */
+const MARKER = ': scene lifecycle';
 
 const SCENE_DELEGATE = `
-${MARKER}
+// mandalina${MARKER}
 // Added by plugins/withSceneLifecycle.js — see that file for why.
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
@@ -66,6 +73,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
   }
 }
+
+// "Hane.SceneDelegate" in Swift's own spelling, for phones that remember it.
+@objc(_TtC4Hane13SceneDelegate)
+class HaneSceneDelegate: SceneDelegate {}
 `;
 
 module.exports = function withSceneLifecycle(config) {

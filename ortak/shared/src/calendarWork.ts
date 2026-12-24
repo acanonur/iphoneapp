@@ -1,7 +1,7 @@
 /**
- * What a phone's own calendar and reminders still need from Hane.
+ * What a phone's own calendar and reminders still need from Mandalina.
  *
- * A plan made in Hane is copied into the calendar app the person already uses,
+ * A plan made in Mandalina is copied into the calendar app the person already uses,
  * and a to-do into Reminders. The copy is a real entry with an id of its own, so
  * somebody has to remember which entry belongs to which plan: without that,
  * editing a plan would leave a second entry behind instead of changing the
@@ -16,7 +16,7 @@ import type { EventItem, TaskItem } from './types.js';
 
 /** What the person has chosen for one project, on this phone. */
 export interface CalendarSettings {
-  /** The calendar its plans are copied into, or null to keep them in Hane. */
+  /** The calendar its plans are copied into, or null to keep them in Mandalina. */
   calendarId: string | null;
   /** Minutes before the start for the alarm, or null for none. */
   defaultReminderMinutes: number | null;
@@ -166,7 +166,7 @@ export function pendingCalendarWork(
  * To-dos whose reminder is missing or out of date.
  *
  * One that has not changed here is left alone, so a reminder ticked off in the
- * Reminders app is not quietly unticked again the next time Hane looks. And
+ * Reminders app is not quietly unticked again the next time Mandalina looks. And
  * nothing is gained by making a reminder for something already done.
  */
 export function pendingReminderWork(
@@ -243,7 +243,7 @@ function utcMidnight(at: number): number {
 /**
  * When an entry begins and ends, the way the phone's calendar wants to hear it.
  *
- * In Hane a whole day runs from midnight to midnight. iOS counts the day an
+ * In Mandalina a whole day runs from midnight to midnight. iOS counts the day an
  * entry ends on as part of it, so ending at the next midnight would add a day.
  * Android wants whole days in UTC, and cuts off anything else, which moves the
  * plan to the day before for everybody east of Greenwich.

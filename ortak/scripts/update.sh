@@ -24,10 +24,10 @@ here="$(printf '%q' "$PWD")"
 
 new="$(git rev-parse FETCH_HEAD)"
 day="$(git log -1 --date=short --format=%cd "$new")"
-version="hane-${day}-$(git rev-parse --short "$new")"
+version="mandalina-${day}-$(git rev-parse --short "$new")"
 
 if git merge-base --is-ancestor "$new" HEAD; then
-  echo "✓ You have the newest version, from ${day}."
+  echo "✓ You have the newest version of Mandalina, from ${day}."
   exit 0
 fi
 
@@ -78,7 +78,7 @@ if [[ -n "$changes" ]]; then
   git checkout --quiet HEAD -- '*package.json' '*package-lock.json'
 fi
 
-echo "✓ Hane is up to date, with the version from ${day}."
+echo "✓ Mandalina is up to date, with the version from ${day}."
 
 if [[ -n "$changes" ]]; then
   kept="$(git diff --name-only HEAD)"

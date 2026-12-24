@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Text } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import {
@@ -19,8 +19,8 @@ import {
 import { explain } from '../src/projects/words.js';
 import { serviceUrl, signupSecretFor } from '../src/store/service.js';
 import { projects, useStore } from '../src/store/useStore.js';
-import { Button, Card, Field, Muted, Screen } from '../src/ui/components.js';
-import { colors, spacing, typography } from '../src/ui/theme.js';
+import { Button, Field, Muted, Screen } from '../src/ui/components.js';
+import { colors, typography } from '../src/ui/theme.js';
 import { useBusy } from '../src/util/useBusy.js';
 
 export default function JoinScreen() {
@@ -85,30 +85,41 @@ export default function JoinScreen() {
   }
 
   return (
-    <Screen scroll>
-      {tapped.inviteCode && !typed ? (
-        <Card>
-          <Text style={typography.subheading}>You have been invited</Text>
-          <Text style={[typography.heading, { letterSpacing: 2, color: colors.accent }]}>
-            {tapped.inviteCode}
-          </Text>
-        </Card>
-      ) : (
-        <>
-          <Field
-            label="Your invite"
-            placeholder="Paste the message, or type the code"
-            value={typed}
-            onChangeText={setTyped}
-            autoCapitalize="none"
-            autoCorrect={false}
-            hint={hint()}
-            containerStyle={{ marginBottom: spacing.sm }}
-          />
-          <Button label="Paste" variant="secondary" onPress={() => void paste()} style={{ alignSelf: 'flex-start' }} />
-        </>
-      )}
-
+    <Screen
+      scroll
+      roof={
+        tapped.inviteCode && !typed ? (
+          <View style={{ gap: 2 }}>
+            <Text style={[typography.label, { color: colors.onRoof }]}>You have been invited</Text>
+            <Text
+              style={[typography.title, { fontSize: 32, lineHeight: 38, letterSpacing: 2 }]}
+              maxFontSizeMultiplier={1.6}
+            >
+              {tapped.inviteCode}
+            </Text>
+          </View>
+        ) : (
+          <>
+            <Field
+              label="Your invite"
+              placeholder="Paste the message, or type the code"
+              value={typed}
+              onChangeText={setTyped}
+              autoCapitalize="none"
+              autoCorrect={false}
+              hint={hint()}
+            />
+            <Button
+              label="Paste"
+              variant="secondary"
+              small
+              onPress={() => void paste()}
+              style={{ alignSelf: 'flex-start' }}
+            />
+          </>
+        )
+      }
+    >
       <Field
         label="Your name"
         placeholder="What the others call you"
@@ -119,7 +130,6 @@ export default function JoinScreen() {
         autoComplete="given-name"
         maxLength={100}
         hint="The others see this next to what you add."
-        containerStyle={{ marginTop: spacing.lg }}
       />
 
       <Button
@@ -129,7 +139,7 @@ export default function JoinScreen() {
         disabled={!invite.inviteCode || !serverUrl || !name.trim()}
         onPress={() => void join()}
       />
-      <Muted style={{ marginTop: spacing.sm }}>
+      <Muted>
         Joining shares nothing from your other projects.{host ? ` This project is kept on ${host}.` : ''}
       </Muted>
     </Screen>

@@ -1,7 +1,7 @@
 /**
  * Carrying records from one project to another.
  *
- * Hane begins as one person's calendar and lists. When they start a project
+ * Mandalina begins as one person's calendar and lists. When they start a project
  * with someone else, some of what they have already written may belong there:
  * the holiday, the shopping, the flat hunt. This works out what "take my to-dos
  * along" means, record by record, and what has to change when a project that

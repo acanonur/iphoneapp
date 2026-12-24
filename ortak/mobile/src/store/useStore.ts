@@ -173,5 +173,5 @@ export function memberName(state: Pick<StoreState, 'members'>, userId: string | 
 
 export function memberColor(state: Pick<StoreState, 'members'>, userId: string | null | undefined): string {
   // Someone who is not a member, or nobody, is neutral rather than a third ink.
-  return state.members.find((member) => member.id === userId)?.color ?? colors.neutral500;
+  return state.members.find((member) => member.id === userId)?.color ?? colors.nobody;
 }

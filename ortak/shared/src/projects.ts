@@ -1,7 +1,7 @@
 /**
  * Everything one phone holds, project by project.
  *
- * Hane starts as one person's calendar and lists: a project called Personal
+ * Mandalina starts as one person's calendar and lists: a project called Personal
  * that is there from the first second, lives on the phone and is never shared.
  * Other projects can be started next to it. They live on the phone too, until
  * somebody is invited; from then on a server passes changes along.

@@ -1,26 +1,32 @@
 /**
- * The Hane design system — "Two Inks" — as tokens.
+ * The Mandalina design system — "One Roof" — as tokens.
  *
- * *Hane* is Turkish for "household", and the system is built around the people
- * in one. Everyone gets an ink: **coral** for the first person to join,
- * **teal** for the second, then plum, gold, blue and rose. Everything shared
- * sits on a warm neutral ground between them. The system is named for the first
- * two because they also carry the interface — coral acts, teal answers — and
- * the logo is those two inks making one letter: an **h** whose coral stem and
- * teal arch stand like a doorway.
+ * The app is for what people have in common at home, so every page has the same
+ * **roof**: a solid block in the colour of the house, with what the page is about
+ * and the one box to type in. Everything the household has lives below it, on
+ * warm paper, in white cards.
  *
- *  - **Warm ground, soft cards.** Oat paper with white cards floating a step
- *    above it. Things you can touch are rounded; nothing is boxed in by rules.
- *  - **Coral acts, teal answers.** Coral is the primary action; teal is every
- *    secondary highlight. Because people have colours of their own, colour can
- *    carry *who*, which a single accent never could.
- *  - **Meaning has its own colours again.** Green for done, amber for due soon,
- *    red for overdue or destructive. They are never used as decoration.
- *  - **A serif for the headline, a sans for the work.** Fraunces sets titles —
- *    it is what makes the app feel like a household notebook rather than a
- *    dashboard — and DM Sans sets everything you read or tap.
- *  - **Light and dark.** The palette follows the phone's appearance setting,
- *    read once at launch (see `scheme` below).
+ * Every colour has one job, so that it can be read without a legend:
+ *
+ *  - **Aubergine is the house.** The roof, and whatever can be tapped: solid
+ *    for the one main action on a page, lilac for all others, and the words of
+ *    a link.
+ *  - **Butter yellow is where you are.** The tab, the segment, the filter that
+ *    is on. Nothing else is yellow.
+ *  - **People have inks.** Coral for the first to join and teal for the second,
+ *    then blue, pear, rose and violet. A person's colour only ever says *who*:
+ *    their avatar, their plans.
+ *  - **Red is late, owed, gone wrong or about to be deleted**, and green is
+ *    owed to you. They are never decoration.
+ *
+ * The orange of the icon is not among them. In here it would be taken for the
+ * coral of the first person.
+ *
+ * **Bricolage Grotesque** sets the titles and the big numbers. **Figtree** sets
+ * everything you read or tap.
+ *
+ * Every text here has a contrast of at least 4.5 to 1 with what it is meant to
+ * stand on, and every edge that says "this can be used" at least 3 to 1.
  */
 
 import { Appearance } from 'react-native';
@@ -37,129 +43,129 @@ import { hasHour } from '../../../shared/src/todos.js';
  */
 export const scheme: 'light' | 'dark' = Appearance.getColorScheme() === 'dark' ? 'dark' : 'light';
 
+/** The colour of every letter on butter and on a person's ink. */
+const INK = '#231f2b';
+
 const light = {
-  bg: '#faf6ef',
-  /** Cards and inputs — one step above the ground. */
+  /** The paper a page is made of. */
+  bg: '#f7f3ea',
+  /** Cards, one step above it. */
   surface: '#ffffff',
-  /** Quiet fills: the tab bar pill, segmented track, pressed states. */
-  surfaceAlt: '#f1eadf',
-  text: '#231f2b',
-  textMuted: '#655e70',
-  textFaint: '#787183',
+  /** A card, or a row of one, with a finger on it. */
+  pressed: '#f3eee3',
+  text: INK,
+  textMuted: '#605966',
+  /** Between the rows of a card. */
+  line: '#e6e3da',
+  /** Around what can be typed in. */
+  outline: '#847d8a',
 
-  /** Coral. The primary action, and the first person's ink. */
-  accent: '#c9432a',
-  /** Teal. The second ink. */
-  accent2: '#167a78',
-  /** What sits on top of `accent` and `accent2`. */
+  roof: '#593062',
+  /** Set into the roof: the track of a segmented control, the split of the chores. */
+  roofDeep: '#45214e',
+  /** Standing out from it: the button with the project's name. */
+  roofRaised: '#6f4678',
+  /** Every other button on it. In the dark it is lighter than elsewhere, or it would be lost there. */
+  roofButton: '#e3c8ea',
+  onRoof: '#ffffff',
+  onRoofMuted: '#e2d3e6',
+  roofField: '#ffffff',
+  onRoofField: INK,
+  roofFieldHint: '#605966',
+
+  /** The one main action. */
+  accent: '#60356a',
   onAccent: '#ffffff',
+  /** Links, icons and tick boxes, on paper and on cards. */
+  accentText: '#60356a',
+  /** Every other button. */
+  accentSoft: '#e3c8ea',
+  onAccentSoft: '#4e2756',
 
-  success: '#2a744a',
-  successSoft: '#e2f1e7',
-  warning: '#925809',
-  warningSoft: '#fbeed4',
-  danger: '#bf3030',
-  dangerSoft: '#fbe4e1',
+  here: '#ffd45c',
+  onHere: INK,
+  /** Around a chip that is on. Next to white ones, yellow alone is too faint a difference. */
+  hereEdge: INK,
 
-  divider: 'rgba(35, 31, 43, 0.14)',
-  dividerSoft: 'rgba(35, 31, 43, 0.07)',
+  success: '#096338',
+  danger: '#b9152f',
+  dangerSoft: '#fde2e2',
+  late: '#c6203b',
+  onLate: '#ffffff',
 
-  neutral100: '#f6f1e8',
-  neutral200: '#ece5d9',
-  neutral300: '#ddd5c8',
-  neutral400: '#c2bab0',
-  neutral500: '#a19aa0',
-  neutral600: '#817a88',
-  neutral700: '#655e70',
-  neutral800: '#453f50',
-  neutral900: '#2e2937',
-
-  accent100: '#fdeee8',
-  accent200: '#fbdbd0',
-  accent300: '#f6bba9',
-  accent400: '#ee8f75',
-  accent500: '#e2623f',
-  accent600: '#c9432a',
-  accent700: '#ae3a22',
-  accent800: '#862d1b',
-  accent900: '#5a2014',
-
-  teal100: '#e1f2f0',
-  teal200: '#c3e4e1',
-  teal700: '#136865',
-  teal800: '#0f4f4d',
+  /** What only has to be known about: a plan in another project, a busy hour. */
+  elsewhere: '#f3eee3',
 } as const;
 
 type Palette = { [K in keyof typeof light]: string };
 
 const dark: Palette = {
-  bg: '#16131c',
-  surface: '#211d2a',
-  surfaceAlt: '#2b2636',
-  text: '#f4efe8',
-  textMuted: '#b0a9bb',
-  textFaint: '#8a8395',
+  bg: '#151116',
+  surface: '#251f27',
+  pressed: '#2f2730',
+  text: '#f6f3ee',
+  textMuted: '#b9afbb',
+  line: '#3b343d',
+  outline: '#776c79',
 
-  accent: '#f0704f',
-  accent2: '#4cb7b1',
-  onAccent: '#1b1210',
+  roof: '#43234b',
+  roofDeep: '#2f1435',
+  roofRaised: '#5b3962',
+  roofButton: '#75527d',
+  onRoof: '#ffffff',
+  onRoofMuted: '#dccae0',
+  roofField: '#64456b',
+  onRoofField: '#ffffff',
+  roofFieldHint: '#e1cfe5',
 
-  success: '#6cc48e',
-  successSoft: '#1d3327',
-  warning: '#e3a94a',
-  warningSoft: '#3a2c14',
-  danger: '#f07b72',
-  dangerSoft: '#3d1f1f',
+  accent: '#9351a2',
+  onAccent: '#ffffff',
+  accentText: '#e2b7ec',
+  accentSoft: '#5b3862',
+  onAccentSoft: '#f4ddf9',
 
-  divider: 'rgba(244, 239, 232, 0.16)',
-  dividerSoft: 'rgba(244, 239, 232, 0.08)',
+  here: '#f7cb55',
+  onHere: INK,
+  hereEdge: '#f7cb55',
 
-  // The neutral ramp runs the other way in the dark: 100 is still "the
-  // quietest fill" and 900 still "nearly text", so call sites read the same.
-  neutral100: '#262231',
-  neutral200: '#2f2a3b',
-  neutral300: '#3b3549',
-  neutral400: '#514a60',
-  neutral500: '#746d82',
-  neutral600: '#948da1',
-  neutral700: '#b0a9bb',
-  neutral800: '#cfc9d6',
-  neutral900: '#e8e3ea',
+  success: '#75da9c',
+  danger: '#fe839d',
+  dangerSoft: '#522026',
+  late: '#cf2743',
+  onLate: '#ffffff',
 
-  accent100: '#3a211b',
-  accent200: '#4d2a21',
-  accent300: '#6e392b',
-  accent400: '#a34d37',
-  accent500: '#d95f41',
-  accent600: '#f0704f',
-  accent700: '#f6937a',
-  accent800: '#fab7a5',
-  accent900: '#fddcd2',
-
-  teal100: '#17302f',
-  teal200: '#1e4442',
-  teal700: '#7bcec9',
-  teal800: '#a9e0dc',
+  elsewhere: '#352f36',
 };
 
-const palette: Palette = scheme === 'dark' ? dark : light;
+/** Coral, teal, blue, pear, rose, violet: the same in the light and in the dark. */
+const INKS = ['#f0704f', '#4cb7b1', '#75a3f9', '#b3c750', '#ed8fb9', '#b596ec'] as const;
+
+/** The same six as the ground of a plan or an hour, with text on them. */
+const TINTS =
+  scheme === 'dark'
+    ? ['#773828', '#065253', '#2f4378', '#47501c', '#6c354f', '#523e74']
+    : ['#ffcbbd', '#abe6e5', '#c2d6fe', '#dae8ab', '#facadd', '#dbcef7'];
 
 export const colors = {
-  ...palette,
-  /**
-   * Member inks, by the order people joined: coral, teal, plum, gold, blue,
-   * rose. Friends who exist only on a ledger continue the same sequence.
-   */
-  members:
-    scheme === 'dark'
-      ? ['#f0704f', '#4cb7b1', '#b49bf0', '#e3a94a', '#7fb8ee', '#e58bb5']
-      : ['#c9432a', '#167a78', '#6b4fb3', '#925809', '#2c6fb0', '#b0457a'],
+  ...(scheme === 'dark' ? dark : light),
+  /** Initials, on any ink. */
+  onInk: INK,
+  /** For somebody who is not there any more. */
+  nobody: '#a9a2ac',
 } as const;
 
-/** The ink for the nth member, wrapping for unusually large households. */
+/**
+ * The ink for the nth member, by the order people joined, wrapping for
+ * unusually large households. Friends who exist only on a ledger continue the
+ * same sequence.
+ */
 export function memberInk(index: number): string {
-  const inks = colors.members;
-  return inks[((index % inks.length) + inks.length) % inks.length]!;
+  return INKS[((index % INKS.length) + INKS.length) % INKS.length]!;
+}
+
+/** The ground for what belongs to the person with that ink. */
+export function memberTint(ink: string | null | undefined): string {
+  return TINTS[INKS.findIndex((other) => other === ink)] ?? colors.elsewhere;
 }
 
 export const spacing = {
@@ -168,98 +174,102 @@ export const spacing = {
   md: 12,
   lg: 16,
   xl: 24,
-  xxl: 32,
+  /** From one section of a page to the next. */
+  section: 28,
 } as const;
 
 export const radius = {
-  /** Tags, tick boxes, small chips. */
-  sm: 8,
-  /** Inputs and buttons. */
-  md: 14,
+  /** Tick boxes, small labels. */
+  sm: 9,
+  /** Chips, and the blocks of a day. */
+  md: 12,
+  /** Fields, buttons and segmented controls. */
+  lg: 16,
   /** Cards. */
-  lg: 20,
-  pill: 999,
+  card: 20,
+  /** The two lower corners of the roof. */
+  roof: 28,
 } as const;
 
-/** Hairlines. Sections are separated by space now, rows by a soft line. */
-export const rules = {
-  section: 1,
-  row: 1,
-} as const;
+/** No line of text gets longer than is comfortable on an iPad. */
+export const COLUMN = { width: '100%', maxWidth: 680, alignSelf: 'center' } as const;
 
-/** The one shadow in the system: a card lifting a step off the ground. */
+/** The one shadow in the system: a card lifting a step off the paper. The dark has no use for it. */
 export const elevation = {
   card:
     scheme === 'dark'
       ? {}
       : {
-          shadowColor: '#3b2a1a',
-          shadowOpacity: 0.06,
-          shadowRadius: 10,
-          shadowOffset: { width: 0, height: 3 },
+          shadowColor: '#3c2d14',
+          shadowOpacity: 0.07,
+          shadowRadius: 9,
+          shadowOffset: { width: 0, height: 4 },
           elevation: 1,
         },
 } as const;
 
 export const fonts = {
-  /** Fraunces 600 — screen titles and the big numbers. */
-  display: 'Fraunces_600SemiBold',
-  /** DM Sans 700 — headings, button labels, anything structural. */
-  heading: 'DMSans_700Bold',
-  headingSemi: 'DMSans_600SemiBold',
-  body: 'DMSans_400Regular',
+  /** The name of a page, and the big numbers. */
+  display: 'BricolageGrotesque_800ExtraBold',
+  /** What a section is called. */
+  title: 'BricolageGrotesque_700Bold',
+  /** Buttons, the title of a card, amounts. */
+  bold: 'Figtree_700Bold',
+  semi: 'Figtree_600SemiBold',
+  body: 'Figtree_400Regular',
 } as const;
 
 export const typography = {
-  /** The screen title, in the serif. */
+  /** The name of a page. It is always on the roof. */
   title: {
     fontFamily: fonts.display,
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 36,
+    // An iPhone cuts off what reaches above its line, like the dots of an Ö or an İ.
+    lineHeight: 44,
+    letterSpacing: -0.8,
+    color: colors.onRoof,
+  },
+  /** What a section is called. */
+  heading: {
+    fontFamily: fonts.title,
+    fontSize: 21,
+    lineHeight: 26,
     letterSpacing: -0.3,
     color: colors.text,
   },
-  heading: {
-    fontFamily: fonts.heading,
-    fontSize: 17,
-    lineHeight: 22,
-    color: colors.text,
-  },
-  /** Card titles and note titles. */
+  /** The title of a card, a plan or a note. */
   subheading: {
-    fontFamily: fonts.headingSemi,
-    fontSize: 16,
-    lineHeight: 21,
+    fontFamily: fonts.bold,
+    fontSize: 16.5,
+    lineHeight: 22,
     color: colors.text,
   },
   body: {
     fontFamily: fonts.body,
-    fontSize: 15,
+    fontSize: 16.5,
     lineHeight: 22,
     color: colors.text,
   },
+  /** An explanation. */
   small: {
     fontFamily: fonts.body,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 14.5,
+    lineHeight: 20,
     color: colors.textMuted,
   },
+  /** The second line of a row. */
   tiny: {
     fontFamily: fonts.body,
-    fontSize: 11.5,
-    lineHeight: 15,
+    fontSize: 13.5,
+    lineHeight: 18,
     color: colors.textMuted,
   },
-  /**
-   * Section labels: small, semi-bold and muted, in sentence case. They name a
-   * group without shouting over what is in it.
-   */
-  kicker: {
-    fontFamily: fonts.headingSemi,
-    fontSize: 13,
-    lineHeight: 17,
-    letterSpacing: 0.1,
-    color: colors.textMuted,
+  /** Above a field, or a choice. */
+  label: {
+    fontFamily: fonts.semi,
+    fontSize: 14,
+    lineHeight: 18,
+    color: colors.text,
   },
 } as const;
 

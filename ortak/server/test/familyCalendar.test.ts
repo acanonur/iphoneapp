@@ -164,7 +164,7 @@ class Phone {
 
   sync = (): Promise<void> => this.projects.sync(this.home);
 
-  /** What happens on the phone when somebody comes back to Hane. */
+  /** What happens on the phone when somebody comes back to Mandalina. */
   async lookAt(): Promise<void> {
     await this.sync();
     await this.copies.run({ returning: true });

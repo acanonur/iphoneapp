@@ -36,12 +36,11 @@ export function newInviteCode(): string {
 /**
  * Member inks: coral for the first person, teal for the second.
  *
- * These are the light-theme values and only a fallback. The phones assign the
- * ink themselves by join order (`memberInk` in the app's theme), so that light
- * and dark each get the right shade; what is stored here is what a client that
+ * Only a fallback. The phones assign the same inks themselves by join order
+ * (`memberInk` in the app's theme); what is stored here is what a client that
  * does not know better would show.
  */
-const MEMBER_COLORS = ['#c9432a', '#167a78', '#6b4fb3', '#925809', '#2c6fb0', '#b0457a'];
+const MEMBER_COLORS = ['#f0704f', '#4cb7b1', '#75a3f9', '#b3c750', '#ed8fb9', '#b596ec'];
 
 export interface AuthenticatedUser {
   id: string;

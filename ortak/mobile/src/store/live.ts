@@ -1,4 +1,4 @@
-/** Keeps the shared projects connected while Hane is on screen. */
+/** Keeps the shared projects connected while Mandalina is on screen. */
 
 import { useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';

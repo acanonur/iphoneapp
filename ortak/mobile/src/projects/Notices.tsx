@@ -1,15 +1,15 @@
 /**
- * What somebody ought to know about the project on screen, and the cards that
- * offer a next step. Both appear on Today.
+ * What somebody ought to know about the project on screen, which is said in the
+ * roof of Today, and the cards that offer a next step.
  */
 
 import type { ReactNode } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert, Text, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { PROJECT_KINDS, isShared, pendingCount } from '../../../shared/src/projects.js';
 import { lettingGo } from '../calendar/useDeviceCopies.js';
 import { projects, useStore } from '../store/useStore.js';
-import { Button, Card, Muted, NoticeCard, Row } from '../ui/components.js';
+import { Button, Card, IconButton, Inset, Muted, NoticeCard, Row } from '../ui/components.js';
 import { CloseIcon } from '../ui/icons.js';
 import { colors, spacing, typography } from '../ui/theme.js';
 import { count } from './words.js';
@@ -24,14 +24,14 @@ export function ProjectNotices() {
   return (
     <>
       {saveFailed ? (
-        <NoticeCard kicker="This phone is full" style={{ borderColor: colors.danger }}>
-          Hane cannot save anything new. Make some room, and keep Hane open until this message is gone.
+        <NoticeCard kicker="This phone is full" tone="danger">
+          Mandalina cannot save anything new. Make some room, and keep Mandalina open until this message is gone.
         </NoticeCard>
       ) : null}
 
       {unreadable > 0 ? (
         <NoticeCard kicker={`${count(unreadable, 'project')} could not be opened`}>
-          Nothing has been deleted. A newer version of Hane may be able to open it.
+          Nothing has been deleted. A newer version of Mandalina may be able to open it.
         </NoticeCard>
       ) : null}
 
@@ -43,8 +43,9 @@ export function ProjectNotices() {
           <Button
             label="OK"
             variant="secondary"
+            small
             onPress={() => projects.noted(project.id)}
-            style={{ marginTop: spacing.sm, alignSelf: 'flex-start' }}
+            style={{ marginTop: spacing.xs, alignSelf: 'flex-start' }}
           />
         </NoticeCard>
       ) : null}
@@ -54,9 +55,9 @@ export function ProjectNotices() {
       ) : null}
 
       {isShared(project) && !link.shutOut && !link.online ? (
-        <Card>
+        <Inset>
           <Muted>{link.outage ? outageNotice(waiting) : offlineNotice(waiting)}</Muted>
-        </Card>
+        </Inset>
       ) : null}
     </>
   );
@@ -77,15 +78,17 @@ function ShutOut() {
   const project = useStore((state) => state.project);
 
   return (
-    <NoticeCard kicker="You are not in this project any more" style={{ borderColor: colors.accent }}>
+    <NoticeCard kicker="You are not in this project any more" tone="danger">
       <Text style={typography.body}>
         Somebody took you out, or it was deleted. What was in it is still on this phone.
       </Text>
-      <Row style={{ marginTop: spacing.sm, flexWrap: 'wrap' }}>
-        <Button label="Keep a copy" variant="secondary" onPress={() => projects.keepAsOwn(project.id)} />
+      <Row gap={spacing.lg} style={{ marginTop: spacing.xs, flexWrap: 'wrap' }}>
+        <Button label="Keep a copy" variant="secondary" small onPress={() => projects.keepAsOwn(project.id)} />
         <Button
           label="Remove it"
           variant="ghost"
+          danger
+          small
           onPress={() =>
             Alert.alert(`Remove ${project.name}?`, 'It goes from this phone for good.', [
               { text: 'Cancel', style: 'cancel' },
@@ -96,7 +99,6 @@ function ShutOut() {
               },
             ])
           }
-          style={{ paddingHorizontal: spacing.md }}
         />
       </Row>
     </NoticeCard>
@@ -117,22 +119,22 @@ export function Offer({
   children: ReactNode;
 }) {
   const closed = useStore((state) => state.closedHints.includes(hint));
+  const { fontScale } = useWindowDimensions();
   if (closed) return null;
 
   return (
-    <Card style={{ marginTop: spacing.xl }}>
+    <Card>
       <Row style={{ alignItems: 'flex-start' }}>
         <Text style={[typography.subheading, { flex: 1 }]}>{title}</Text>
-        <Pressable
+        <IconButton
+          label="Not now"
+          icon={<CloseIcon size={20} color={colors.textMuted} />}
           onPress={() => projects.closeHint(hint)}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Not now"
-        >
-          <CloseIcon size={18} color={colors.textMuted} />
-        </Pressable>
+          // Level with the first line of the title, which is 22 high.
+          style={{ margin: -12, marginTop: 11 * fontScale - 22 }}
+        />
       </Row>
-      <Text style={typography.small}>{body}</Text>
+      <Muted>{body}</Muted>
       <View style={{ marginTop: spacing.sm, gap: spacing.sm }}>{children}</View>
     </Card>
   );
@@ -145,7 +147,7 @@ const SETTLED_IN = 3;
  * The next step, whichever that is: a project to share, somebody to share it
  * with, or nothing at all.
  *
- * Hane opens as one person's calendar and lists, and has to be that before it
+ * Mandalina opens as one person's calendar and lists, and has to be that before it
  * is anything else. So whoever is new only gets a way in for an invite they may
  * have been sent, and hears about projects once they have settled in.
  */
@@ -159,12 +161,7 @@ export function NextStep() {
     if (!onlyPersonal) return null;
     const things = PROJECT_KINDS.reduce((sum, kind) => sum + Object.keys(project.entities[kind]).length, 0);
     return things < SETTLED_IN ? (
-      <Button
-        label="Join with an invite"
-        variant="ghost"
-        onPress={() => router.push('/join')}
-        style={{ marginTop: spacing.xl }}
-      />
+      <Button label="Join with an invite" variant="ghost" onPress={() => router.push('/join')} />
     ) : (
       <Offer
         hint="start"

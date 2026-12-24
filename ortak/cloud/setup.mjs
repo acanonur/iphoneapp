@@ -46,7 +46,9 @@ async function main() {
   const before = readSettings(appSettings).ORTAK_SERVER_URL;
   saveSettings(appSettings, { ORTAK_SERVER_URL: address });
   say(`✓ Online: ${address}`, '  The app uses this address from the next time you build it.');
-  if (before && before !== address) console.log(`  Until now it used ${before}`);
+  if (before && before !== address) {
+    console.log(`  Until now it used ${before}, and projects that are shared already go on using that.`);
+  }
 
   say('Trying it out. With a new address this can take a few minutes.');
   await untilReachable(address);
@@ -124,7 +126,7 @@ function putOnline(contact) {
     'it is part of every invite link, and apps that are already installed cannot follow you to another.',
     '',
   );
-  const folder = mkdtempSync(join(tmpdir(), 'hane-'));
+  const folder = mkdtempSync(join(tmpdir(), 'mandalina-'));
   const record = join(folder, 'deploy.ndjson');
   try {
     const vars = Object.entries(contact).flatMap(([name, value]) => ['--var', `${name}:${value}`]);

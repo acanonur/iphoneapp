@@ -1,7 +1,7 @@
 /**
  * Calendar mirroring.
  *
- * A shared Hane event has to end up in *each* person's own calendar — iCloud
+ * A shared Mandalina event has to end up in *each* person's own calendar — iCloud
  * for one, Google for another — and those are different calendars with different
  * native ids. The phones do the actual writing (through EventKit on iOS and the
  * Calendar Provider on Android, both via expo-calendar); the server's job is to

@@ -1,5 +1,5 @@
 /**
- * Keeps the phone's calendar and reminders in line with Hane while it is open.
+ * Keeps the phone's calendar and reminders in line with Mandalina while it is open.
  */
 
 import { useEffect, useSyncExternalStore } from 'react';
@@ -16,7 +16,7 @@ const copies = new DeviceCopies(projects, { calendar: phoneCalendar, reminders: 
 
 /** Long enough to have finished with a thing, short enough not to forget it. */
 const SETTLE_MS = 1_500;
-/** Busy times go out of date without anybody touching Hane. */
+/** Busy times go out of date without anybody touching Mandalina. */
 const LOOK_AGAIN_MS = 5 * 60_000;
 
 /** Mount once, in the root layout. */

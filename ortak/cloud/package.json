@@ -3,13 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The hosted service behind shared projects in Hane, for Cloudflare Workers.",
+  "description": "The hosted service behind shared projects in Mandalina, for Cloudflare Workers.",
   "engines": {
     "node": ">=22.16"
   },
   "scripts": {
     "setup": "node setup.mjs",
-    "dev": "wrangler dev --var REGION:",
+    "dev": "wrangler dev --name hane --var REGION:",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

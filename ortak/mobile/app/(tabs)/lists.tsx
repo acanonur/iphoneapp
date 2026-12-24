@@ -1,15 +1,14 @@
 /**
  * To-dos, chores and the shopping list.
  *
- * Three lists behind one segmented control. Inside To do, the Things-style
- * buckets are a row of chips with a small count. Every item is a row with a
- * round tick at the left; ticking one draws a rule through the title rather
- * than fading it out. Chores live in `src/chores/ChoresList.tsx`.
+ * Three lists behind one segmented control, each with its own box to type in
+ * right below it. Inside To do, the Things-style buckets are a row of chips
+ * with a small count. Every item is a row with a tick box at the left, and the
+ * words of what is ticked are grey. Chores live in `src/chores/ChoresList.tsx`.
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
@@ -27,7 +26,7 @@ import { dueOn } from '../../../shared/src/todos.js';
 import type { ShoppingItem, TaskItem } from '../../../shared/src/types.js';
 import { CopyNotice } from '../../src/calendar/CopyNotice.js';
 import { ChoresList } from '../../src/chores/ChoresList.js';
-import { TabHeader } from '../../src/projects/ProjectPill.js';
+import { TabScreen } from '../../src/projects/ProjectPill.js';
 import { count, nameList } from '../../src/projects/words.js';
 import { newTodo, readTodo, ticked } from '../../src/store/create.js';
 import { announcePresence } from '../../src/store/live.js';
@@ -37,19 +36,24 @@ import { newId } from '../../src/util/id.js';
 import { useNow } from '../../src/util/useNow.js';
 import {
   Avatars,
+  Body,
   Button,
-  Card,
   Field,
-  Kicker,
+  Late,
   Muted,
   NoticeCard,
+  Roof,
   Row,
-  Rule,
+  Rows,
+  Section,
   Seg,
   Tag,
   TextTabs,
   TickBox,
   onceHere,
+  rowStyle,
+  useRoomFor,
+  wholeHeight,
 } from '../../src/ui/components.js';
 import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { ArrowRightIcon, TrashIcon } from '../../src/ui/icons.js';
@@ -57,9 +61,9 @@ import {
   colors,
   dueInText,
   fonts,
+  radius,
   relativeDay,
   relativeDayInText,
-  rules,
   spacing,
   typography,
 } from '../../src/ui/theme.js';
@@ -92,17 +96,14 @@ export default function ListsScreen() {
   );
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
-      <TabHeader title="Lists" />
-      <FindablePage
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-      >
-        <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
+    <TabScreen title="Lists">
+      <FindablePage>
+        <Roof continues>
+          <Seg options={HALVES} value={half} onChange={(value) => router.setParams({ half: value })} />
+        </Roof>
         {half === 'todo' ? <TodoList /> : half === 'chores' ? <ChoresList /> : <ShoppingList />}
       </FindablePage>
-    </SafeAreaView>
+    </TabScreen>
   );
 }
 
@@ -187,76 +188,83 @@ function TodoList() {
   const wentElsewhere = addedTo !== view && bucketTabs.find(({ value }) => value === addedTo);
 
   return (
-    <View>
-      <Field
-        label="Add a to-do"
-        placeholder="call the landlord tomorrow"
-        value={draft}
-        onChangeText={setDraft}
-        onSubmitEditing={add}
-        returnKeyType="done"
-        maxLength={TEXT_LIMITS.tasks.title}
-        hint={
-          dated
-            ? [`Due ${dueInText(dated.dueAt)}`, ...(dated.notes?.split('\n') ?? [])].join(' · ')
-            : wentElsewhere && !text
-              ? `Added. It is under ${wentElsewhere.label}.`
-              : undefined
-        }
-        containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
-      />
+    <>
+      <Roof>
+        <Field
+          label="Add a to-do"
+          placeholder="call the landlord tomorrow"
+          value={draft}
+          onChangeText={setDraft}
+          onSubmitEditing={add}
+          returnKeyType="done"
+          maxLength={TEXT_LIMITS.tasks.title}
+          hint={
+            dated
+              ? [`Due ${dueInText(dated.dueAt)}`, ...(dated.notes?.split('\n') ?? [])].join(' · ')
+              : wentElsewhere && !text
+                ? `Added. It is under ${wentElsewhere.label}.`
+                : undefined
+          }
+        />
+      </Roof>
 
-      <TextTabs
-        tabs={bucketTabs}
-        value={view}
-        onChange={(value) => {
-          setAddedTo(null);
-          router.setParams({ view: value });
-        }}
-      />
+      <Body>
+        <View style={{ gap: spacing.lg }}>
+          <TextTabs
+            tabs={bucketTabs}
+            value={view}
+            onChange={(value) => {
+              setAddedTo(null);
+              router.setParams({ view: value });
+            }}
+          />
 
-      {view === 'today' && counts.overdue > 0 ? (
-        <NoticeCard kicker="Overdue" style={{ marginTop: spacing.lg }}>
-          {`${count(counts.overdue, 'thing')} past ${counts.overdue === 1 ? 'its' : 'their'} date — still here rather than hidden.`}
-        </NoticeCard>
-      ) : null}
+          {view === 'today' && counts.overdue > 0 ? (
+            <NoticeCard kicker="Overdue" tone="danger">
+              {`${count(counts.overdue, 'thing')} past ${counts.overdue === 1 ? 'its' : 'their'} date — still here rather than hidden.`}
+            </NoticeCard>
+          ) : null}
 
-      {visible.length === 0 ? (
-        <Text style={[typography.small, { marginTop: spacing.xl }]}>{EMPTY_COPY[view]}</Text>
-      ) : view === 'upcoming' ? (
-        upcomingDays.map((day) => (
-          <View key={day.dayStart} style={{ marginTop: spacing.xl }}>
-            <Kicker>{relativeDay(day.dayStart)}</Kicker>
-            <Rule style={{ marginTop: 6 }} />
-            {day.tasks.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                now={now}
-                onToggle={toggle}
-                onDefer={defer}
-                onSchedule={schedule}
-              />
-            ))}
-          </View>
-        ))
-      ) : (
-        <View style={{ marginTop: spacing.lg, borderTopWidth: rules.section, borderTopColor: colors.divider }}>
-          {visible.map((task) => (
-            <TaskRow
-              key={task.id}
-              task={task}
-              now={now}
-              onToggle={toggle}
-              onDefer={defer}
-              onSchedule={schedule}
-            />
-          ))}
+          {visible.length === 0 ? (
+            <Muted>{EMPTY_COPY[view]}</Muted>
+          ) : view === 'upcoming' ? null : (
+            <Rows>
+              {visible.map((task) => (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  now={now}
+                  onToggle={toggle}
+                  onDefer={defer}
+                  onSchedule={schedule}
+                />
+              ))}
+            </Rows>
+          )}
         </View>
-      )}
 
-      <CopyNotice kind="reminders" />
-    </View>
+        {view === 'upcoming'
+          ? upcomingDays.map((day) => (
+              <Section key={day.dayStart} title={relativeDay(day.dayStart)}>
+                <Rows>
+                  {day.tasks.map((task) => (
+                    <TaskRow
+                      key={task.id}
+                      task={task}
+                      now={now}
+                      onToggle={toggle}
+                      onDefer={defer}
+                      onSchedule={schedule}
+                    />
+                  ))}
+                </Rows>
+              </Section>
+            ))
+          : null}
+
+        <CopyNotice kind="reminders" />
+      </Body>
+    </>
   );
 }
 
@@ -280,36 +288,27 @@ function TaskRow({
   const remove = () => askToDelete('Delete this to-do?', task.title, () => store.remove('tasks', task.id));
 
   return (
-    <View style={styles.itemRow}>
+    <View>
       <Findable id={task.id} onFound={() => setOpen(true)} />
-      <TickBox label={task.title} checked={task.done} onPress={() => onToggle(task)} />
-
-      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+      <View style={rowStyle}>
+        <TickBox label={task.title} checked={task.done} onPress={() => onToggle(task)} />
         <Pressable
-          style={{ gap: 3 }}
+          style={styles.words}
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
           onPress={() => setOpen((v) => !v)}
           onLongPress={remove}
         >
-          {/* The strike is a 2px accent rule — the system's rule weight, not a
-              text decoration, so it reads as the same mark used everywhere else. */}
-          <View style={{ alignSelf: 'flex-start' }}>
-            <Text style={[typography.body, task.done && { color: colors.textMuted }]}>{task.title}</Text>
-            {task.done ? <View style={styles.strike} /> : null}
-          </View>
+          <Text style={[typography.body, task.done && { color: colors.textMuted }]}>{task.title}</Text>
 
           {task.dueAt || (task.deferAt && task.deferAt > now) || by || task.notes ? (
-            <Row gap={10} style={{ flexWrap: 'wrap' }}>
+            <Row style={{ flexWrap: 'wrap', columnGap: 10, rowGap: 4 }}>
               {task.dueAt ? (
-                <Text
-                  style={[
-                    typography.tiny,
-                    overdue && { color: colors.danger, fontFamily: fonts.headingSemi },
-                  ]}
-                >
-                  due {dueInText(task.dueAt)}
-                </Text>
+                overdue ? (
+                  <Late>due {dueInText(task.dueAt)}</Late>
+                ) : (
+                  <Text style={typography.tiny}>due {dueInText(task.dueAt)}</Text>
+                )
               ) : null}
               {task.deferAt && task.deferAt > now ? (
                 <Text style={typography.tiny}>starts {relativeDayInText(task.deferAt)}</Text>
@@ -323,42 +322,48 @@ function TaskRow({
             </Row>
           ) : null}
         </Pressable>
+      </View>
 
-        {open && task.notes ? (
-          <Text style={[typography.small, { marginTop: spacing.xs }]}>{task.notes}</Text>
-        ) : null}
+      {open ? (
+        <View style={styles.details}>
+          {task.notes ? <Muted>{task.notes}</Muted> : null}
 
-        {open && !task.done ? (
-          <View style={{ marginTop: spacing.sm, gap: spacing.sm }}>
-            <Text style={typography.tiny}>Due</Text>
-            <Row gap={6} style={{ flexWrap: 'wrap' }}>
-              <Tag label="Today" onPress={() => onSchedule(task, 0)} />
-              <Tag label="Tomorrow" onPress={() => onSchedule(task, 1)} />
-              <Tag label="Next week" onPress={() => onSchedule(task, 7)} />
-              <Tag label="No date" onPress={() => onSchedule(task, null)} />
-            </Row>
+          {!task.done ? (
+            <>
+              <View style={{ gap: spacing.sm }}>
+                <Text style={typography.label}>Due</Text>
+                <Row style={{ flexWrap: 'wrap' }}>
+                  <Tag label="Today" onPress={() => onSchedule(task, 0)} />
+                  <Tag label="Tomorrow" onPress={() => onSchedule(task, 1)} />
+                  <Tag label="Next week" onPress={() => onSchedule(task, 7)} />
+                  <Tag label="No date" onPress={() => onSchedule(task, null)} />
+                </Row>
+              </View>
 
-            <Text style={typography.tiny}>Start (hides it until then)</Text>
-            <Row gap={6} style={{ flexWrap: 'wrap' }}>
-              <Tag label="Tomorrow" onPress={() => onDefer(task, 1)} />
-              <Tag label="Next week" onPress={() => onDefer(task, 7)} />
-              <Tag label="Next month" onPress={() => onDefer(task, 30)} />
-              <Tag label="Someday" onPress={() => onDefer(task, 120)} />
-              <Tag label="Now" onPress={() => onDefer(task, null)} />
-            </Row>
-          </View>
-        ) : null}
+              <View style={{ gap: spacing.sm }}>
+                <Text style={typography.label}>Start (hides it until then)</Text>
+                <Row style={{ flexWrap: 'wrap' }}>
+                  <Tag label="Tomorrow" onPress={() => onDefer(task, 1)} />
+                  <Tag label="Next week" onPress={() => onDefer(task, 7)} />
+                  <Tag label="Next month" onPress={() => onDefer(task, 30)} />
+                  <Tag label="Someday" onPress={() => onDefer(task, 120)} />
+                  <Tag label="Now" onPress={() => onDefer(task, null)} />
+                </Row>
+              </View>
+            </>
+          ) : null}
 
-        {open ? (
           <Button
             label="Delete this to-do"
             variant="ghost"
+            danger
+            small
             onPress={remove}
-            icon={<TrashIcon size={13} color={colors.accent700} />}
+            icon={<TrashIcon size={17} color={colors.danger} />}
             style={styles.remove}
           />
-        ) : null}
-      </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -383,6 +388,9 @@ function ShoppingList() {
   const shoppers = store.link.presence.filter(
     (p) => p.userId !== store.user.id && p.context === 'shopping',
   );
+  /** A price needs a wider field with large text, and goes below the name where both do not fit. */
+  const priceScale = Math.min(2, Math.max(1, useWindowDimensions().fontScale));
+  const nameOfThing = useRoomFor(90);
 
   function add(name: string, category: string | null = null) {
     const trimmed = name.trim();
@@ -451,166 +459,181 @@ function ShoppingList() {
   }
 
   return (
-    <View>
-      {shoppers.length > 0 ? (
-        <Card style={{ marginTop: spacing.lg, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Avatars
-            members={shoppers.map(({ userId, name }) => ({ id: userId, name, color: memberColor(store, userId) }))}
-            size={20}
-            ground={colors.surface}
-          />
-          <Text style={[typography.body, { flex: 1 }]}>
-            {nameList(shoppers.map((s) => s.name))} {shoppers.length === 1 ? 'is' : 'are'} in the shop too
-          </Text>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent }} />
-        </Card>
-      ) : null}
-
-      <Field
-        label="Add to the list"
-        placeholder="2 kg tomatoes"
-        value={draft}
-        onChangeText={setDraft}
-        onSubmitEditing={() => add(draft)}
-        returnKeyType="done"
-        maxLength={TEXT_LIMITS.shoppingItems.name}
-        containerStyle={{ marginTop: spacing.lg, marginBottom: 0 }}
-      />
-
-      {suggestions.length > 0 ? (
-        <View style={{ marginTop: spacing.md, gap: 6 }}>
-          <Text style={typography.tiny}>Usual suspects</Text>
-          <Row gap={6} style={{ flexWrap: 'wrap' }}>
-            {suggestions.map((s) => (
-              <Tag key={s.name} label={s.name} onPress={onceHere(() => add(s.name, s.category))} />
-            ))}
+    <>
+      <Roof>
+        {shoppers.length > 0 ? (
+          <Row gap={10}>
+            <Avatars
+              members={shoppers.map(({ userId, name }) => ({ id: userId, name, color: memberColor(store, userId) }))}
+              ground={colors.roof}
+            />
+            <Text style={styles.shoppers}>
+              {nameList(shoppers.map((s) => s.name))} {shoppers.length === 1 ? 'is' : 'are'} in the shop too
+            </Text>
+            <View
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: memberColor(store, shoppers[0]!.userId),
+              }}
+            />
           </Row>
-        </View>
-      ) : null}
+        ) : null}
 
-      {items.length === 0 ? (
-        <Text style={[typography.small, { marginTop: spacing.xl }]}>
-          {store.alone
-            ? 'The list is empty.'
-            : 'The list is empty. What you add shows up on everybody’s phone straight away.'}
-        </Text>
-      ) : null}
+        <Field
+          label="Add to the list"
+          placeholder="2 kg tomatoes"
+          value={draft}
+          onChangeText={setDraft}
+          onSubmitEditing={() => add(draft)}
+          returnKeyType="done"
+          maxLength={TEXT_LIMITS.shoppingItems.name}
+        />
+      </Roof>
 
-      {todo.length > 0 ? (
-        <View style={{ marginTop: spacing.lg, borderTopWidth: rules.section, borderTopColor: colors.divider }}>
-          {todo.map((item) => {
-            const by = store.alone ? '' : memberName(store, item.createdBy);
-            const open = opened === item.id;
-            return (
-              <View key={item.id} style={styles.item}>
-                <Findable id={item.id} />
-                <Row gap={spacing.md}>
-                  <TickBox label={item.name} checked={false} onPress={() => toggle(item)} hitSize={44} />
-                  <Pressable
-                    style={{ flex: 1, minWidth: 0, gap: 2 }}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: open }}
-                    onPress={() => setOpened(open ? null : item.id)}
-                    onLongPress={() => remove(item)}
-                  >
-                    <Row style={{ justifyContent: 'space-between' }}>
-                      <Text style={[typography.body, { flexShrink: 1 }]}>{item.name}</Text>
-                      {item.quantity ? <Text style={typography.small}>{item.quantity}</Text> : null}
-                    </Row>
-                    {by ? <Text style={typography.tiny}>added by {by}</Text> : null}
-                  </Pressable>
+      <Body>
+        {suggestions.length > 0 || items.length === 0 || todo.length > 0 ? (
+          <View style={{ gap: spacing.lg }}>
+            {suggestions.length > 0 ? (
+              <View style={{ gap: spacing.sm }}>
+                <Text style={[typography.label, { paddingHorizontal: 2 }]}>Usual suspects</Text>
+                <Row style={{ flexWrap: 'wrap' }}>
+                  {suggestions.map((s) => (
+                    <Tag key={s.name} label={s.name} onPress={onceHere(() => add(s.name, s.category))} />
+                  ))}
                 </Row>
-                {open ? (
-                  <Button
-                    label="Take off the list"
-                    variant="ghost"
-                    onPress={() => remove(item)}
-                    icon={<TrashIcon size={13} color={colors.accent700} />}
-                    style={{ ...styles.remove, marginLeft: 44 + spacing.md }}
-                  />
-                ) : null}
               </View>
-            );
-          })}
-        </View>
-      ) : null}
-
-      {got.length > 0 ? (
-        <View style={{ marginTop: spacing.xl }}>
-          <Row style={{ justifyContent: 'space-between', alignItems: 'baseline', paddingBottom: 6 }}>
-            <Kicker>{`In the trolley (${got.length})`}</Kicker>
-            {spent > 0 ? (
-              <Text style={{ fontFamily: fonts.heading, fontSize: 13, color: colors.text }}>
-                {formatCents(spent, currency)}
-              </Text>
             ) : null}
-          </Row>
-          <Rule />
 
-          {got.map((item) => {
-            const by = store.alone ? '' : memberName(store, item.checkedBy);
-            return (
-              <View key={item.id} style={[styles.itemRow, { alignItems: 'center' }]}>
-                <Findable id={item.id} />
-                <TickBox label={item.name} checked onPress={() => toggle(item)} hitSize={44} />
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={[typography.body, { color: colors.textMuted }]}>{item.name}</Text>
-                  {by ? <Text style={typography.tiny}>{by} got this</Text> : null}
-                </View>
-                <Field
-                  placeholder="0,00"
-                  accessibilityLabel={`Price of ${item.name}`}
-                  keyboardType="decimal-pad"
-                  defaultValue={item.priceCents != null ? amountText(item.priceCents, currency) : ''}
-                  onChangeText={(text) => {
-                    typing.current = { id: item.id, text };
-                  }}
-                  onEndEditing={(e) => savePrice(item.id, e.nativeEvent.text)}
-                  containerStyle={{ marginBottom: 0 }}
-                  style={{ width: 84, minHeight: 36, textAlign: 'right', paddingVertical: 6 }}
-                />
-              </View>
-            );
-          })}
+            {items.length === 0 ? (
+              <Muted>
+                {store.alone
+                  ? 'The list is empty.'
+                  : 'The list is empty. What you add shows up on everybody’s phone straight away.'}
+              </Muted>
+            ) : null}
 
-          <Button
-            label="Finish this shop"
-            block
-            onPress={finishRun}
-            icon={<ArrowRightIcon size={14} color={colors.onAccent} />}
-            style={{ marginTop: spacing.md }}
-          />
-          <Muted style={{ marginTop: spacing.sm }}>
-            Clears what is ticked off the list. What you have bought more than once is suggested the
-            next time.
-          </Muted>
-        </View>
-      ) : null}
-    </View>
+            {todo.length > 0 ? (
+              <Rows>
+                {todo.map((item) => {
+                  const by = store.alone ? '' : memberName(store, item.createdBy);
+                  const open = opened === item.id;
+                  return (
+                    <View key={item.id}>
+                      <Findable id={item.id} />
+                      <View style={rowStyle}>
+                        <TickBox label={item.name} checked={false} onPress={() => toggle(item)} />
+                        <Pressable
+                          style={styles.words}
+                          accessibilityRole="button"
+                          accessibilityLabel={[item.name, item.quantity, by && `added by ${by}`]
+                            .filter(Boolean)
+                            .join(', ')}
+                          accessibilityState={{ expanded: open }}
+                          onPress={() => setOpened(open ? null : item.id)}
+                          onLongPress={() => remove(item)}
+                        >
+                          <Row gap={spacing.md} style={styles.thing}>
+                            <View style={[nameOfThing, { gap: 3 }]}>
+                              <Text style={typography.body}>{item.name}</Text>
+                              {by ? <Text style={typography.tiny}>added by {by}</Text> : null}
+                            </View>
+                            {item.quantity ? <Text style={styles.quantity}>{item.quantity}</Text> : null}
+                          </Row>
+                        </Pressable>
+                      </View>
+                      {open ? (
+                        <View style={styles.details}>
+                          <Button
+                            label="Take off the list"
+                            variant="ghost"
+                            danger
+                            small
+                            onPress={() => remove(item)}
+                            icon={<TrashIcon size={17} color={colors.danger} />}
+                            style={styles.remove}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </Rows>
+            ) : null}
+          </View>
+        ) : null}
+
+        {got.length > 0 ? (
+          <View style={{ gap: spacing.lg }}>
+            <Section
+              title={`In the trolley (${got.length})`}
+              meta={spent > 0 ? <Text style={typography.subheading}>{formatCents(spent, currency)}</Text> : null}
+            >
+              <Rows>
+                {got.map((item) => {
+                  const by = store.alone ? '' : memberName(store, item.checkedBy);
+                  return (
+                    <View key={item.id} style={rowStyle}>
+                      <Findable id={item.id} />
+                      <TickBox label={item.name} checked onPress={() => toggle(item)} />
+                      <Row gap={spacing.md} style={{ flex: 1, flexWrap: 'wrap', rowGap: 6 }}>
+                        <View style={[nameOfThing, { gap: 3 }]}>
+                          <Text style={[typography.body, { color: colors.textMuted }]}>{item.name}</Text>
+                          {by ? <Text style={typography.tiny}>{by} got this</Text> : null}
+                        </View>
+                        <Field
+                          placeholder="0,00"
+                          accessibilityLabel={`Price of ${item.name}`}
+                          keyboardType="decimal-pad"
+                          defaultValue={item.priceCents != null ? amountText(item.priceCents, currency) : ''}
+                          onChangeText={(text) => {
+                            typing.current = { id: item.id, text };
+                          }}
+                          onEndEditing={(e) => savePrice(item.id, e.nativeEvent.text)}
+                          maxFontSizeMultiplier={2}
+                          style={{
+                            width: 84 * priceScale,
+                            minHeight: 44,
+                            paddingVertical: 8,
+                            paddingHorizontal: 12,
+                            borderRadius: radius.md,
+                            textAlign: 'right',
+                            fontFamily: item.priceCents != null ? fonts.bold : fonts.body,
+                          }}
+                        />
+                      </Row>
+                    </View>
+                  );
+                })}
+              </Rows>
+            </Section>
+
+            <View style={{ gap: spacing.sm }}>
+              <Button
+                label="Finish this shop"
+                block
+                onPress={finishRun}
+                icon={<ArrowRightIcon size={20} color={colors.onAccent} />}
+              />
+              <Muted>
+                Clears what is ticked off the list. What you have bought more than once is suggested the
+                next time.
+              </Muted>
+            </View>
+          </View>
+        ) : null}
+      </Body>
+    </>
   );
 }
 
-const styles = {
-  itemRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    gap: spacing.md,
-    paddingVertical: spacing.md,
-    borderBottomWidth: rules.row,
-    borderBottomColor: colors.dividerSoft,
-  },
-  item: {
-    paddingVertical: spacing.md,
-    borderBottomWidth: rules.row,
-    borderBottomColor: colors.dividerSoft,
-  },
-  remove: { minHeight: 32, alignSelf: 'flex-start' as const, marginTop: spacing.xs },
-  strike: {
-    position: 'absolute' as const,
-    left: 0,
-    right: 0,
-    top: '55%' as const,
-    height: 2,
-    backgroundColor: colors.accent,
-  },
-};
+const styles = StyleSheet.create({
+  words: { ...wholeHeight, flex: 1, alignSelf: 'stretch', justifyContent: 'center', gap: 3 },
+  // Below the words, not below the tick box.
+  details: { gap: 14, paddingTop: 4, paddingLeft: 38, paddingBottom: 14 },
+  remove: { alignSelf: 'flex-start' },
+  shoppers: { fontFamily: fonts.semi, fontSize: 15, lineHeight: 20, color: colors.onRoof, flexShrink: 1 },
+  thing: { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 3 },
+  quantity: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 20, color: colors.text, flexShrink: 0 },
+});

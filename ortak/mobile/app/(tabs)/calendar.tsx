@@ -1,15 +1,14 @@
 /**
  * The calendar.
  *
- * Days are sections: a day heading with the date at the right, then one
- * hairline-separated row per plan. Each row is a grid — time, title and, when
- * there is more than one person, the avatar of whoever added it — so the times
- * form a column you can read straight down.
+ * Days are sections: a heading with the date at the right, then a card with one
+ * row per plan. Each row is a grid — time, title and, when there is more than
+ * one person, the avatar of whoever added it — so the times form a column you
+ * can read straight down. What a time stands on has the colour of that person.
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { findFreeSlots, type Interval } from '../../../shared/src/availability.js';
 import { TEXT_LIMITS } from '../../../shared/src/limits.js';
@@ -18,21 +17,26 @@ import { deviceOffset } from '../../../shared/src/localTime.js';
 import type { BusyBlock, EventItem, NoteItem } from '../../../shared/src/types.js';
 import { CopyNotice } from '../../src/calendar/CopyNotice.js';
 import { useBusyTimes } from '../../src/calendar/useBusyTimes.js';
-import { TabHeader } from '../../src/projects/ProjectPill.js';
+import { TabScreen } from '../../src/projects/ProjectPill.js';
 import { describePlan, nameList } from '../../src/projects/words.js';
 import { newPlan, readPlan } from '../../src/store/create.js';
 import { memberColor, memberName, usePlans, useRecords, useStore } from '../../src/store/useStore.js';
 import {
+  Avatar,
+  Body,
   Button,
   Card,
   Field,
-  Kicker,
-  MemberSquare,
   Muted,
+  Roof,
   Row,
-  Rule,
+  Rows,
+  Section,
   Seg,
   TextTabs,
+  pressedStyle,
+  rowStyle,
+  useRoomFor,
 } from '../../src/ui/components.js';
 import { Findable, FindablePage } from '../../src/ui/Findable.js';
 import { FileTextIcon, SearchIcon, TrashIcon, UsersIcon } from '../../src/ui/icons.js';
@@ -40,8 +44,9 @@ import {
   colors,
   clockTime,
   fonts,
+  memberTint,
+  radius,
   relativeDay,
-  rules,
   shortDate,
   spacing,
   typography,
@@ -128,72 +133,71 @@ export default function CalendarScreen() {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
-      <TabHeader title="Calendar" />
+    <TabScreen title="Calendar">
+      <FindablePage>
+        <Roof>
+          <Field
+            label={alone ? 'Add a plan' : 'Add a plan for all of you'}
+            placeholder="dinner friday 8pm @ Trattoria"
+            value={draft}
+            onChangeText={setDraft}
+            onSubmitEditing={addPlan}
+            returnKeyType="done"
+            maxLength={TEXT_LIMITS.events.title}
+            hint={
+              plan
+                ? describePlan(plan)
+                : tapped
+                  ? `What are you doing ${relativeDay(tapped).toLowerCase()} at ${clockTime(tapped)}?`
+                  : text
+                    ? 'And when? Say it like “friday 8pm” or “24.12. 18:00”.'
+                    : 'Type it the way you’d say it — English, Türkçe or Deutsch.'
+            }
+          />
+        </Roof>
 
-      <FindablePage
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-      >
-        <Field
-          label={alone ? 'Add a plan' : 'Add a plan for all of you'}
-          placeholder="dinner friday 8pm @ Trattoria"
-          value={draft}
-          onChangeText={setDraft}
-          onSubmitEditing={addPlan}
-          returnKeyType="done"
-          maxLength={TEXT_LIMITS.events.title}
-          hint={
-            plan
-              ? describePlan(plan)
-              : tapped
-                ? `What are you doing ${relativeDay(tapped).toLowerCase()} at ${clockTime(tapped)}?`
-                : text
-                  ? 'And when? Say it like “friday 8pm” or “24.12. 18:00”.'
-                  : 'Type it the way you’d say it — English, Türkçe or Deutsch.'
-          }
-          containerStyle={{ marginBottom: 0 }}
-        />
+        <Body>
+          {planned || !alone ? (
+            <View style={{ gap: 14 }}>
+              {planned ? <TextTabs tabs={setTabs} value={activeSet} onChange={setActiveSet} /> : null}
 
-        {planned ? <TextTabs tabs={setTabs} value={activeSet} onChange={setActiveSet} /> : null}
-
-        {/* Keyed, so that times found for one project are not booked in another. */}
-        {alone ? null : <FindATime key={projectId} />}
-
-        {days.length === 0 ? (
-          <Text style={[typography.small, { marginTop: spacing.xl }]}>
-            {activeSet === 'all'
-              ? 'Nothing planned yet.'
-              : `Nothing planned under “${activeSet}”. A plan you add above while it is chosen goes here.`}
-          </Text>
-        ) : (
-          days.map(([day, plans]) => (
-            <View key={day} style={{ marginTop: spacing.xl }}>
-              <View style={styles.dayHead}>
-                <Kicker>{day}</Kicker>
-                <Text style={typography.tiny}>{shortDate(plans[0]!.startsAt)}</Text>
-              </View>
-              <Rule />
-              {plans.map((event) => (
-                <EventRow
-                  key={event.id}
-                  event={event}
-                  expanded={expanded === event.id}
-                  onToggle={() => setExpanded(expanded === event.id ? null : event.id)}
-                />
-              ))}
+              {/* Keyed, so that times found for one project are not booked in another. */}
+              {alone ? null : <FindATime key={projectId} />}
             </View>
-          ))
-        )}
+          ) : null}
 
-        <CopyNotice kind="calendar" />
+          {days.length === 0 ? (
+            <Muted>
+              {activeSet === 'all'
+                ? 'Nothing planned yet.'
+                : `Nothing planned under “${activeSet}”. A plan you add above while it is chosen goes here.`}
+            </Muted>
+          ) : (
+            days.map(([day, plans]) => (
+              <Section key={day} title={day} meta={shortDate(plans[0]!.startsAt)}>
+                <Rows>
+                  {plans.map((event) => (
+                    <EventRow
+                      key={event.id}
+                      event={event}
+                      expanded={expanded === event.id}
+                      onToggle={() => setExpanded(expanded === event.id ? null : event.id)}
+                    />
+                  ))}
+                </Rows>
+              </Section>
+            ))
+          )}
+
+          <CopyNotice kind="calendar" />
+        </Body>
       </FindablePage>
-    </SafeAreaView>
+    </TabScreen>
   );
 }
 
-const TIME_WIDTH = 74;
+/** What the hours need: "12:30 PM" where they are written like that, and "All day" everywhere. */
+const TIME_WIDTH = Math.max(46, clockTime(new Date(2026, 0, 1, 12, 30).getTime()).length * 8.4);
 
 function EventRow({
   event,
@@ -205,58 +209,75 @@ function EventRow({
   onToggle: () => void;
 }) {
   const store = useStore();
+  const { fontScale } = useWindowDimensions();
+  const color = memberColor(store, event.createdBy);
+
+  // The hours stop growing at twice their size, and what they stand on with them.
+  const timeScale = Math.min(2, Math.max(1, fontScale));
+  const width = TIME_WIDTH * timeScale + 16;
+  const height = 46 * timeScale;
+  const tile = { minWidth: width, minHeight: height, backgroundColor: memberTint(color) };
+  const beside = useRoomFor(120);
 
   return (
-    <View style={styles.eventRow}>
+    <View>
       <Findable id={event.id} />
       <Pressable
         onPress={onToggle}
-        style={styles.event}
+        style={({ pressed }) => [styles.event, pressed && pressedStyle]}
         accessibilityRole="button"
         accessibilityState={{ expanded }}
       >
-        <View style={{ minWidth: TIME_WIDTH }}>
-          <Text style={styles.timeStart} numberOfLines={1} maxFontSizeMultiplier={2}>
-            {event.allDay ? 'All day' : clockTime(event.startsAt)}
-          </Text>
-          {event.allDay ? null : (
-            <Text style={typography.tiny} numberOfLines={1} maxFontSizeMultiplier={2}>
-              {clockTime(event.endsAt)}
+        <View style={styles.columns}>
+          <View style={[styles.time, tile]}>
+            <Text style={styles.timeStart} numberOfLines={1} maxFontSizeMultiplier={2}>
+              {event.allDay ? 'All day' : clockTime(event.startsAt)}
             </Text>
-          )}
+            {event.allDay ? null : (
+              <Text style={styles.timeEnd} numberOfLines={1} maxFontSizeMultiplier={2}>
+                {clockTime(event.endsAt)}
+              </Text>
+            )}
+          </View>
+
+          <View style={[beside, { justifyContent: 'center', paddingRight: store.alone ? 0 : 40 }]}>
+            <Text style={styles.eventTitle} numberOfLines={expanded ? undefined : 2}>
+              {event.title}
+            </Text>
+            {event.location ? <Text style={styles.place}>{event.location}</Text> : null}
+          </View>
         </View>
 
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text style={styles.eventTitle} numberOfLines={expanded ? undefined : 1}>
-            {event.title}
-          </Text>
-          {event.location ? <Text style={typography.tiny}>{event.location}</Text> : null}
-          {expanded && event.notes ? (
-            <Text style={[typography.body, { marginTop: spacing.sm }]}>{event.notes}</Text>
-          ) : null}
-        </View>
+        {expanded && event.notes ? (
+          <View style={styles.columns}>
+            <View style={{ width }} />
+            <Text style={[typography.body, beside]}>{event.notes}</Text>
+          </View>
+        ) : null}
 
         {store.alone ? null : (
-          <MemberSquare
-            name={memberName(store, event.createdBy)}
-            color={memberColor(store, event.createdBy)}
-            size={20}
-          />
+          <View style={[styles.who, { height }]}>
+            <Avatar name={memberName(store, event.createdBy)} color={color} />
+          </View>
         )}
       </Pressable>
 
       {expanded ? (
-        <View style={{ marginTop: spacing.sm, marginLeft: TIME_WIDTH + spacing.md, alignItems: 'flex-start' }}>
-          <AttachedNotes eventId={event.id} />
-          <Button
-            label={store.alone ? 'Remove this plan' : 'Remove for everyone'}
-            variant="ghost"
-            onPress={() =>
-              askToDelete('Remove this plan?', event.title, () => store.remove('events', event.id), 'Remove')
-            }
-            icon={<TrashIcon size={13} color={colors.accent700} />}
-            style={{ minHeight: 32 }}
-          />
+        <View style={styles.columns}>
+          <View style={{ width }} />
+          <View style={[beside, styles.actions]}>
+            <AttachedNotes eventId={event.id} />
+            <Button
+              label={store.alone ? 'Remove this plan' : 'Remove for everyone'}
+              variant="ghost"
+              danger
+              small
+              onPress={() =>
+                askToDelete('Remove this plan?', event.title, () => store.remove('events', event.id), 'Remove')
+              }
+              icon={<TrashIcon size={17} color={colors.danger} />}
+            />
+          </View>
         </View>
       ) : null}
     </View>
@@ -272,9 +293,9 @@ function AttachedNotes({ eventId }: { eventId: string }) {
       key={note.id}
       label={note.title || 'Untitled'}
       variant="ghost"
+      small
       onPress={() => router.push(`/note/${note.id}`)}
-      icon={<FileTextIcon size={13} color={colors.accent700} />}
-      style={{ minHeight: 32 }}
+      icon={<FileTextIcon size={17} color={colors.accentText} />}
     />
   ));
 }
@@ -282,8 +303,8 @@ function AttachedNotes({ eventId }: { eventId: string }) {
 /**
  * "When can we all do this?" — Fantastical's Openings, read inward.
  *
- * Closed it is a single secondary button; open it is a panel with two segmented
- * controls and a ruled list of proposed times.
+ * Closed it is a single button; open it is a card with two segmented controls,
+ * and below it a list of proposed times.
  */
 function FindATime() {
   const { members, user, upsert } = useStore();
@@ -338,8 +359,7 @@ function FindATime() {
         variant="secondary"
         block
         onPress={() => setOpen(true)}
-        icon={<UsersIcon size={16} color={colors.text} />}
-        style={{ marginTop: spacing.lg }}
+        icon={<UsersIcon size={20} color={colors.onAccentSoft} />}
       />
     );
   }
@@ -350,17 +370,24 @@ function FindATime() {
     .sort((a, b) => Number(b === 'You') - Number(a === 'You'));
 
   return (
-    <Card style={{ marginTop: spacing.lg, gap: 10 }}>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <Text style={typography.subheading}>Find a time for us</Text>
-        <Button label="Close" variant="ghost" onPress={() => setOpen(false)} style={{ minHeight: 32 }} />
-      </Row>
+    <>
+      <Card style={{ gap: 14 }}>
+        <View style={{ gap: 6 }}>
+          <Row gap={spacing.md}>
+            <Text style={[typography.subheading, { flex: 1 }]}>Find a time for us</Text>
+            <Button
+              label="Close"
+              variant="ghost"
+              small
+              onPress={() => setOpen(false)}
+              style={{ marginVertical: -8 }}
+            />
+          </Row>
+          <Muted>Suggests when all of you are free in the next three weeks.</Muted>
+        </View>
 
-      <Text style={typography.small}>Suggests when all of you are free in the next three weeks.</Text>
-
-      <Row gap={spacing.md} style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
-        <View style={{ gap: 4 }}>
-          <Text style={typography.tiny}>How long</Text>
+        <View style={{ gap: 7 }}>
+          <Text style={typography.label}>How long</Text>
           <Seg
             options={[
               { value: '30', label: '30m' },
@@ -372,8 +399,8 @@ function FindATime() {
             onChange={setDuration}
           />
         </View>
-        <View style={{ gap: 4 }}>
-          <Text style={typography.tiny}>When</Text>
+        <View style={{ gap: 7 }}>
+          <Text style={typography.label}>When</Text>
           <Seg
             options={[
               { value: 'evenings', label: 'Evenings' },
@@ -383,82 +410,74 @@ function FindATime() {
             onChange={setWhen}
           />
         </View>
-      </Row>
 
-      <Button label="Search" block onPress={search} icon={<SearchIcon size={14} color={colors.onAccent} />} />
+        <Button
+          label="Search"
+          block
+          onPress={search}
+          icon={<SearchIcon size={20} color={colors.onAccent} />}
+        />
 
-      {silent.length > 0 ? (
-        <Muted>
-          {nameList(silent)} {silent.length === 1 && silent[0] !== 'You' ? 'has' : 'have'} not shared
-          a calendar, so for them only the plans in this project count. It is under Settings → Your
-          calendar.
-        </Muted>
-      ) : null}
+        {silent.length > 0 ? (
+          <Muted>
+            {nameList(silent)} {silent.length === 1 && silent[0] !== 'You' ? 'has' : 'have'} not shared
+            a calendar, so for them only the plans in this project count. It is under Settings → Your
+            calendar.
+          </Muted>
+        ) : null}
+      </Card>
 
       {slots === null ? null : slots.length === 0 ? (
-        <Text style={typography.small}>There is no time in the next three weeks when all of you are free.</Text>
+        <Muted>There is no time in the next three weeks when all of you are free.</Muted>
       ) : (
-        <View>
+        <View style={{ gap: 10 }}>
           <Field
             placeholder="What is it? (optional)"
             value={title}
             onChangeText={setTitle}
             maxLength={TEXT_LIMITS.events.title}
           />
-          {slots.map((slot) => (
-            <Pressable
-              key={slot.startsAt}
-              onPress={() => book(slot)}
-              style={styles.slotRow}
-              accessibilityRole="button"
-            >
-              <Text style={{ fontFamily: fonts.headingSemi, fontSize: 14, color: colors.text }}>
-                {relativeDay(slot.startsAt)}
-              </Text>
-              <Text style={typography.small}>
-                {clockTime(slot.startsAt)}–{clockTime(slot.endsAt)}
-              </Text>
-            </Pressable>
-          ))}
+          <Rows>
+            {slots.map((slot) => (
+              <Pressable
+                key={slot.startsAt}
+                onPress={() => book(slot)}
+                style={({ pressed }) => [styles.slotRow, pressed && pressedStyle]}
+                accessibilityRole="button"
+              >
+                <Text style={styles.eventTitle}>{relativeDay(slot.startsAt)}</Text>
+                <Text style={styles.slotHours}>
+                  {clockTime(slot.startsAt)}–{clockTime(slot.endsAt)}
+                </Text>
+              </Pressable>
+            ))}
+          </Rows>
           <Muted>Tap one to plan it.</Muted>
         </View>
       )}
-    </Card>
+    </>
   );
 }
 
-const styles = {
-  dayHead: {
-    flexDirection: 'row' as const,
-    justifyContent: 'space-between' as const,
-    alignItems: 'baseline' as const,
-    paddingBottom: 6,
+const styles = StyleSheet.create({
+  event: { paddingVertical: 9, gap: 4 },
+  // Stretched, so that a short title stands in the middle of the height of its time.
+  columns: { flexDirection: 'row', flexWrap: 'wrap', alignContent: 'stretch', columnGap: 12, rowGap: 4 },
+  time: {
+    alignSelf: 'flex-start',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
   },
-  eventRow: {
-    paddingVertical: spacing.md,
-    borderBottomWidth: rules.row,
-    borderBottomColor: colors.dividerSoft,
-  },
-  event: { flexDirection: 'row' as const, gap: spacing.md },
-  timeStart: {
-    fontFamily: fonts.headingSemi,
-    fontSize: 13,
-    lineHeight: 17,
-    color: colors.text,
-  },
-  eventTitle: {
-    fontFamily: fonts.headingSemi,
-    fontSize: 15,
-    lineHeight: 20,
-    color: colors.text,
-  },
-  slotRow: {
-    flexDirection: 'row' as const,
-    justifyContent: 'space-between' as const,
-    alignItems: 'center' as const,
-    gap: spacing.md,
-    paddingVertical: 10,
-    borderTopWidth: rules.row,
-    borderTopColor: colors.dividerSoft,
-  },
-};
+  timeStart: { fontFamily: fonts.bold, fontSize: 14.5, lineHeight: 18, color: colors.text },
+  timeEnd: { fontFamily: fonts.body, fontSize: 13, lineHeight: 16, color: colors.text, opacity: 0.85 },
+  eventTitle: { fontFamily: fonts.semi, fontSize: 16.5, lineHeight: 21, color: colors.text },
+  place: { ...typography.small, fontSize: 14, lineHeight: 19 },
+  // Level with the time, even where the words are below it. They leave it 40 at the right.
+  who: { position: 'absolute', top: 9, right: 0, justifyContent: 'center' },
+  actions: { alignItems: 'flex-start', gap: 12, paddingTop: 4, paddingBottom: 14 },
+  slotRow: { ...rowStyle, flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 0 },
+  slotHours: { fontFamily: fonts.semi, fontSize: 15.5, lineHeight: 20, color: colors.accentText },
+});

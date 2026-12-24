@@ -1,7 +1,7 @@
 /**
  * The phone's own calendar and reminders.
  *
- * This is the piece that makes "I write it in Hane, it appears in my calendar"
+ * This is the piece that makes "I write it in Mandalina, it appears in my calendar"
  * true for people on different platforms with different accounts. It works
  * because both systems have one calendar database that every account on the
  * phone feeds into:
@@ -46,7 +46,7 @@ const platform = Platform.OS === 'ios' ? 'ios' : 'android';
 // Permission
 // ---------------------------------------------------------------------------
 
-/** Whether Hane may already use the calendar. Asks nobody. */
+/** Whether Mandalina may already use the calendar. Asks nobody. */
 export async function mayUseCalendar(): Promise<boolean> {
   return (await Calendar.getCalendarPermissionsAsync()).granted;
 }
@@ -73,8 +73,8 @@ export async function askForReminders(): Promise<boolean> {
 /** Said no to once, a phone does not ask again. This is the only way back. */
 function pointToSettings(what: 'calendar' | 'reminders'): void {
   Alert.alert(
-    `Hane may not use your ${what}`,
-    `You can allow it in your phone’s settings, under Hane.`,
+    `Mandalina may not use your ${what}`,
+    `You can allow it in your phone’s settings, under Mandalina.`,
     [
       { text: 'Not now', style: 'cancel' },
       { text: 'Open Settings', onPress: () => void Linking.openSettings() },
@@ -99,10 +99,10 @@ export interface Choice {
 }
 
 /**
- * What Hane remembers a calendar by.
+ * What Mandalina remembers a calendar by.
  *
  * On iOS that is its id, which no other calendar has. Android only numbers
- * them, on every phone anew, and what Hane remembers may have come from another
+ * them, on every phone anew, and what Mandalina remembers may have come from another
  * phone in a backup. So there it has to be the same person's calendar as well.
  */
 const idOf = (calendar: Calendar.Calendar): string =>
@@ -192,15 +192,16 @@ export async function listReminderLists(): Promise<Choice[]> {
 
 /**
  * Written at the end of every entry, so that it is obvious in the calendar
- * where it came from and that changing it there does not change it in Hane.
- * It is also how Hane recognises its own entries.
+ * where it came from and that changing it there does not change it in Mandalina.
+ * It is also how Mandalina recognises its own entries.
  */
-const MARK = '— from Hane';
+const MARK = '— from Mandalina';
 /**
  * Not only at the very end: that is where people type when they add something
- * in their calendar app. Entries made by the first version said "shared in".
+ * in their calendar app. The app used to be called Hane, and entries made by its
+ * first version said "shared in".
  */
-const MARKED = /— (?:shared in|from) Hane/;
+const MARKED = /— (?:from Mandalina|(?:from|shared in) Hane)/;
 
 const withMark = (notes: string | null): string => [notes?.trim(), MARK].filter(Boolean).join('\n\n');
 
@@ -251,12 +252,12 @@ function entryFor(event: EventItem, settings: CalendarSettings): Omit<Partial<Ca
 }
 
 /**
- * An entry that Hane has made, or null if it is not there any more.
+ * An entry that Mandalina has made, or null if it is not there any more.
  *
  * Android numbers entries just like calendars, and on a new phone the numbers
- * Hane remembers belong to other things. So there it has to say that it is
- * Hane's, and still say something of what it should: there may be entries from
- * somebody else's Hane in the same calendar.
+ * Mandalina remembers belong to other things. So there it has to say that it is
+ * Mandalina's, and still say something of what it should: there may be entries from
+ * somebody else's Mandalina in the same calendar.
  */
 async function entryOfOurs(nativeId: string, ...shown: Shown[]): Promise<Calendar.Event | null> {
   const entry = await Calendar.getEventAsync(nativeId).catch(() => null);
@@ -360,7 +361,7 @@ function reminderFor(task: TaskItem): Calendar.Reminder {
  * Apple Reminders, for to-dos.
  *
  * Apple Notes cannot be written to by other apps, but Reminders can, and with it
- * come Siri, the widgets and the watch. One way only: Hane stays the original,
+ * come Siri, the widgets and the watch. One way only: Mandalina stays the original,
  * because merging two lists that each have their own edits and deletions is a
  * much bigger promise than it looks. Android has nothing like it to write to.
  */

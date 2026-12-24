@@ -2,7 +2,7 @@
  * Where shared projects are kept.
  *
  * Decided when the app is built (see app.config.js) and never asked for: no one
- * using Hane should have to know that there is such a thing as a server. A
+ * using Mandalina should have to know that there is such a thing as a server. A
  * build without an address is a complete app for one person; it just cannot
  * invite anybody.
  */

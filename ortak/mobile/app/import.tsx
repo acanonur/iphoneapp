@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Platform, ScrollView, Text, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
@@ -22,15 +22,15 @@ import { ApiError } from '../../shared/src/client.js';
 import { TEXT_LIMITS } from '../../shared/src/limits.js';
 import { count, explain } from '../src/projects/words.js';
 import { projects, useStore } from '../src/store/useStore.js';
-import { Button, Card, Field, Tag, Muted, Row } from '../src/ui/components.js';
-import { colors, relativeDay, shortDateTime, spacing, typography } from '../src/ui/theme.js';
+import { Button, Card, Field, Heading, Tag, Muted, Row, Screen, Section } from '../src/ui/components.js';
+import { colors, fonts, relativeDay, shortDateTime, spacing, typography } from '../src/ui/theme.js';
 
 export default function ImportScreen() {
   const archive = useStore((s) => projects.archive(s.project.id));
   const projectName = useStore((s) => s.project.name);
   const router = useRouter();
   const navigation = useNavigation();
-  // Set when a chat export was shared into Hane rather than picked by hand.
+  // Set when a chat export was shared into Mandalina rather than picked by hand.
   const { fileUri, fileName } = useLocalSearchParams<{ fileUri?: string; fileName?: string }>();
 
   const [file, setFile] = useState<{ name: string; content: string } | null>(null);
@@ -68,7 +68,7 @@ export default function ImportScreen() {
     [archive],
   );
 
-  // Opened by sharing an export into Hane: skip straight to the preview.
+  // Opened by sharing an export into Mandalina: skip straight to the preview.
   useEffect(() => {
     if (!fileUri) return;
     void loadFile(fileUri, fileName || 'WhatsApp Chat.txt');
@@ -147,34 +147,31 @@ export default function ImportScreen() {
   }
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.bg }}
-      contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2 }}
-      automaticallyAdjustKeyboardInsets
-    >
+    <Screen scroll>
       <Card>
-        <Text style={[typography.subheading, { marginBottom: spacing.sm }]}>How to get the file</Text>
+        <Heading>How to get the file</Heading>
         <Text style={typography.small}>
           1. Open the chat in WhatsApp{'\n'}
           2. Tap the contact or group name{'\n'}
-          3. Scroll down to <Text style={{ color: colors.text }}>Export chat</Text>{'\n'}
-          4. Choose <Text style={{ color: colors.text }}>Without media</Text>{'\n'}
+          3. Scroll down to <Text style={styles.toTap}>Export chat</Text>{'\n'}
+          4. Choose <Text style={styles.toTap}>Without media</Text>{'\n'}
           5.{' '}
           {Platform.OS === 'ios'
             ? 'Choose Save to Files. In Files, tap the zip to unpack it, then pick the _chat.txt inside it below'
-            : 'Share it into Hane, or save it and pick it below'}
+            : 'Share it into Mandalina, or save it and pick it below'}
         </Text>
       </Card>
 
       <Button
         label={file ? 'Choose a different file' : 'Choose export file'}
+        variant={preview ? 'secondary' : 'primary'}
+        block
         onPress={() => void pickFile()}
         busy={busy && !preview}
-        style={{ marginTop: spacing.md }}
       />
 
       {preview ? (
-        <View style={{ marginTop: spacing.lg }}>
+        <>
           {/* What an iPhone exports is always called “_chat.txt”. */}
           <Field
             label="What this chat is called"
@@ -184,8 +181,8 @@ export default function ImportScreen() {
             maxLength={TEXT_LIMITS.archiveMessages.chatName}
           />
 
-          <Card>
-            <Text style={typography.body}>{count(preview.messageCount, 'message')}</Text>
+          <Card style={{ gap: 2 }}>
+            <Text style={typography.subheading}>{count(preview.messageCount, 'message')}</Text>
             <Muted>
               {preview.firstAt ? relativeDay(preview.firstAt) : '?'} –{' '}
               {preview.lastAt ? relativeDay(preview.lastAt) : '?'}
@@ -194,15 +191,13 @@ export default function ImportScreen() {
           </Card>
 
           {preview.dateOrderAmbiguous ? (
-            <Card style={{ borderColor: colors.accent }}>
-              <Text style={[typography.body, { marginBottom: spacing.sm }]}>
-                Which way round are the dates?
-              </Text>
+            <Card style={styles.question}>
+              <Text style={typography.subheading}>Which way round are the dates?</Text>
               <Muted>
                 Every date in this export works either way, so it can’t be worked out from the file.
                 Check the first message below against what you remember.
               </Muted>
-              <Row style={{ marginTop: spacing.md, flexWrap: 'wrap' }}>
+              <Row style={{ marginTop: spacing.sm, flexWrap: 'wrap' }}>
                 <Tag
                   label="Day first (05.08 = 5 Aug)"
                   selected={dateOrder === 'dmy'}
@@ -225,36 +220,50 @@ export default function ImportScreen() {
             </Card>
           ) : null}
 
-          <Text style={[typography.subheading, { marginTop: spacing.md, marginBottom: spacing.sm }]}>
-            First few messages
-          </Text>
-          {preview.sample.map((message, index) => (
-            <Card key={index}>
-              <Row style={{ justifyContent: 'space-between' }}>
-                <Text style={typography.small}>{message.author ?? 'WhatsApp'}</Text>
-                <Text style={typography.tiny}>
-                  {shortDateTime(message.sentAt)}
-                </Text>
-              </Row>
-              <Text style={typography.body} numberOfLines={3}>
-                {message.body}
-              </Text>
-            </Card>
-          ))}
+          {/* As far below the cards as a heading is everywhere else. */}
+          <View style={{ paddingTop: spacing.section - spacing.lg }}>
+            <Section title="First few messages">
+              <View style={{ gap: 6 }}>
+                {preview.sample.map((message, index) => (
+                  <Card key={index} style={styles.message}>
+                    <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                      <Text style={[typography.tiny, styles.author]}>{message.author ?? 'WhatsApp'}</Text>
+                      <Text style={typography.tiny}>{shortDateTime(message.sentAt)}</Text>
+                    </Row>
+                    <Text style={typography.body} numberOfLines={3}>
+                      {message.body}
+                    </Text>
+                  </Card>
+                ))}
+              </View>
+            </Section>
+          </View>
 
-          <Button
-            label={`Import ${count(preview.messageCount, 'message')}`}
-            onPress={() => void confirmImport()}
-            busy={busy}
-            style={{ marginTop: spacing.md }}
-          />
-          <Muted>
-            {archive.place === 'phone'
-              ? 'It is kept on this phone, where nobody else can read it.'
-              : `It is kept on your server, where everyone in ${projectName} can read it.`}
-          </Muted>
-        </View>
+          <View style={{ gap: spacing.sm }}>
+            <Button
+              label={`Import ${count(preview.messageCount, 'message')}`}
+              block
+              onPress={() => void confirmImport()}
+              busy={busy}
+            />
+            <Muted>
+              {archive.place === 'phone'
+                ? 'It is kept on this phone, where nobody else can read it.'
+                : `It is kept on your server, where everyone in ${projectName} can read it.`}
+            </Muted>
+          </View>
+        </>
       ) : null}
-    </ScrollView>
+    </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  // It has to be answered. Its words stay where those of the other cards are.
+  question: { padding: spacing.lg - 2, borderWidth: 2, borderColor: colors.accentText },
+  /** The words to look for in WhatsApp. */
+  toTap: { fontFamily: fonts.semi, color: colors.text },
+  // As they look in the chat itself.
+  message: { paddingVertical: 12, paddingHorizontal: 14, gap: 2 },
+  author: { flexShrink: 1, fontFamily: fonts.semi, color: colors.text },
+});

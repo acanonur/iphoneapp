@@ -12,7 +12,7 @@ import { useRouter } from 'expo-router';
 import { MOVE_GROUPS, countMovable, type MoveGroup } from '../../shared/src/transfer.js';
 import { count, explain } from '../src/projects/words.js';
 import { projects, useStore } from '../src/store/useStore.js';
-import { Button, Card, Divider, Field, Muted, Row, Screen, TickBox } from '../src/ui/components.js';
+import { Button, Field, Muted, Rows, Screen, Section, TickBox, rowStyle } from '../src/ui/components.js';
 import { spacing, typography } from '../src/ui/theme.js';
 import { useBusy } from '../src/util/useBusy.js';
 
@@ -54,56 +54,57 @@ export default function StartScreen() {
   }
 
   return (
-    <Screen scroll>
-      <Field
-        label="What is it for?"
-        placeholder="Home, a trip, a wedding…"
-        value={name}
-        onChangeText={setName}
-        // With something to bring along, there is still a question to answer below.
-        onSubmitEditing={offered.length > 0 ? undefined : start}
-        returnKeyType="done"
-        maxLength={100}
-        autoFocus
-      />
-
+    <Screen
+      scroll
+      gap={spacing.section}
+      roof={
+        <Field
+          label="What is it for?"
+          placeholder="Home, a trip, a wedding…"
+          value={name}
+          onChangeText={setName}
+          // With something to bring along, there is still a question to answer below.
+          onSubmitEditing={offered.length > 0 ? undefined : start}
+          returnKeyType="done"
+          maxLength={100}
+          autoFocus
+        />
+      }
+    >
       {offered.length > 0 ? (
-        <View style={{ marginTop: spacing.sm }}>
-          <Text style={[typography.subheading, { marginBottom: spacing.xs }]}>Bring something along?</Text>
-          <Muted style={{ marginBottom: spacing.sm }}>
+        <Section title="Bring something along?">
+          <Muted>
             What you tick moves here from Personal. The rest stays where only you can see it.
           </Muted>
-          <Card style={{ paddingVertical: spacing.xs }}>
-            {offered.map((group, index) => (
-              <View key={group}>
-                {index > 0 ? <Divider style={{ marginVertical: 0 }} /> : null}
-                <Pressable
-                  onPress={() => toggle(group)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: bring.includes(group) }}
-                  style={{ paddingVertical: spacing.sm }}
-                >
-                  <Row gap={spacing.md}>
-                    <View aria-hidden>
-                      <TickBox
-                        label={count(counts![group], ...WHAT[group])}
-                        checked={bring.includes(group)}
-                        onPress={() => toggle(group)}
-                      />
-                    </View>
-                    <Text style={[typography.body, { flex: 1 }]}>{count(counts![group], ...WHAT[group])}</Text>
-                  </Row>
-                </Pressable>
-              </View>
+          <Rows>
+            {offered.map((group) => (
+              <Pressable
+                key={group}
+                onPress={() => toggle(group)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: bring.includes(group) }}
+                style={rowStyle}
+              >
+                <View aria-hidden>
+                  <TickBox
+                    label={count(counts![group], ...WHAT[group])}
+                    checked={bring.includes(group)}
+                    onPress={() => toggle(group)}
+                  />
+                </View>
+                <Text style={[typography.body, { flex: 1 }]}>{count(counts![group], ...WHAT[group])}</Text>
+              </Pressable>
             ))}
-          </Card>
-        </View>
+          </Rows>
+        </Section>
       ) : null}
 
-      <Button label="Start" block disabled={!name.trim()} onPress={start} style={{ marginTop: spacing.lg }} />
-      <Muted style={{ marginTop: spacing.sm }}>
-        It is only on this phone until you invite somebody, which you can do at any time.
-      </Muted>
+      <View style={{ gap: spacing.lg }}>
+        <Button label="Start" block disabled={!name.trim()} onPress={start} />
+        <Muted>
+          It is only on this phone until you invite somebody, which you can do at any time.
+        </Muted>
+      </View>
     </Screen>
   );
 }
