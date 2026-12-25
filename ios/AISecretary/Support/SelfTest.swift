@@ -319,6 +319,11 @@ final class SelfTest {
         )
         guard server.isConnected else { return }
         check(
+            "finds its key again the next time it is opened",
+            ServerStore().endpoint.accessKey == firstKey,
+            "without it, every start would make a new user of the same person"
+        )
+        check(
             "knows what may be used this month",
             server.session?.usage?.calls == ServerUsage.Count(used: 0, limit: 10)
                 && server.session?.usage?.resetDate != nil && server.session?.canDelete == true

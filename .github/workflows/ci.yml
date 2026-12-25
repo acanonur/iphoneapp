@@ -78,6 +78,8 @@ jobs:
         run: |
           for file in AISecretary/*.lproj/*.strings; do plutil -lint "$file"; done
 
+      # Signed "to run locally", as Xcode does on anybody's Mac. An app with no
+      # signature at all has no Keychain, and forgets its server's key at once.
       - name: Build for the simulator
         working-directory: ios
         run: |
@@ -89,7 +91,7 @@ jobs:
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=- \
             build 2>&1 | tee "$RUNNER_TEMP/build.log" | xcbeautify --quiet --renderer github-actions
 
       # What is uploaded to the App Store is the Release build for a real
