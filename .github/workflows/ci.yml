@@ -43,6 +43,8 @@ jobs:
         working-directory: backend
       - name: Every string in the app is translated
         run: python3 ios/scripts/check-strings.py
+      - name: The server for everybody starts the way the guide says
+        run: .github/scripts/try-container.sh
 
   ios:
     name: iOS build (${{ matrix.name }})

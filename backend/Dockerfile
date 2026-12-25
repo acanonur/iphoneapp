@@ -25,4 +25,6 @@ ENV HOST=0.0.0.0 \
 RUN mkdir -p /data
 EXPOSE 8787
 
-CMD ["npx", "tsx", "--disable-warning=ExperimentalWarning", "src/index.ts"]
+# Started directly, with nothing in front of it: only then does the server hear
+# that it is to stop, and can end the calls that are going on.
+CMD ["node", "--disable-warning=ExperimentalWarning", "--import", "tsx", "src/index.ts"]
