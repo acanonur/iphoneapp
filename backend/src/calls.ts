@@ -20,7 +20,7 @@ import {
   summarizeAnsweredCall,
   summarizeCall,
 } from './summarizer.js';
-import { newTask } from './tasks.js';
+import { isPracticeCall, newTask } from './tasks.js';
 import { linesToText, spokenLength, tidyLines } from './transcript.js';
 import {
   ACTIVE_CALL_STATUSES,
@@ -248,7 +248,8 @@ export class CallEngine {
         return;
       }
 
-      if (this.claude && task.lines.length > 0) {
+      // A practice call brings its report along; asking Claude would cost.
+      if (this.claude && task.lines.length > 0 && !isPracticeCall(task)) {
         if (inbound) {
           const note = await summarizeAnsweredCall(this.claude, task);
           if (note) {

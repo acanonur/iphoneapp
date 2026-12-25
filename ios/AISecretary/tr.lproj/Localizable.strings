@@ -147,6 +147,10 @@
 "Add a photo of the document" = "Belgenin fotoğrafını ekle";
 "Document read · %d characters" = "Belge okundu · %d karakter";
 "Use an example brief" = "Örnek bir görev kullan";
+"Try a practice call" = "Bir deneme araması yap";
+"Practice call" = "Deneme araması";
+"Nobody is rung: Yaver acts out an example, so that you can see how a call goes. It does not count as one of your calls." = "Kimse aranmaz: Yaver, bir aramanın nasıl geçtiğini görmeniz için bir örnek canlandırır. Bu, aramalarınızdan sayılmaz.";
+"Start the practice call" = "Deneme aramasını başlat";
 "Yaver says at once that it is an AI calling on your behalf. This disclosure is required by law and cannot be turned off." = "Yaver, sizin adınıza arayan bir yapay zekâ olduğunu en başta söyler. Bu bilgilendirme yasal bir zorunluluktur ve kapatılamaz.";
 "Place the call" = "Aramayı başlat";
 "Send to Yaver" = "Yaver’e gönder";

@@ -61,7 +61,7 @@ struct LiveCallView: View {
                             if task.simulated {
                                 Notice(
                                     title: L("Simulated call"),
-                                    message: model.server.isForEverybody
+                                    message: model.server.isForEverybody || !model.server.isSimulated
                                         ? L("No real phone call is being made. This shows what a call looks like.")
                                         : L("No real phone call is being made. This shows what a call looks like; real calls need a phone service on your server.")
                                 )

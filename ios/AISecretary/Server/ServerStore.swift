@@ -89,6 +89,9 @@ struct ServerSession: Decodable, Equatable {
     var maxCallMinutes: Double?
     var maxCallsPerDay: Int?
     var callsToday: Int?
+    /// A number that belongs to nobody: a call to it is acted out by the
+    /// server, to show what one is like.
+    var practiceNumber: String?
     /// What this user has had this month, and may have.
     var usage: ServerUsage?
     /// After how many days a finished task is deleted by itself.
@@ -100,7 +103,7 @@ struct ServerSession: Decodable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case provider, callRecord, simulated, ready, reports, canAnswerCalls, answerNumber, reachable
-        case allowedCountryPrefixes, maxCallMinutes, maxCallsPerDay, callsToday
+        case allowedCountryPrefixes, maxCallMinutes, maxCallsPerDay, callsToday, practiceNumber
         case usage, keepDays, canDelete, addresses, profile
     }
 
@@ -121,6 +124,7 @@ struct ServerSession: Decodable, Equatable {
         maxCallMinutes = try values.decodeIfPresent(Double.self, forKey: .maxCallMinutes)
         maxCallsPerDay = try values.decodeIfPresent(Int.self, forKey: .maxCallsPerDay)
         callsToday = try values.decodeIfPresent(Int.self, forKey: .callsToday)
+        practiceNumber = try values.decodeIfPresent(String.self, forKey: .practiceNumber)
         usage = try values.decodeIfPresent(ServerUsage.self, forKey: .usage)
         keepDays = try values.decodeIfPresent(Int.self, forKey: .keepDays)
         canDelete = try values.decodeIfPresent(Bool.self, forKey: .canDelete) ?? false
@@ -244,6 +248,11 @@ final class ServerStore {
     /// for another one — and can go back to that.
     var hasLeftSharedServer: Bool { builtFor != nil && place == .own }
     var isSimulated: Bool { session?.simulated ?? health?.simulated ?? true }
+    /// Whether a call to this number rings nobody, even where calls are real.
+    func isPractice(_ number: String?) -> Bool {
+        guard let practice = session?.practiceNumber else { return false }
+        return number == practice
+    }
     var isOutdated: Bool { health.map { !$0.isCurrent } ?? false }
     var serverName: String { health?.name ?? baseURL.host() ?? "" }
     /// What becomes of the words spoken on a call that goes through this

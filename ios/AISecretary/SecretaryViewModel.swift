@@ -147,10 +147,12 @@ final class SecretaryViewModel {
     /// change behind the app's back: a server that has begun to place real
     /// calls must not pass for a simulation. So it is asked first — and a task
     /// nobody can say this about is not sent.
-    func consentMissing(for kind: TaskKind) async throws -> [AIService] {
+    func consentMissing(for kind: TaskKind, to number: String? = nil) async throws -> [AIService] {
         if !(await server.refreshSession()) {
             guard await server.connect() else { throw NotConnected(trouble: server.trouble) }
         }
+        // A practice call is acted out by the server itself.
+        if server.isPractice(number) { return [] }
         return AIConsent.missing(for: kind, server: server)
     }
 

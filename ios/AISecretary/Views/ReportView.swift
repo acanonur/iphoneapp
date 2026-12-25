@@ -285,7 +285,7 @@ struct ReportView: View {
         Task {
             defer { isRetrying = false }
             do {
-                let missing = try await model.consentMissing(for: .call)
+                let missing = try await model.consentMissing(for: .call, to: task.phoneNumber)
                 guard missing.isEmpty else {
                     consentAsked = missing
                     return

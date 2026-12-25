@@ -54,7 +54,8 @@ struct BriefView: View {
         L("Call my dentist and book a check-up appointment for next week, mornings preferred.")
     }
 
-    private static let examplePhone = "+49 30 1234567"
+    /// A number nobody has: Berlin keeps some free for films.
+    private static let examplePhone = "+49 30 23125042"
 
     init(
         kind: TaskKind,
@@ -77,6 +78,10 @@ struct BriefView: View {
 
     private var isCall: Bool { briefType == .call }
 
+    /// The server acts this call out: nobody is rung, whatever it does with
+    /// other numbers.
+    private var isPractice: Bool { isCall && model.server.isPractice(normalizedPhone) }
+
     /// A letter, message or form is worked on by Claude on the server. Where
     /// the server has no key for it, say so before anything is typed.
     private var writerMissing: Bool {
@@ -90,7 +95,7 @@ struct BriefView: View {
     /// A real call says at once on whose behalf the AI is calling — never for
     /// "a client" nobody can name. The name is set once, in Settings.
     private var nameMissing: Bool {
-        isCall && model.server.isConnected && !model.server.isSimulated
+        isCall && !isPractice && model.server.isConnected && !model.server.isSimulated
             && Self.cleanName(userName) == nil
     }
 
@@ -98,7 +103,7 @@ struct BriefView: View {
     /// typed: this month's share of the server for everybody is used up, or it
     /// is not ready yet. Known before anything is typed, so it is said before.
     private var pause: (title: String, message: String)? {
-        guard model.server.isConnected, let session = model.server.session else { return nil }
+        guard !isPractice, model.server.isConnected, let session = model.server.session else { return nil }
         if isCall, !session.ready {
             return (
                 L("Yaver cannot place calls right now."),
@@ -123,7 +128,7 @@ struct BriefView: View {
 
     /// How much of the month is left, while there is something left.
     private var usageLine: String? {
-        guard pause == nil, model.server.isConnected, let usage = model.server.session?.usage else {
+        guard !isPractice, pause == nil, model.server.isConnected, let usage = model.server.session?.usage else {
             return nil
         }
         switch briefType {
@@ -201,7 +206,7 @@ struct BriefView: View {
 
     /// Why the number cannot be called, if the server would refuse it.
     private var phoneProblem: String? {
-        guard isCall, !phone.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        guard isCall, !isPractice, !phone.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         guard normalizedPhone.hasPrefix("+") else {
             return L("Write the number with its country code in place of the first 0 — for example +49 for Germany or +90 for Türkiye.")
         }
@@ -264,6 +269,12 @@ struct BriefView: View {
                             message: model.server.isForEverybody
                                 ? L("No real phone call is made for now. You can try everything.")
                                 : L("Your server is not connected to a phone service yet, so this call will be acted out, not placed.")
+                        )
+                    }
+                    if isPractice, !model.server.isSimulated {
+                        Notice(
+                            title: L("Practice call"),
+                            message: L("Nobody is rung: Yaver acts out an example, so that you can see how a call goes. It does not count as one of your calls.")
                         )
                     }
                     exampleButton
@@ -493,17 +504,22 @@ struct BriefView: View {
             : Lf("Document read · %d characters", documentText.count)
     }
 
+    /// Calls are real here, but there is one that rings nobody.
+    private var offersPractice: Bool {
+        !model.server.isSimulated && model.server.session?.practiceNumber != nil
+    }
+
     private var exampleButton: some View {
         Button {
             briefType = .call
             goal = Self.exampleGoal
-            // A made-up number is right for a simulated call. A server that
-            // places real calls would ring whoever has it: then the number is
-            // left for the user to type.
+            // The example goes to a number nobody has: the server acts the
+            // call out. One that does not know that number, and places real
+            // calls, would dial it: then it is left for the user to type.
             let simulated = model.server.session?.simulated ?? model.server.health?.simulated ?? false
-            phone = simulated ? Self.examplePhone : ""
+            phone = simulated || model.server.session?.practiceNumber != nil ? Self.examplePhone : ""
         } label: {
-            Text(L("Use an example brief"))
+            Text(offersPractice ? L("Try a practice call") : L("Use an example brief"))
         }
         .buttonStyle(ModernistButtonStyle(variant: .ghost))
         .padding(.top, -8)
@@ -532,7 +548,8 @@ struct BriefView: View {
     // MARK: - Submitting
 
     private var submitLabel: String {
-        isCall ? L("Place the call") : L("Send to Yaver")
+        if isPractice, !model.server.isSimulated { return L("Start the practice call") }
+        return isCall ? L("Place the call") : L("Send to Yaver")
     }
 
     /// The design gives the call its phone glyph and the document kinds an
@@ -548,7 +565,9 @@ struct BriefView: View {
         Task {
             defer { isSubmitting = false }
             do {
-                let missing = try await model.consentMissing(for: briefType)
+                let missing = try await model.consentMissing(
+                    for: briefType, to: isCall ? normalizedPhone : nil
+                )
                 guard missing.isEmpty else {
                     consentAsked = missing
                     return

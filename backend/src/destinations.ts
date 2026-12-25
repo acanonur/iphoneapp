@@ -40,6 +40,20 @@ export const DEFAULT_BLOCKED_PREFIXES = [
   '+1911',
 ];
 
+/**
+ * Berlin numbers that belong to nobody and never will: the Bundesnetzagentur
+ * keeps them free for films ("drama numbers"). A call to one of them is acted
+ * out by the server, never dialled - so the app can be tried, and be shown to
+ * Apple, without ringing anybody.
+ */
+export const PRACTICE_PREFIX = '+493023125';
+/** The one of them the app offers. */
+export const PRACTICE_NUMBER = `${PRACTICE_PREFIX}042`;
+
+export function isPracticeNumber(number: string | null): boolean {
+  return number !== null && number.startsWith(PRACTICE_PREFIX) && number.length === PRACTICE_NUMBER.length;
+}
+
 export type Refusal = 'country' | 'special';
 
 /**

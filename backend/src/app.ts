@@ -11,7 +11,7 @@ import type { ClaudeSettings } from './claude.js';
 import { nextWithinHours, withinHours } from './clock.js';
 import { keyRequired, type Config } from './config.js';
 import { TaskStore } from './db.js';
-import { refusalFor } from './destinations.js';
+import { PRACTICE_NUMBER, isPracticeNumber, refusalFor } from './destinations.js';
 import { computerName, lanUrls } from './discovery.js';
 import {
   isDocumentKind,
@@ -54,7 +54,7 @@ import { NotPlaced } from './relay/line.js';
 import { openRelayDoor } from './relay/socket.js';
 import { verifyRetellSignature } from './retell-signature.js';
 import { screenCall } from './screening.js';
-import { newTask } from './tasks.js';
+import { isPracticeCall, newTask } from './tasks.js';
 import {
   TASK_KINDS,
   isLanguage,
@@ -271,6 +271,8 @@ function sharedProgressLine(task: SecretaryTask, allowance: Allowance): string |
         return null;
     }
   }
+  // Nobody is rung, and nothing is spent.
+  if (isPracticeCall(task)) return task.status === 'dialing' ? `${who}practice call` : null;
   switch (task.status) {
     case 'dialing':
       return `${who}calling ${maskedNumber(task.phoneNumber)}${task.simulated ? ' (simulated)' : ''}`;
@@ -417,7 +419,9 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       error: (message) => fastify.log.error(forLog(message)),
     },
     onProgress: (task) => tellProgress(task),
-    onCallOver: (task, seconds) => allowance?.callEnded(task, seconds),
+    onCallOver: (task, seconds) => {
+      if (!isPracticeCall(task)) allowance?.callEnded(task, seconds);
+    },
   });
   function tellProgress(task: SecretaryTask): void {
     const line = allowance ? sharedProgressLine(task, allowance) : progressLine(task);
@@ -497,7 +501,12 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
    */
   const callRecord: CallRecord =
     relay || (provider.simulated && config.hosted) ? 'written' : 'recorded';
-  if (mock) mock.callRecord = callRecord;
+  /** Acts out the calls that are not dialled: all of them while calls are simulated, else practice calls. */
+  const actor = mock ?? new MockProvider(engine.applyUpdate, config.mockPace, options.mockTimings);
+  actor.callRecord = callRecord;
+  /** Who places this call, and can end it. */
+  const carrierOf = (task: SecretaryTask): CallProvider =>
+    task.simulated && !provider.simulated ? actor : provider;
   if (retell) {
     engine.useRetell(retell);
     engine.startPolling();
@@ -858,6 +867,8 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       // What all users of a shared server do together is not a user's business.
       maxCallsPerDay: allowance ? 0 : config.maxCallsPerDay,
       callsToday: allowance || provider.simulated ? 0 : callsLast24Hours(),
+      /** A number that belongs to nobody: a call to it is acted out, not dialled. */
+      practiceNumber: PRACTICE_NUMBER,
       /** What this user has had this month, and may have. */
       ...(allowance ? { usage: allowance.usage(deviceId), keepDays: config.hosted!.keepDays } : {}),
       /** Tasks, and everything else of this owner, can be deleted from the app. */
@@ -999,6 +1010,63 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     return null;
   }
 
+  /** Why this number is not rung for this name, whoever asks, or null if it may be. */
+  function refuseNumber(
+    number: string,
+    userName: string | null,
+  ): (Refusal & { allowed?: string[] }) | null {
+    const refusal = refusalFor(
+      number,
+      config.allowedCountryPrefixes,
+      config.blockedPrefixes,
+      config.alwaysBlockedPrefixes,
+    );
+    if (refusal === 'country') {
+      return {
+        status: 400,
+        code: 'destination_not_allowed',
+        error: `Destination not allowed. Allowed country prefixes: ${config.allowedCountryPrefixes.join(', ')}`,
+        allowed: config.allowedCountryPrefixes,
+      };
+    }
+    if (refusal === 'special') {
+      return {
+        status: 400,
+        code: 'number_not_allowed',
+        error:
+          'This is a premium-rate, special or emergency number, or one charged as an international call. The server does not dial those.',
+      };
+    }
+    if (provider.simulated) return null;
+    if (store.refusesCalls(number)) {
+      return {
+        status: 400,
+        code: 'number_not_allowed',
+        error: 'Whoever has this number has asked not to be called by this server again',
+      };
+    }
+    const now = options.now?.() ?? new Date();
+    const hours = config.callingHours;
+    if (hours && !withinHours(number, hours, now)) {
+      return {
+        status: 400,
+        code: 'outside_hours',
+        error: `Calls are placed between ${hours.from}:00 and ${hours.until}:00, by the clock of the place that is called`,
+        resetsAt: nextWithinHours(number, hours, now).toISOString(),
+      };
+    }
+    // A real call says at once on whose behalf the AI is calling. Nobody
+    // should be rung by an AI for "a client" they cannot name.
+    if (!userName) {
+      return {
+        status: 400,
+        code: 'name_required',
+        error: 'A real call needs the name of the person it is made for (userName)',
+      };
+    }
+    return null;
+  }
+
   /**
    * Creates any kind of task. Calls go straight to the voice provider;
    * everything else is queued for the document worker.
@@ -1017,6 +1085,9 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     /** Only what is written needs a text to go by. */
     const written = isDocumentKind(kind) && kind !== 'followup';
 
+    /** Rings nobody, so none of the rules for real calls apply. */
+    const practice = kind === 'call' && isPracticeNumber(body.phoneNumber ?? null);
+
     const full = allowance?.refuseTask(deviceId);
     if (full) return refuse(reply, full);
 
@@ -1027,52 +1098,11 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
           .code(400)
           .send({ error: 'A phone call needs a phoneNumber', code: 'number_required' });
       }
-      const refusal = refusalFor(
-        number,
-        config.allowedCountryPrefixes,
-        config.blockedPrefixes,
-        config.alwaysBlockedPrefixes,
-      );
-      if (refusal === 'country') {
-        return reply.code(400).send({
-          error: `Destination not allowed. Allowed country prefixes: ${config.allowedCountryPrefixes.join(', ')}`,
-          code: 'destination_not_allowed',
-          allowed: config.allowedCountryPrefixes,
-        });
-      }
-      if (refusal === 'special') {
-        return reply.code(400).send({
-          error:
-            'This is a premium-rate, special or emergency number, or one charged as an international call. The server does not dial those.',
-          code: 'number_not_allowed',
-        });
-      }
-      if (!provider.simulated) {
-        if (store.refusesCalls(number)) {
-          return reply.code(400).send({
-            error: 'Whoever has this number has asked not to be called by this server again',
-            code: 'number_not_allowed',
-          });
-        }
-        const now = options.now?.() ?? new Date();
-        const hours = config.callingHours;
-        if (hours && !withinHours(number, hours, now)) {
-          return reply.code(400).send({
-            error: `Calls are placed between ${hours.from}:00 and ${hours.until}:00, by the clock of the place that is called`,
-            code: 'outside_hours',
-            resetsAt: nextWithinHours(number, hours, now).toISOString(),
-          });
-        }
-      }
-      // A real call says at once on whose behalf the AI is calling. Nobody
-      // should be rung by an AI for "a client" they cannot name.
-      if (!provider.simulated && !userName) {
-        return reply.code(400).send({
-          error: 'A real call needs the name of the person it is made for (userName)',
-          code: 'name_required',
-        });
-      }
-      if (allowance) {
+      const refused = practice ? allowance?.refusePractice(deviceId) : refuseNumber(number, userName);
+      if (refused) return refuse(reply, refused);
+      if (practice) {
+        allowance?.practiceStarts(deviceId);
+      } else if (allowance) {
         const refused =
           (await refuseSharedCall(deviceId, number, { goal, userName, language })) ??
           // Checking took a moment, and another request of the same user may
@@ -1107,13 +1137,13 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       summaryLanguage: body.summaryLanguage ?? 'en',
       userName,
       status: kind === 'reminder' ? 'scheduled' : 'queued',
-      simulated: kind === 'call' && provider.simulated,
+      simulated: practice || (kind === 'call' && provider.simulated),
       documentText: written ? cleanText(body.documentText) : null,
       todo: kind === 'reminder' ? goal : null,
       todoWhen: cleanText(body.todoWhen),
     });
     store.create(task);
-    if (task.kind === 'call') allowance?.callStarts(deviceId, task.phoneNumber!);
+    if (task.kind === 'call' && !practice) allowance?.callStarts(deviceId, task.phoneNumber!);
 
     // A reminder is just a note the app asked us to keep; it is already done.
     if (kind === 'reminder') {
@@ -1125,21 +1155,22 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       return reply.code(201).send(task);
     }
 
+    const carrier = carrierOf(task);
     try {
-      const { providerCallId } = await provider.startCall(task);
+      const { providerCallId } = await carrier.startCall(task);
       // The provider has the call and is dialling. An event may already have
       // moved the task on, so only step forward from `queued`.
       const fresh = store.get(task.id);
       const hungUp = fresh?.errorCode === 'cancelled';
       const updated = store.update(task.id, {
         providerCallId,
-        ...(fresh?.status === 'queued' && !provider.simulated && !hungUp ? { status: 'dialing' } : {}),
+        ...(fresh?.status === 'queued' && !task.simulated && !hungUp ? { status: 'dialing' } : {}),
       });
       // Hung up while the call was still being placed: there was nothing to
       // end then. There is now — and it must not ring on unwatched.
       if (hungUp && updated && CallEngine.isActive(updated)) {
         try {
-          await provider.stopCall?.(updated);
+          await carrier.stopCall?.(updated);
         } catch (error) {
           // The engine asks again while it waits for the call to end.
           request.log.error({ err: error }, 'provider stopCall failed for a call hung up while it was placed');
@@ -1168,7 +1199,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       if (now?.providerCallId && CallEngine.isActive(now)) {
         if (hungUp) {
           try {
-            await provider.stopCall?.(now);
+            await carrier.stopCall?.(now);
           } catch (stopError) {
             // The engine asks again while it waits for the call to end.
             request.log.error({ err: stopError }, 'provider stopCall failed for a call hung up while it was placed');
@@ -1226,7 +1257,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     if (!CallEngine.isActive(task)) return task;
 
     try {
-      await provider.stopCall?.(task);
+      await carrierOf(task).stopCall?.(task);
     } catch (error) {
       request.log.error({ err: error }, 'provider stopCall failed');
       return reply.code(502).send({
@@ -1495,7 +1526,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
 
   fastify.addHook('onClose', async () => {
     clearInterval(tidying);
-    mock?.stop();
+    actor.stop();
     engine.stop();
     for (const timer of pendingDocumentTimers) clearTimeout(timer);
     pendingDocumentTimers.clear();

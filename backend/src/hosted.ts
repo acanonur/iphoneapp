@@ -29,6 +29,8 @@ const TRIES_PER_DAY = 10;
 const TRIES_PER_CALL = 5;
 const TRIES_AT_LEAST = 50;
 const TRIES_WITHOUT_LIMIT = 500;
+/** Practice calls per user and day. They cost nothing but room in the database. */
+const PRACTICE_PER_DAY = 20;
 /** What one user can keep here. A person never gets there; a program could fill the disk. */
 const TASKS_PER_USER = 300;
 /** New keys given to one internet connection in 24 hours. Families share one, and so do offices. */
@@ -393,6 +395,31 @@ export class Allowance {
     if (task.status !== 'completed' || task.errorCode === 'technical') return;
     this.store.addToCounter(task.deviceId, month, 'calls');
     this.store.addToCounter(EVERYBODY, month, 'calls');
+  }
+
+  /**
+   * Why there is no practice call now, or null. It takes nothing from the
+   * month, and is there even when no real call can be placed.
+   */
+  refusePractice(account: string): Refusal | null {
+    if (this.store.countActivePracticeCalls(account) > 0) {
+      return { status: 409, code: 'call_running', error: 'One call at a time' };
+    }
+    const today = dayOf(this.now());
+    if (this.store.counter(account, today, 'practice') >= PRACTICE_PER_DAY) {
+      return {
+        status: 429,
+        code: 'too_many_tries',
+        error: `At most ${PRACTICE_PER_DAY} practice calls a day`,
+        limit: PRACTICE_PER_DAY,
+        resetsAt: this.tomorrow(),
+      };
+    }
+    return null;
+  }
+
+  practiceStarts(account: string): void {
+    this.store.addToCounter(account, dayOf(this.now()), 'practice');
   }
 
   // MARK: Letters, messages, forms

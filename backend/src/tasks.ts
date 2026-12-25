@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { isPracticeNumber } from './destinations.js';
 import type { SecretaryTask } from './types.js';
+
+/** A call acted out to show what one is like: it rings nobody, costs nothing and is not counted. */
+export function isPracticeCall(task: SecretaryTask): boolean {
+  return task.simulated && task.direction === 'outbound' && isPracticeNumber(task.phoneNumber);
+}
 
 /**
  * A new task with every field at its starting value. Callers pass only what

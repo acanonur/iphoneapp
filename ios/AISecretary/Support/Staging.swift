@@ -43,7 +43,7 @@ enum Fixtures {
     /// A German reader calls Turkish numbers; everyone else calls German ones.
     private static var spoken: Language { reader == .de ? .tr : .de }
     private static var name: String { reader == .de ? "Jonas Becker" : "Deniz Kaya" }
-    private static var number: String { spoken == .de ? "+49 30 1234567" : "+90 232 123 45 67" }
+    private static var number: String { spoken == .de ? "+49 30 23125107" : "+90 232 123 45 67" }
 
     /// The app of somebody who uses the server for everybody, rather than one
     /// of their own.
@@ -254,7 +254,7 @@ enum Fixtures {
                     "Beim Bürgeramt nach einem neuen Termin fragen",
                     "Nüfus dairesinden yeni bir randevu iste"
                 ),
-                phoneNumber: spoken == .de ? "+49 30 9012345" : "+90 232 765 43 21",
+                phoneNumber: spoken == .de ? "+49 30 23125314" : "+90 232 765 43 21",
                 language: spoken,
                 summaryLanguage: reader,
                 userName: name,
@@ -350,6 +350,7 @@ enum Fixtures {
         session.reports = "claude"
         session.reachable = true
         session.canDelete = true
+        session.practiceNumber = "+493023125042"
         session.allowedCountryPrefixes = ["+49", "+90", "+44", "+1"]
         if isShared {
             session.usage = ServerUsage(
@@ -360,7 +361,7 @@ enum Fixtures {
             session.keepDays = 30
         } else {
             session.canAnswerCalls = true
-            session.answerNumber = "+49 30 5550 1234"
+            session.answerNumber = "+49 30 23125900"
         }
         session.profile = ServerProfile(
             name: name, language: reader, answerCalls: !isShared, answerNote: nil

@@ -112,6 +112,22 @@ const conversation = [
 ];
 
 describe('placing a call through Retell', () => {
+  it('acts a practice call out itself: Retell never hears of it, and it is none of the calls of the day', async () => {
+    const { app: built, requests } = retellApp({ MAX_CALLS_PER_DAY: '1', ANTHROPIC_API_KEY: 'sk-ant-not-used' });
+    const { userName: _nobody, ...unnamed } = callBody;
+    const placed = await placeCall(built, { ...unnamed, phoneNumber: '+493023125042' });
+    expect(placed.statusCode).toBe(201);
+    expect(placed.json()).toMatchObject({ simulated: true });
+    const over = await until(() => {
+      const task = built.store.get(placed.json().id);
+      return task?.status === 'completed' ? task : null;
+    });
+    expect(over).toMatchObject({ summarySource: 'script', outcome: 'achieved' });
+    expect(requests.some((request) => request.url.includes('phone-call'))).toBe(false);
+    // The one real call of the day is still there.
+    expect((await placeCall(built)).json()).toMatchObject({ simulated: false, status: 'dialing' });
+  });
+
   it('sends the call with its language, opening sentence and live transcript switched on', async () => {
     const { app: built, requests } = retellApp({ PUBLIC_BASE_URL: 'https://yaver.example.com/' });
     const res = await placeCall(built);

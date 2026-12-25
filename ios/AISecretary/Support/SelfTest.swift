@@ -199,6 +199,36 @@ final class SelfTest {
         }
     }
 
+    /// A call to the number nobody has: acted out, and none of the month's.
+    private func practise() async {
+        let name = "acts out a practice call, and does not count it"
+        guard let number = model.server.session?.practiceNumber else {
+            check(name, false, "the server offers none")
+            return
+        }
+        let used = model.server.session?.usage?.calls.used
+        do {
+            let call = try await model.create(
+                NewTaskRequest(
+                    kind: .call, goal: "Book a check-up for next week.", phoneNumber: number,
+                    language: .de, summaryLanguage: .en
+                )
+            )
+            let ended = await wait(for: call.id, upTo: 60) {
+                !$0.status.isActive && !$0.isAwaitingReport
+            }
+            await model.server.refreshSession()
+            let after = model.server.session?.usage?.calls.used
+            check(
+                name,
+                ended?.simulated == true && ended?.status == .completed && after == used,
+                "\(describe(ended)) used before=\(used ?? -1) after=\(after ?? -1)"
+            )
+        } catch {
+            check(name, false, error.localizedDescription)
+        }
+    }
+
     private func hangUpACall() async {
         do {
             let call = try await model.create(
@@ -345,6 +375,7 @@ final class SelfTest {
             server.session?.usage?.calls.used == 1,
             "used=\(server.session?.usage?.calls.used ?? -1)"
         )
+        await practise()
         await hangUpACall()
         await refuseACountry()
 

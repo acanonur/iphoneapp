@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { PRACTICE_PREFIX } from './destinations.js';
 import type { Language, Profile, SecretaryTask, TranscriptLine } from './types.js';
 
 type SqlValue = string | number | null;
@@ -21,6 +22,10 @@ interface Column {
 }
 
 const DAY_MS = 86_400_000;
+
+/** Conditions for the queries below: a call that is not over yet; one that is only acted out (tasks.ts). */
+const ACTIVE_CALL = "kind = 'call' AND status IN ('queued', 'dialing', 'in_progress')";
+const PRACTICE_CALL = `(simulated = 1 AND direction = 'outbound' AND phone_number LIKE '${PRACTICE_PREFIX}___')`;
 
 /** "2026-12-25", by the clock everybody shares. */
 export function dayOf(date: Date): string {
@@ -452,12 +457,16 @@ export class TaskStore {
     return this.countWhere('1 = 1', deviceId);
   }
 
-  /** Calls that are being placed or held right now: one owner's, or everybody's. */
+  /**
+   * Calls that are being placed or held right now: one owner's, or
+   * everybody's. Practice calls are left out: they take no line.
+   */
   countActiveCalls(deviceId: string | null = null): number {
-    return this.countWhere(
-      "kind = 'call' AND status IN ('queued', 'dialing', 'in_progress')",
-      deviceId,
-    );
+    return this.countWhere(`${ACTIVE_CALL} AND NOT ${PRACTICE_CALL}`, deviceId);
+  }
+
+  countActivePracticeCalls(deviceId: string): number {
+    return this.countWhere(`${ACTIVE_CALL} AND ${PRACTICE_CALL}`, deviceId);
   }
 
   /** Letters, messages and forms that are waiting for the report writer. */

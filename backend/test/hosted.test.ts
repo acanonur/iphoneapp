@@ -713,6 +713,90 @@ describe('a server that sets its own phone up', () => {
   });
 });
 
+describe('a practice call', () => {
+  const PRACTICE = { phoneNumber: '+493023125042', userName: undefined };
+  const NIGHT = { env: { CALLING_HOURS: '8-21' }, now: () => new Date('2026-12-26T02:00:00Z') };
+
+  it('rings nobody, costs nothing and does not count, at any time and without a name', async () => {
+    const { app: built, retell, claude, said } = await realServer(NIGHT);
+    await built.setUpPhone();
+    const phone = await newPhone(built);
+    const offered = (await phone.send('GET', '/api/session')).json();
+    expect(offered).toMatchObject({ simulated: false, practiceNumber: PRACTICE.phoneNumber });
+
+    const placed = await phone.call(PRACTICE);
+    expect(placed.statusCode).toBe(201);
+    expect(placed.json()).toMatchObject({ kind: 'call', simulated: true });
+    const over = await finished(built, placed.json().id);
+    expect(over).toMatchObject({ status: 'completed', outcome: 'achieved', summarySource: 'script' });
+    // It opens like a real one from this server.
+    expect(over.lines[1]!.text).toContain('KI-Assistent');
+    expect(over.lines[1]!.text).toContain('aufgezeichnet');
+
+    expect(retell.asked('/v2/create-phone-call')).toHaveLength(0);
+    expect(claude.requests).toHaveLength(0);
+    expect((await phone.usage()).calls.used).toBe(0);
+    expect(built.store.counter('*', monthOf(NIGHT.now()), 'seconds')).toBe(0);
+    expect(said.filter((line) => line.includes('practice call'))).toHaveLength(1);
+    // While a real call has to wait for the morning.
+    expect((await phone.call()).json().code).toBe('outside_hours');
+  });
+
+  it('is there while real calls are not, and when the month is used up', async () => {
+    const { app: built } = await realServer({ env: { PUBLISHER_NAME: '', TOTAL_MINUTES_PER_MONTH: '0', USER_CALLS_PER_MONTH: '0' } });
+    const phone = await newPhone(built);
+    expect((await phone.call()).json().code).toBe('not_ready');
+    expect((await phone.call(PRACTICE)).statusCode).toBe(201);
+  });
+
+  it('works in a country the server calls nobody in', async () => {
+    const { app: built } = hosted({ ALLOWED_COUNTRY_PREFIXES: '+90' });
+    const phone = await newPhone(built);
+    expect((await phone.call()).json().code).toBe('destination_not_allowed');
+    expect((await phone.call(PRACTICE)).statusCode).toBe(201);
+  });
+
+  it('can be hung up, one at a time, and takes no line from anybody', async () => {
+    // Slow enough to still be going on.
+    const slow = { MOCK_PACE: '50', TOTAL_MINUTES_PER_MONTH: '10' };
+    const { app: built, retell } = await realServer({ env: slow });
+    await built.setUpPhone();
+    const [phone, other] = [await newPhone(built), await newPhone(built)];
+    const { id } = (await phone.call(PRACTICE)).json();
+    expect((await phone.call(PRACTICE)).json().code).toBe('call_running');
+    // The ten minutes of this server are all still there.
+    expect((await other.call()).statusCode).toBe(201);
+    expect((await phone.send('DELETE', '/api/me')).json().code).toBe('call_running');
+    const ended = (await phone.send('POST', `/api/tasks/${id}/cancel`)).json();
+    expect(ended).toMatchObject({ status: 'failed', errorCode: 'cancelled' });
+    expect(retell.asked('/v2/stop-call')).toHaveLength(0);
+    expect((await phone.call(PRACTICE)).statusCode).toBe(201);
+  });
+
+  it('is there twenty times a day', async () => {
+    const { app: built } = hosted();
+    const phone = await newPhone(built);
+    for (let count = 0; count < 20; count += 1) {
+      const placed = await phone.call(PRACTICE);
+      expect(placed.statusCode).toBe(201);
+      await phone.send('POST', `/api/tasks/${placed.json().id}/cancel`);
+    }
+    expect((await phone.call(PRACTICE)).json().code).toBe('too_many_tries');
+    // It took nothing from the tries for calls.
+    expect((await phone.call()).statusCode).toBe(201);
+  });
+
+  it('is only what goes to the numbers nobody has', async () => {
+    const { app: built, retell } = await realServer();
+    await built.setUpPhone();
+    for (const phoneNumber of ['+4930231250421', '+49302312504', '+493023126042']) {
+      const phone = await newPhone(built);
+      expect((await phone.call({ phoneNumber })).json().simulated).toBe(false);
+    }
+    expect(retell.asked('/v2/create-phone-call')).toHaveLength(3);
+  });
+});
+
 describe('the page that tells the owner what is missing', () => {
   const look = async (built: App) => {
     const page = await built.fastify.inject({ url: '/status' });

@@ -147,6 +147,10 @@
 "Add a photo of the document" = "Foto des Dokuments hinzufügen";
 "Document read · %d characters" = "Dokument gelesen · %d Zeichen";
 "Use an example brief" = "Beispielauftrag verwenden";
+"Try a practice call" = "Einen Übungsanruf ausprobieren";
+"Practice call" = "Übungsanruf";
+"Nobody is rung: Yaver acts out an example, so that you can see how a call goes. It does not count as one of your calls." = "Es wird niemand angerufen: Yaver spielt ein Beispiel durch, damit Sie sehen, wie ein Anruf abläuft. Er zählt nicht zu Ihren Anrufen.";
+"Start the practice call" = "Übungsanruf starten";
 "Yaver says at once that it is an AI calling on your behalf. This disclosure is required by law and cannot be turned off." = "Yaver sagt gleich zu Beginn, dass eine KI in Ihrem Auftrag anruft. Dieser Hinweis ist gesetzlich vorgeschrieben und lässt sich nicht abschalten.";
 "Place the call" = "Anruf starten";
 "Send to Yaver" = "An Yaver senden";
