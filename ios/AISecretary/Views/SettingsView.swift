@@ -36,6 +36,8 @@ struct SettingsView: View {
     @State private var allowedServices: [AIService] = []
 
     @State private var confirmingDeletion = false
+    /// The question comes right after the permission was taken back.
+    @State private var hasJustWithdrawn = false
     @State private var isDeleting = false
     @State private var deletionError: String?
 
@@ -563,10 +565,12 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if !allowedServices.isEmpty {
                     dataText(
-                        Lf(
-                            "You allowed Yaver to send data to: %@.",
-                            allowedServices.map(\.label).joined(separator: ", ")
-                        )
+                        allowedServices.contains { $0.work == .keeping }
+                            ? L("You allowed Yaver’s server to keep what you write.")
+                            : Lf(
+                                "You allowed Yaver to send data to: %@.",
+                                allowedServices.map(\.label).joined(separator: ", ")
+                            )
                     )
                     dataButton(L("Withdraw permission"), action: withdrawConsent)
                         .padding(.bottom, 8)
@@ -576,14 +580,16 @@ struct SettingsView: View {
                 }
                 if canDeleteEverything {
                     dataButton(isDeleting ? L("Deleting…") : L("Delete all my data"), ink: Modernist.Accent.s700) {
+                        hasJustWithdrawn = false
                         confirmingDeletion = true
                     }
                     .disabled(isDeleting)
                     .confirmationDialog(
-                        L("Delete all your data?"), isPresented: $confirmingDeletion, titleVisibility: .visible
+                        hasJustWithdrawn ? L("Delete what is stored, too?") : L("Delete all your data?"),
+                        isPresented: $confirmingDeletion, titleVisibility: .visible
                     ) {
                         Button(L("Delete everything"), role: .destructive, action: deleteEverything)
-                        Button(L("Cancel"), role: .cancel) {}
+                        Button(hasJustWithdrawn ? L("Keep it") : L("Cancel"), role: .cancel) {}
                     } message: {
                         Text(deletionMessage)
                     }
@@ -600,7 +606,9 @@ struct SettingsView: View {
     private var deletionMessage: String {
         let gone = L("Your name, all tasks, conversations and reports are deleted for good, on the server and on this iPhone.")
         guard server.isForEverybody else { return gone }
-        return gone + " " + L("Only how many calls and letters you have used stays until the month is over.")
+        let withdrawn = hasJustWithdrawn
+            ? L("Your permission is withdrawn: nothing is passed on until you allow it again.") + " " : ""
+        return withdrawn + gone + " " + L("Only how many calls and letters you have used stays until the month is over.")
     }
 
     private func dataText(_ text: String) -> some View {
@@ -681,11 +689,16 @@ struct SettingsView: View {
     }
 
     /// Takes back the permission to send data to AI services. Answering calls
-    /// needs it, so it goes off with it.
+    /// needs it, so it goes off with it. What the server for everybody keeps
+    /// was kept on this permission: whoever takes it back may want that gone.
     private func withdrawConsent() {
         AIConsent.withdrawAll()
         allowedServices = []
         if answering, !server.isSimulated { answering = false }
+        if server.isForEverybody, !model.tasks.isEmpty {
+            hasJustWithdrawn = true
+            confirmingDeletion = true
+        }
     }
 
     /// A page on the web, opened in Safari.

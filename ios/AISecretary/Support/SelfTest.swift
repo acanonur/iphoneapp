@@ -368,6 +368,7 @@ final class SelfTest {
             "name=\(server.session?.profile.name ?? "-")"
         )
 
+        await askForPermission()
         await placeACall()
         await server.refreshSession()
         check(
@@ -411,6 +412,32 @@ final class SelfTest {
         )
         show(.home)
         try? await Task.sleep(for: .seconds(3))
+    }
+
+    /// Before anything a user writes is kept by somebody else's server, they
+    /// are asked: also for a reminder and a practice call, which go to no AI
+    /// service. (This server is a simulation, so its calls go to none either.)
+    private func askForPermission() async {
+        let server = model.server
+        AIConsent.withdrawAll()
+        do {
+            let reminder = try await model.consentMissing(for: .followup)
+            let practice = try await model.consentMissing(for: .call, to: server.session?.practiceNumber)
+            check(
+                "asks before it keeps the first reminder or practice call",
+                reminder.map(\.work) == [.keeping] && practice == reminder && AIConsent.granted(on: server).isEmpty,
+                "reminder=\(reminder.map(\.id)) practice=\(practice.map(\.id))"
+            )
+            AIConsent.grant(reminder)
+            let more = try await model.consentMissing(for: .followup)
+            check(
+                "does not ask twice, and lists the permission in Settings",
+                more.isEmpty && AIConsent.granted(on: server) == reminder,
+                "missing=\(more.map(\.id)) granted=\(AIConsent.granted(on: server).map(\.id))"
+            )
+        } catch {
+            check("asks before it keeps the first reminder or practice call", false, error.localizedDescription)
+        }
     }
 
     /// Somebody who has a server at home, too, points the app at it — and

@@ -119,6 +119,15 @@ describe('who is behind a server for everybody', () => {
     expect(hosted).toMatchObject({ hostingCompany: 'Beispiel GmbH, Berlin', keepDays: 14 });
     expect(loadConfig(HOSTED).hosted?.keepDays).toBe(30);
   });
+
+  it('says how long the hosting company keeps the log only where that is known', () => {
+    expect(loadConfig(HOSTED).hosted?.logDays).toBeNull();
+    expect(loadConfig({ ...HOSTED, LOG_DAYS: '7' }).hosted?.logDays).toBe(7);
+    expect(loadConfig({ ...HOSTED, LOG_DAYS: '0' }).hosted?.logDays).toBeNull();
+    const sliplane = { ...HOSTED, SLIPLANE_DOMAIN: 'yaver.sliplane.app' };
+    expect(loadConfig(sliplane).hosted?.logDays).toBe(14);
+    expect(loadConfig({ ...sliplane, LOG_DAYS: '30' }).hosted?.logDays).toBe(30);
+  });
 });
 
 describe('a hosting service that knows the address', () => {

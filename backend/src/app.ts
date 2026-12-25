@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { CallEngine } from './calls.js';
 import type { ClaudeSettings } from './claude.js';
 import { nextWithinHours, withinHours } from './clock.js';
-import { keyRequired, type Config } from './config.js';
+import { keyRequired, type Config, type HostedConfig } from './config.js';
 import { TaskStore } from './db.js';
 import { PRACTICE_NUMBER, isPracticeNumber, refusalFor } from './destinations.js';
 import { computerName, lanUrls } from './discovery.js';
@@ -29,11 +29,13 @@ import {
   withoutNumbers,
   type Refusal,
 } from './hosted.js';
+import { browserLanguage, legalPage, type LegalPage } from './legal.js';
 import { landingPage, pairPage, statusPage, type StatusItem } from './pairing.js';
 import { preparePhone } from './phone-setup.js';
 import {
   NO_HOSTING_COMPANY,
   NO_PUBLISHER,
+  RETELL_RECORDS,
   ownerAdvice,
   phoneProblem,
   serviceName,
@@ -104,6 +106,7 @@ const CREATE_TASK_SCHEMA = {
       userName: { type: 'string', maxLength: 100 },
       documentText: { type: 'string', maxLength: 40000 },
       todoWhen: { type: 'string', maxLength: 100 },
+      dueAt: { type: 'string', maxLength: 40 },
     },
   },
 } as const;
@@ -149,6 +152,7 @@ interface CreateTaskBody {
   userName?: string;
   documentText?: string;
   todoWhen?: string;
+  dueAt?: string;
 }
 
 interface ProfileBody {
@@ -325,6 +329,16 @@ function redactUrl(url: string): string {
 function cleanText(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
+}
+
+/**
+ * A moment as the app sends it. At most two years ahead: what belongs to it is
+ * kept until then.
+ */
+function momentOf(value: string | undefined): string | null {
+  const time = Date.parse(value ?? '');
+  if (!Number.isFinite(time)) return null;
+  return new Date(Math.min(time, Date.now() + 730 * 86_400_000)).toISOString();
 }
 
 export function buildApp(config: Config, options: AppOptions = {}): App {
@@ -777,6 +791,46 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
   const page = (reply: FastifyReply, html: string) =>
     reply.type('text/html; charset=utf-8').send(html);
 
+  /**
+   * What a server for everybody tells the people who use it and the people it
+   * phones: who is behind it, and what happens to their data. The app opens
+   * these pages in its own language; whoever comes from elsewhere gets the one
+   * their browser asks for.
+   */
+  function legalPages({ publisher, hostingCompany, keepDays, logDays }: HostedConfig): void {
+    const hours = config.callingHours;
+    const show = (reply: FastifyReply, name: LegalPage, language: Language) =>
+      page(
+        reply.header('content-language', language),
+        legalPage(name, language, {
+          publisher,
+          hosting: hostingCompany,
+          phoneService: service ?? 'simulated',
+          letters: claude !== null,
+          keepDays,
+          logDays,
+          countries: config.allowedCountryPrefixes,
+          callingHours: hours ? { from: hours.from, to: hours.until } : null,
+        }),
+      );
+    const preferred = (request: FastifyRequest) => browserLanguage(request.headers['accept-language']);
+
+    fastify.get<{ Querystring: { lang?: unknown } }>('/', async (request, reply) => {
+      const { lang } = request.query;
+      return show(reply, 'home', isLanguage(lang) ? lang : preferred(request));
+    });
+    for (const name of ['privacy', 'imprint', 'called'] as const) {
+      fastify.get(`/${name}`, async (request, reply) =>
+        reply.redirect(`/${name}/${preferred(request)}`),
+      );
+      fastify.get<{ Params: { language: string } }>(`/${name}/:language`, async (request, reply) => {
+        const { language } = request.params;
+        if (!isLanguage(language)) return reply.redirect(`/${name}/${preferred(request)}`);
+        return show(reply, name, language);
+      });
+    }
+  }
+
   /** What the owner of a server for everybody has done, and what is still to do. */
   function statusItems(): StatusItem[] {
     const { publisher, hostingCompany, platform } = config.hosted!;
@@ -808,6 +862,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     })();
     return [
       { what: 'Phone calls', ...calls },
+      ...(service === 'retell' ? [{ what: 'Sound recording', ok: null, say: RETELL_RECORDS }] : []),
       claude
         ? { what: 'Claude', ok: true, say: 'Writes letters and reports, and reads each request before a real call.' }
         : {
@@ -834,6 +889,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         statusPage({ address: new URL(config.publicBaseUrl!).host, items: statusItems() }),
       ),
     );
+    legalPages(config.hosted);
   } else {
     fastify.get('/', async (_request, reply) => page(reply, landingPage()));
     fastify.get('/pair', async (_request, reply) => page(reply, pairPage()));
@@ -1157,6 +1213,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       documentText: written ? cleanText(body.documentText) : null,
       todo: kind === 'reminder' ? goal : null,
       todoWhen: cleanText(body.todoWhen),
+      dueAt: kind === 'followup' ? momentOf(body.dueAt) : null,
     });
     store.create(task);
     if (task.kind === 'call' && !practice) allowance?.callStarts(deviceId, task.phoneNumber!);

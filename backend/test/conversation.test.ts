@@ -412,6 +412,125 @@ describe('people talk at the same time', () => {
   });
 });
 
+/** Data protection law wants it said in the first conversation (GDPR Art. 21(4)). */
+describe('the notice about their rights', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const NOTICE = 'Noch ein Hinweis: Sie haben das Recht zu widersprechen. Mehr dazu steht auf yaver Punkt app.';
+  /** What is said last, after a call in which they said something. */
+  const lastWords = async (goodbye: Answer, options: Partial<ConversationOptions> = {}) => {
+    const call = line(['Haben Sie einen Termin?', goodbye], { notice: NOTICE, ...options });
+    call.conversation.begin();
+    call.says('Praxis.');
+    await wait(1_000);
+    await call.voiceFinishes();
+    call.says('Dienstag um zehn.');
+    await wait(1_000);
+    return call;
+  };
+
+  it.each([
+    ['Dienstag um zehn passt. Vielen Dank. Auf Wiederhören!', 'Dienstag um zehn passt. Vielen Dank. | Auf Wiederhören!'],
+    ['Vielen Dank, auf Wiederhören!', '| Vielen Dank, auf Wiederhören!'],
+    // A farewell in two sentences is not torn apart ...
+    ['Das passt. Auf Wiederhören! Einen schönen Tag noch!', 'Das passt. | Auf Wiederhören! Einen schönen Tag noch!'],
+    // ... and neither is a name with a title, or a date.
+    ['Vielen Dank, Frau Dr. Yılmaz, und auf Wiederhören!', '| Vielen Dank, Frau Dr. Yılmaz, und auf Wiederhören!'],
+    ['Bis zum 12. Januar um zehn, auf Wiederhören!', '| Bis zum 12. Januar um zehn, auf Wiederhören!'],
+    ['', '| Auf Wiederhören!'],
+  ])('comes right before the goodbye: "%s"', async (said, expected) => {
+    const call = await lastWords(`[end] ${said}`);
+    expect(call.spoken.slice(1)).toEqual([expected.replace('|', NOTICE)]);
+    // Nobody can cut it off, and the call ends as it would have.
+    expect(call.frames.at(-1)).toMatchObject({ last: true, interruptible: false });
+    await call.voiceFinishes();
+    await wait(2_000);
+    expect(call.end).toEqual({ reason: 'done', objected: false });
+  });
+
+  it('does not hold back what comes before it', async () => {
+    const goodbye = `[end] Dienstag um zehn passt sehr gut. ${'Vielen Dank für Ihre Mühe. '.repeat(12)}Auf Wiederhören!`;
+    const call = line(['Haben Sie einen Termin?', goodbye], { notice: NOTICE });
+    call.conversation.begin();
+    call.says('Praxis.');
+    await wait(1_000);
+    await call.voiceFinishes();
+    call.says('Dienstag um zehn.');
+    // Claude has begun to write, and is far from done.
+    await wait(350);
+    expect(call.spoken.at(-1)).toMatch(/^Dienstag um zehn passt sehr gut\. (Vielen Dank für Ihre Mühe\. ?){0,3}$/);
+    await wait(1_000);
+    expect(call.spoken.at(-1)!.endsWith(`Mühe. ${NOTICE} Auf Wiederhören!`)).toBe(true);
+  });
+
+  it('waits for the end of a sentence that is being said already', async () => {
+    // The mark comes late: some of the goodbye is out before anybody knows that it is one.
+    const early = await lastWords('Vielen Dank, auf Wiederhören! [end]');
+    expect(early.spoken.at(-1)).toBe(`Vielen Dank, auf Wiederhören! ${NOTICE} Auf Wiederhören!`);
+    const middle = await lastWords('Vielen Dank für die [end] schnelle Hilfe. Auf Wiederhören!');
+    expect(middle.spoken.at(-1)).toBe(`Vielen Dank für die schnelle Hilfe. ${NOTICE} Auf Wiederhören!`);
+  });
+
+  it('is given once, and Claude knows of it', async () => {
+    const call = line(
+      ['[end] Danke, auf Wiederhören!', 'Das steht auf der Seite.', '[end] Auf Wiederhören!'],
+      { notice: NOTICE },
+    );
+    call.conversation.begin();
+    call.says('Praxis.');
+    await wait(1_000);
+    await call.voiceFinishes();
+    call.says('Moment, wem kann ich widersprechen?');
+    await wait(3_000);
+    expect(call.script.told(1)).toContain(`<line>Before the goodbye, the voice added: "${NOTICE}"</line>`);
+    expect(call.script.told(1)).toContain('wem kann ich widersprechen?</heard>');
+    await call.voiceFinishes();
+    call.says('Gut, danke.');
+    await wait(1_000);
+    expect(call.spoken.at(-1)).toBe('Auf Wiederhören!');
+    expect(call.spoken.join(' ').split(NOTICE)).toHaveLength(2);
+  });
+
+  it('is given again if it was cut off all the same', async () => {
+    const call = line(['[end] Danke, auf Wiederhören!', '[end] Auf Wiederhören!'], { notice: NOTICE });
+    call.conversation.begin();
+    call.says('Praxis.');
+    await wait(1_000);
+    call.interrupts('Noch ein Hinweis: Sie haben');
+    call.says('Wie bitte?');
+    await wait(1_000);
+    expect(call.spoken.at(-1)).toBe(`${NOTICE} Auf Wiederhören!`);
+  });
+
+  it('is part of the goodbye when the time is up, or something is broken', async () => {
+    const late = line(['Guten Tag.', '[wait] Gern.'], { notice: NOTICE, maxSeconds: 60 });
+    late.conversation.begin();
+    late.says('Praxis.');
+    await wait(1_000);
+    await late.voiceFinishes();
+    late.says('Moment bitte.');
+    // Early enough for all of it: about 7 seconds more than without it.
+    await wait(38_500);
+    expect(late.spoken.at(-1)).toMatch(/Zeit\. Noch ein Hinweis: .* Auf Wiederhören!$/);
+
+    const broken = await lastWords(new Declined('no'));
+    expect(broken.spoken.at(-1)).toMatch(/beenden\. Noch ein Hinweis: .* Auf Wiederhören!$/);
+  });
+
+  it('is not for a mailbox, a silent line, or somebody who has objected already', async () => {
+    const mailbox = await lastWords('[mailbox]');
+    const objected = await lastWords('[never] Bitte entschuldigen Sie. Auf Wiederhören!');
+    const silent = line(['Guten Tag.', '[end] Auf Wiederhören!'], { notice: NOTICE });
+    silent.conversation.begin();
+    await wait(2_500);
+    await silent.voiceFinishes();
+    await wait(12_000);
+    expect(silent.spoken.at(-1)).toBe('Auf Wiederhören!');
+    for (const call of [mailbox, objected, silent]) expect(call.spoken.join(' ')).not.toContain('Hinweis');
+  });
+});
+
 describe('silence and waiting', () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());

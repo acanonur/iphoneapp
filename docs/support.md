@@ -32,13 +32,13 @@ The iPhone translates by itself and needs each language once: tap **Download lan
 Open **Settings → Privacy & Security** on the iPhone and switch **Yaver** on under **Microphone** and under **Speech Recognition**. Speech recognition also needs Siri or Dictation to be switched on (**Settings → General → Keyboard → Enable Dictation**).
 
 **Can Yaver join my own phone calls, or calls in WhatsApp or FaceTime?**
-No. The iPhone and these apps do not let any other app take part in a call. Yaver makes a phone call of its own, from its own number, and shows you the conversation.
+No. The iPhone and these apps do not let any other app take part in a call. Yaver makes a phone call of its own, from its own number, and shows you the conversation. If you want to talk yourself: switch your call to the loudspeaker and use the **live translator** on a second iPhone or iPad beside it. Tell the other person that a translation app is listening.
 
 **How do I delete my data?**
 **Settings → Your data → Delete all my data** deletes everything. A single task: open it, scroll down, **Delete this task**. Finished tasks are also deleted by themselves after a while; the app says after how many days.
 
 **How do I take back my permission for the AI services?**
-**Settings → Your data → Withdraw permission**. After that, nothing goes to them until you allow it again.
+**Settings → Your data → Withdraw permission**. After that, nothing goes to them until you allow it again. The app also asks whether what is stored already should be deleted.
 
 ### Report a problem
 
@@ -100,13 +100,13 @@ Das iPhone übersetzt selbst und muss jede Sprache einmal laden: Tippen Sie auf 
 Öffnen Sie auf dem iPhone **Einstellungen → Datenschutz & Sicherheit** und schalten Sie **Yaver** unter **Mikrofon** und unter **Spracherkennung** ein. Für die Spracherkennung muss außerdem Siri oder die Diktierfunktion eingeschaltet sein (**Einstellungen → Allgemein → Tastatur → Diktierfunktion aktivieren**).
 
 **Kann Yaver sich in meine eigenen Telefonate oder in Anrufe mit WhatsApp oder FaceTime einschalten?**
-Nein. Das iPhone und diese Apps lassen keine andere App an einem Gespräch teilnehmen. Yaver führt ein eigenes Telefonat, von einer eigenen Nummer aus, und zeigt Ihnen das Gespräch.
+Nein. Das iPhone und diese Apps lassen keine andere App an einem Gespräch teilnehmen. Yaver führt ein eigenes Telefonat, von einer eigenen Nummer aus, und zeigt Ihnen das Gespräch. Wenn Sie selbst sprechen möchten: Stellen Sie Ihren Anruf auf Lautsprecher und nutzen Sie den **Live-Übersetzer** auf einem zweiten iPhone oder iPad daneben. Sagen Sie Ihrem Gegenüber, dass eine Übersetzungs-App mithört.
 
 **Wie lösche ich meine Daten?**
 **Einstellungen → Ihre Daten → Alle meine Daten löschen** löscht alles. Eine einzelne Aufgabe: öffnen, nach unten blättern, **Diese Aufgabe löschen**. Erledigte Aufgaben werden nach einiger Zeit auch von selbst gelöscht; nach wie vielen Tagen, sagt die App.
 
 **Wie nehme ich meine Erlaubnis für die KI-Dienste zurück?**
-**Einstellungen → Ihre Daten → Erlaubnis widerrufen**. Danach geht nichts mehr dorthin, bis Sie es wieder erlauben.
+**Einstellungen → Ihre Daten → Erlaubnis widerrufen**. Danach geht nichts mehr dorthin, bis Sie es wieder erlauben. Die App fragt auch, ob das schon Gespeicherte gelöscht werden soll.
 
 ### Ein Problem melden
 
@@ -168,13 +168,13 @@ Wi-Fi’yi ve mobil veriyi kontrol edin, birkaç dakika bekleyip yeniden deneyin
 iPhone’da **Ayarlar → Gizlilik ve Güvenlik** bölümünü açın; **Mikrofon** ve **Konuşma Tanıma** altında **Yaver**’i açık konuma getirin. Konuşma tanıma için ayrıca Siri ya da Dikte açık olmalıdır (**Ayarlar → Genel → Klavye → Dikteyi Etkinleştir**).
 
 **Yaver kendi telefon görüşmelerime ya da WhatsApp veya FaceTime aramalarıma katılabilir mi?**
-Hayır. iPhone ve bu uygulamalar, başka bir uygulamanın görüşmeye katılmasına izin vermez. Yaver kendi numarasından ayrı bir telefon görüşmesi yapar ve görüşmeyi size gösterir.
+Hayır. iPhone ve bu uygulamalar, başka bir uygulamanın görüşmeye katılmasına izin vermez. Yaver kendi numarasından ayrı bir telefon görüşmesi yapar ve görüşmeyi size gösterir. Kendiniz konuşmak isterseniz: aramanızı hoparlöre alın ve yanındaki ikinci bir iPhone ya da iPad’de **canlı çevirmeni** kullanın. Karşınızdakine bir çeviri uygulamasının dinlediğini söyleyin.
 
 **Verilerimi nasıl silerim?**
 **Ayarlar → Verileriniz → Tüm verilerimi sil** her şeyi siler. Tek bir görev için: görevi açın, aşağı kaydırın, **Bu görevi sil**. Tamamlanan görevler bir süre sonra kendiliğinden de silinir; kaç gün sonra silineceğini uygulama söyler.
 
 **Yapay zekâ hizmetleri için verdiğim izni nasıl geri alırım?**
-**Ayarlar → Verileriniz → İzni geri al**. Bundan sonra, siz yeniden izin verene kadar oraya hiçbir şey gönderilmez.
+**Ayarlar → Verileriniz → İzni geri al**. Bundan sonra, siz yeniden izin verene kadar oraya hiçbir şey gönderilmez. Uygulama, daha önce saklananların silinip silinmeyeceğini de sorar.
 
 ### Bir sorun bildirin
 

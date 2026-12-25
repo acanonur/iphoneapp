@@ -33,6 +33,7 @@ export function newTask(
     result: null,
     todo: null,
     todoWhen: null,
+    dueAt: null,
     outcome: null,
     durationSeconds: null,
     error: null,

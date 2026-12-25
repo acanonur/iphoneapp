@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { ClaudeSettings } from '../claude.js';
 import { clockAt } from '../clock.js';
-import { disclosureLine, liveRules, liveTask } from '../prompt.js';
+import { disclosureLine, liveRules, liveTask, rightsLine } from '../prompt.js';
 import type { CallErrorCode, CallProvider, SecretaryTask, StartCallResult } from '../types.js';
 import {
   Conversation,
@@ -287,6 +287,7 @@ export class RelayCalls implements CallProvider {
   private talk(call: LiveCall, socket: RelaySocket): void {
     const { task } = call;
     const opening = disclosureLine(task.language, task.userName, 'written');
+    const about = this.options.about?.() ?? null;
     const now = this.options.now?.() ?? new Date();
     const speaker: Speaker = new ClaudeSpeaker(
       this.options.claude,
@@ -294,13 +295,14 @@ export class RelayCalls implements CallProvider {
       liveTask(task, {
         opening,
         clock: clockAt(task.phoneNumber, now),
-        about: this.options.about?.() ?? null,
+        about,
       }),
     );
     const maxSeconds = this.options.maxCallMinutes * 60;
     call.conversation = new Conversation({
       language: task.language,
       opening,
+      notice: about ? rightsLine(task.language, about) : null,
       speaker,
       maxSeconds,
       sentencesOnly: this.options.line.sentencesOnly(task.language),

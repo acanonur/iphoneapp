@@ -92,6 +92,8 @@ export interface HostedConfig {
   publisher: Publisher | null;
   /** The hosting company, as the privacy page names it: "Name, place". */
   hostingCompany: string | null;
+  /** For how many days the hosting company keeps this server's log; null: not known. */
+  logDays: number | null;
   /** The hosting service, if this server can tell which one it runs at. */
   platform: 'Sliplane' | 'Render' | null;
   /**
@@ -266,6 +268,8 @@ function loadHosted(env: NodeJS.ProcessEnv): HostedConfig {
       .filter((entry) => /^[0-9a-f]{8}$/.test(entry)),
     publisher: loadPublisher(env),
     hostingCompany: secret(env.HOSTING_COMPANY),
+    // Sliplane: https://docs.sliplane.io/services/logging (December 2026).
+    logDays: whole(env.LOG_DAYS, 0) || (env.SLIPLANE_DOMAIN ? 14 : null),
     platform: env.SLIPLANE_DOMAIN ? 'Sliplane' : env.RENDER ? 'Render' : null,
     addressHeader: env.CLIENT_ADDRESS_HEADER?.trim().toLowerCase() || knownAddressHeader(env),
   };

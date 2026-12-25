@@ -125,6 +125,8 @@ export interface SecretaryTask {
   /** The report's "still to do" line, and when it is due. */
   todo: string | null;
   todoWhen: string | null;
+  /** Follow-ups: the moment they are for, which `todoWhen` says in the user's words. */
+  dueAt: string | null;
   outcome: CallOutcome | null;
   /** How long the call lasted, once it has ended. Calls only. */
   durationSeconds: number | null;

@@ -24,6 +24,7 @@ const STYLE = `
   hr { border: 0; border-top: 2px solid #201e1d; margin: 18px 0 22px; }
   h1 { font-size: 34px; line-height: 1.05; letter-spacing: -0.02em; margin: 0 0 14px; font-weight: 800; }
   p { margin: 0 0 14px; }
+  p a { color: #b81f07; }
   .muted { color: rgba(32, 30, 29, 0.7); font-size: 15px; }
   a.button {
     display: block; margin: 22px 0 18px; padding: 18px 20px; background: #ec3013; color: #f3f2f2;
@@ -77,7 +78,7 @@ function escaped(text: string): string {
 /** One line of the status page. `missing`: what to do about it. */
 export interface StatusItem {
   what: string;
-  /** Fine as it is; `null`: works, but is not the real thing yet. */
+  /** Fine as it is; `null`: works, but not as it should in the end. */
   ok: boolean | null;
   say: string;
 }
@@ -103,7 +104,8 @@ ${state.items
     (item) =>
       `<div class="box item">${sign(item.ok)}<div><b>${escaped(item.what)}</b><br>${escaped(item.say)}</div></div>`,
   )
-  .join('\n')}`,
+  .join('\n')}
+<p>What everybody can read here: <a href="/">what Yaver is</a>, <a href="/privacy">the privacy policy</a>, <a href="/imprint">the imprint</a>, <a href="/called">help for people who were called</a>. Read them once yourself.</p>`,
   );
 }
 

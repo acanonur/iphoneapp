@@ -5,7 +5,13 @@ import { loadConfig, type Config } from './config.js';
 import { advertise, lanUrls } from './discovery.js';
 import { diskAdvice } from './hosted.js';
 import { pairingLink } from './pairing.js';
-import { NO_HOSTING_COMPANY, NO_PUBLISHER, serviceName, waitsForSetting } from './phone-state.js';
+import {
+  NO_HOSTING_COMPANY,
+  NO_PUBLISHER,
+  RETELL_RECORDS,
+  serviceName,
+  waitsForSetting,
+} from './phone-state.js';
 import { describeError } from './providers/retell.js';
 import { openTunnel } from './tunnel.js';
 
@@ -126,6 +132,7 @@ function startForEverybody(app: App, config: Config, cleanups: Array<() => void>
     announceWithoutClock(`! ${NO_PUBLISHER}`);
   }
   if (!hosted.hostingCompany) announceWithoutClock(`! ${NO_HOSTING_COMPANY}`);
+  if (config.provider === 'retell') announceWithoutClock(`! ${RETELL_RECORDS}`);
   setUpPhone(app, announceWithoutClock, cleanups);
 }
 

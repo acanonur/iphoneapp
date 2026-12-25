@@ -590,7 +590,8 @@ struct BriefView: View {
                         documentText: briefType.takesDocument && !documentText.isEmpty
                             ? String(documentText.prefix(Self.documentLimit))
                             : nil,
-                        todoWhen: briefType == .followup ? DateFormatting.due(dueDate) : nil
+                        todoWhen: briefType == .followup ? DateFormatting.due(dueDate) : nil,
+                        dueAt: briefType == .followup ? dueDate.ISO8601Format() : nil
                     )
                 )
                 if created.kind == .followup {

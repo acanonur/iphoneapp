@@ -504,7 +504,10 @@ struct NewTaskRequest: Codable {
     var summaryLanguage: Language?
     var userName: String?
     var documentText: String?
+    /// When it is due, in the user's own words…
     var todoWhen: String?
+    /// …and as a moment, by which the server knows how long to keep it.
+    var dueAt: String?
 }
 
 // MARK: - Formatting

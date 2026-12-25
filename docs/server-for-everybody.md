@@ -73,7 +73,7 @@ forbid it). The first server is free for 48 hours.
    PUBLISHER_NAME=-
    PUBLISHER_ADDRESS=-
    PUBLISHER_EMAIL=-
-   HOSTING_COMPANY=Sliplane GmbH, Berlin – data centre in Germany
+   HOSTING_COMPANY=Sliplane GmbH, Berlin
    ```
 
    A dash means "I do not have this yet". You fill these in later.
@@ -155,7 +155,7 @@ I am a private person in Germany, without a company. I am about to publish an iP
 
 How it works:
 - Every call starts because one user asks for this one call. No advertising, no lists, no repeated calls.
-- The first sentence of every call says that an AI assistant is speaking, for whom it calls, and that the conversation is written down automatically.
+- The first sentence of every call says that an AI assistant is speaking, for whom it calls, and that the conversation is written down automatically. Before the goodbye, the person called is told about their right to object and where they can read more.
 - Calls are made between 8 am and 9 pm only. Whoever says that they do not want such calls is put on a do-not-call list for all users.
 - I would use the Voice API with Conversation Relay and one German number. No recording is switched on. I expect fewer than 200 minutes a month at first, to Germany only; later perhaps also to Türkiye.
 
@@ -228,12 +228,16 @@ only the countries you need (**Voice → Settings → Geo permissions**). In Sli
 two `TELNYX_…` lines and add `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` (both are on the
 console's first page). The rest is as above.
 
-### 3.4 Retell instead
+### 3.4 Why not Retell
 
-Only with Retell's written approval (3.1). Then put the key into `RETELL_API_KEY` in place of
-the `TELNYX_…` lines. The server makes the voice agent itself. Here Retell's own AI talks,
-and it makes a recording, which the server has deleted right after the call; the person
-called is told so. How to get a number: [Real phone calls](real-calls.md#a-phone-number).
+The server can also work with Retell (`RETELL_API_KEY` in place of the `TELNYX_…` lines), but
+for a server that others use in Germany I advise against it. Two reasons:
+
+- Retell allows this kind of assistant only with written approval (see the table).
+- Retell makes a sound recording of every call. The German data protection authorities expect
+  the person who is called to say yes **before** a recording starts
+  ([decision of 2018, in German](https://www.datenschutzkonferenz-online.de/media/dskb/20180323_dskb_aufzeichnung_telefon.pdf)).
+  Yaver only announces it. With Telnyx and Twilio nothing is recorded.
 
 ---
 
@@ -248,6 +252,9 @@ enter **your own number**, **Place the call**. Answer as if you were the doctor'
 - [ ] **The first sentence** says that an AI is speaking, for whom, and that the conversation
       is written down. Nothing is played before it. (An English announcement about fraud
       means that your Telnyx account is not "Verified" yet.)
+- [ ] **Before the goodbye** Yaver tells you about your right to object and says your server's
+      address. Could you write it down while listening? If not, a short address of your own
+      helps (see step 1).
 - [ ] **Every sentence appears in the app** while you speak, with its translation. In Turkish
       it can come sentence by sentence rather than word by word.
 - [ ] **A long call**: keep it going for ten minutes. It must not break off before that.
@@ -282,7 +289,8 @@ As soon as one other person uses your server, **you** are responsible for their 
       sensible minimum. I can draft both for you once the phone company is chosen.
 - [ ] **For everybody (App Store): one appointment with a lawyer or data-protection adviser.**
       Ask three things: is the risk check good enough, do I need an outside data protection
-      officer (very likely yes), and are the opening sentence and the `/called` page right?
+      officer (very likely yes), and are the opening sentence, the notice before the goodbye
+      and the `/called` page right?
 - [ ] **A plan for the day something leaks:** switch the server off (Sliplane → stop), and
       report it to your state's data-protection authority within 72 hours.
 
@@ -344,12 +352,19 @@ that when you want it.
 
 - **It says at once that it is an AI**, for whom it calls, and that the conversation is
   written down. Nobody can switch this off.
+- **Before the goodbye it tells whoever was called about their right to object**, and the
+  address of your server, where they can read more. The law wants this said in the first
+  conversation (Art. 21(4) GDPR). It comes at the end, not in the opening, so that it does not
+  drive people off; whoever hangs up earlier does not hear it.
 - **It reads each request before it dials.** Threats, fraud, advertising and emergencies are
   refused. So are emergency and premium-rate numbers.
 - **Whoever does not want such calls is not called again**, by any user.
 - **Nobody sees the tasks of anybody else.** Every iPhone gets a key of its own.
 - **No sound is kept.** Only the written conversation, until the user deletes it or the 30
-  days are over.
+  days are over. Reminders with a day stay until 30 days after that day.
+- **The app asks for permission** before a user's first request, reminders and practice calls
+  included, because a request can say something about somebody's health. Whoever takes the
+  permission back is asked whether everything stored should be deleted, too.
 - **It makes a clean copy of its data** every few hours, for Sliplane's daily backup.
 - **A practice call** ("Try a practice call" in the app) shows new users what a call is like,
   without ringing anybody and without using up one of their calls.

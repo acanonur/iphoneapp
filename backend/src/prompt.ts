@@ -71,6 +71,37 @@ export function disclosureLine(
   }
 }
 
+const SIGNS: Record<Language, { dot: string; dash: string }> = {
+  de: { dot: 'Punkt', dash: 'Bindestrich' },
+  en: { dot: 'dot', dash: 'dash' },
+  tr: { dot: 'nokta', dash: 'tire' },
+};
+
+/** An address on the web, the way it is said on the phone. */
+export function spokenAddress(host: string, language: Language): string {
+  const { dot, dash } = SIGNS[language];
+  return host.replace(/[.-]/g, (sign) => ` ${sign === '.' ? dot : dash} `);
+}
+
+/**
+ * On a server for everybody, whoever is called is told before the goodbye
+ * that they can object to the use of their data, and where to read about it:
+ * the law wants that said in the first conversation (GDPR Art. 21(4)), apart
+ * from everything else. Not in the opening — nobody keeps an address in mind
+ * that they hear before they know what the call is about.
+ */
+export function rightsLine(language: Language, host: string): string {
+  const address = spokenAddress(host, language);
+  switch (language) {
+    case 'de':
+      return `Noch ein Hinweis: Sie haben das Recht, der Verwendung Ihrer Daten zu widersprechen. Mehr dazu steht auf ${address}.`;
+    case 'tr':
+      return `Bir not daha: Verilerinizin kullanılmasına itiraz etme hakkınız var. Ayrıntıları şu adreste okuyabilirsiniz: ${address}.`;
+    case 'en':
+      return `One more thing: you have the right to object to the use of your data. You can read more at ${address}.`;
+  }
+}
+
 /**
  * The first thing a caller hears when the secretary answers for its owner. The
  * same duty to disclose applies: it says at once that it is an AI, and that
@@ -259,7 +290,7 @@ export function liveTask(
     `Where the phone rings it is ${details.clock}.`,
     ...(details.about
       ? [
-          `Asked who operates this service, or how to complain about the call: the service is called Yaver, and everything about it is at ${details.about}.`,
+          `Asked who operates this service, or how to complain about the call: the service is called Yaver, and everything about it is at ${spokenAddress(details.about, task.language)}. That address, and that they may object to the use of their data, is said by the voice itself before your goodbye; you need not bring it up.`,
         ]
       : []),
     '',

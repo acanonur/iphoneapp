@@ -818,6 +818,8 @@ describe('the page that tells the owner what is missing', () => {
     expect(body).toContain('<h1>Yaver is running.</h1>');
     expect(body).toContain('Real calls through Retell, to +49, between 8:00 and 21:00 there.');
     expect(body).toContain('yaver.example.com');
+    // It works, but in Germany an announcement is not enough for a recording.
+    expect(body).toContain('Sound recording');
     // Not the number it calls from, nor whose server it is: that is on the imprint.
     expect(body).not.toContain('+12025550123');
     expect(body).not.toContain('Erika');
@@ -829,6 +831,7 @@ describe('the page that tells the owner what is missing', () => {
     expect(body).toContain('Yaver is running. 3 things are missing.');
     for (const setting of ['ANTHROPIC_API_KEY', 'PUBLISHER_NAME', 'HOSTING_COMPANY']) expect(body).toContain(setting);
     expect(body).toContain('Simulated');
+    expect(body).not.toContain('Sound recording');
   });
 
   it('keeps the numbers in the account to itself', async () => {
@@ -860,6 +863,82 @@ describe('the page that tells the owner what is missing', () => {
       for (const ending of ['', '-wal', '-shm']) rmSync(join(tmpdir(), `calls-status-test.db${ending}`), { force: true });
       rmSync(join(tmpdir(), 'copy-for-backup.db'), { force: true });
     }
+  });
+});
+
+/** What they say is checked in legal.test.ts; here: who gets which, and with which facts. */
+describe('the pages anybody can read', () => {
+  const open = (built: App, url: string, language?: string) =>
+    built.fastify.inject({
+      method: 'GET',
+      url,
+      headers: language ? { 'accept-language': language } : {},
+    });
+
+  it('come in the language the browser asks for, or the app', async () => {
+    const { app } = hosted();
+    const german = await open(app, '/', 'fr-FR, de-CH;q=0.8, tr;q=0.4');
+    expect(german.statusCode).toBe(200);
+    expect(german.headers['content-type']).toContain('text/html');
+    expect(german.headers['content-language']).toBe('de');
+    expect(german.body).toContain('<html lang="de">');
+    expect((await open(app, '/', 'pl')).headers['content-language']).toBe('en');
+    expect((await open(app, '/')).headers['content-language']).toBe('en');
+    expect((await open(app, '/?lang=tr', 'de')).headers['content-language']).toBe('tr');
+    expect((await open(app, '/?lang=tr&lang=de', 'de')).headers['content-language']).toBe('de');
+
+    for (const name of ['privacy', 'imprint', 'called']) {
+      const short = await open(app, `/${name}`, 'tr-TR,tr;q=0.9');
+      expect(short.statusCode).toBe(302);
+      expect(short.headers.location).toBe(`/${name}/tr`);
+      expect((await open(app, `/${name}/fr`, 'de')).headers.location).toBe(`/${name}/de`);
+      // The app opens this one: its own language, whatever the browser asks for.
+      const page = await open(app, `/${name}/tr`, 'de');
+      expect(page.statusCode).toBe(200);
+      expect(page.body).toContain('<html lang="tr">');
+    }
+  });
+
+  it('name who is behind the server, where it runs, and what it is set up to do', async () => {
+    const { app } = hosted({ KEEP_DAYS: '45' });
+    const imprint = (await open(app, '/imprint/de')).body;
+    expect(imprint).toContain('Erika Muster');
+    expect(imprint).toContain('Musterweg 1');
+    expect(imprint).toContain('mailto:post@yaver.example.com');
+    const privacy = (await open(app, '/privacy/en')).body;
+    expect(privacy).toContain('Beispiel GmbH, Berlin');
+    expect(privacy).toContain('45 days');
+    expect(privacy).not.toContain('30 days after');
+  });
+
+  it('name the phone service the calls go through, and the hours it calls in', async () => {
+    const { app } = hosted();
+    for (const service of ['Telnyx', 'Twilio', 'Retell']) {
+      expect((await open(app, '/privacy/de')).body).not.toContain(service);
+    }
+    await app.fastify.close();
+    const real = hosted({
+      TELNYX_API_KEY: 'KEY_test',
+      TELNYX_PUBLIC_KEY: 'x',
+      ANTHROPIC_API_KEY: 'sk-ant-test',
+      CALLING_HOURS: '9-20',
+    }).app;
+    expect((await open(real, '/called/en')).body).toContain('9:00 and 20:00');
+    const page = (await open(real, '/privacy/de')).body;
+    expect(page).toContain('Telnyx');
+    expect(page).toContain('Anthropic');
+    expect(page).not.toContain('Twilio');
+  });
+
+  it('are linked from the owner’s page, and are not there on a server of one’s own', async () => {
+    const status = (await open(hosted().app, '/status')).body;
+    for (const name of ['privacy', 'imprint', 'called']) expect(status).toContain(`href="/${name}"`);
+    await app!.fastify.close();
+
+    app = buildApp(testConfig());
+    expect((await open(app, '/')).body).toContain('The server is running');
+    expect((await open(app, '/privacy/de')).statusCode).toBe(404);
+    expect((await open(app, '/called')).statusCode).toBe(404);
   });
 });
 
@@ -1067,6 +1146,39 @@ describe('deleting', () => {
     expect(store.countAccounts()).toBe(0);
     expect(store.listAllOf(owner)).toEqual([]);
     store.close();
+  });
+
+  it('keeps a reminder until its day has passed', async () => {
+    const now = { days: 0 };
+    const { app } = hosted({}, { now: () => new Date(Date.now() + now.days * DAY) });
+    const phone = await newPhone(app);
+    const follow = async (days: number | string) => {
+      const response = await phone.send('POST', '/api/tasks', {
+        kind: 'followup',
+        goal: 'Ask the landlord about the heating again',
+        todoWhen: 'some day',
+        dueAt: typeof days === 'string' ? days : new Date(Date.now() + days * DAY).toISOString(),
+      });
+      expect(response.statusCode).toBe(201);
+      return (response.json() as { id: string }).id;
+    };
+    const [soon, later, never, odd] = [await follow(3), await follow(60), await follow(9_999), await follow('soon')];
+    await until(() => app.store.get(odd)?.status === 'scheduled');
+    const left = () => [soon, later, never, odd].map((id) => app.store.get(id) !== undefined);
+
+    now.days = 32;
+    app.allowance!.cleanUp();
+    expect(left()).toEqual([true, true, true, false]);
+    now.days = 34;
+    app.allowance!.cleanUp();
+    expect(left()).toEqual([false, true, true, false]);
+    now.days = 91;
+    app.allowance!.cleanUp();
+    expect(left()).toEqual([false, false, true, false]);
+    // Nobody can have something kept here for ever.
+    now.days = 762;
+    app.store.deleteTasksBefore(new Date(Date.now() + 731 * DAY).toISOString());
+    expect(left()).toEqual([false, false, false, false]);
   });
 
   it('forgets a user who deleted everything once the month is over', () => {

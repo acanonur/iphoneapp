@@ -498,9 +498,9 @@ describe('Claude on the phone', () => {
     expect((await over(id)).errorCode).toBe('technical');
   });
 
-  it('is told where people can complain, on a server for everybody', async () => {
+  it('knows where people can complain, and has them told so before the goodbye, on a server for everybody', async () => {
     const phone = telnyx();
-    const { app: built, claude } = await server(phone, ['Guten Tag.'], {
+    const { app: built, claude } = await server(phone, ['Guten Tag.', '[end] Danke. Auf Wiederhören!'], {
       env: {
         HOSTED: 'true',
         REQUIRE_KEY: undefined,
@@ -524,6 +524,12 @@ describe('Claude on the phone', () => {
     line.send(phone.setup());
     line.says('Hallo?');
     await until(() => line.spoken.length === 1);
-    expect(claude.live[0].system[1].text).toContain('everything about it is at yaver.example.com');
+    expect(claude.live[0].system[1].text).toContain('everything about it is at yaver Punkt example Punkt com.');
+    expect(line.spoken[0]).not.toContain('widersprechen');
+    line.says('Nein, danke.');
+    await until(() => line.spoken.length === 2);
+    expect(line.spoken[1]).toBe(
+      'Danke. Noch ein Hinweis: Sie haben das Recht, der Verwendung Ihrer Daten zu widersprechen. Mehr dazu steht auf yaver Punkt example Punkt com. Auf Wiederhören!',
+    );
   });
 });

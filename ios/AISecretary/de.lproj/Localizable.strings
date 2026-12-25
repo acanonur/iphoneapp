@@ -346,6 +346,8 @@
 "Reports, letters and messages: Yaver’s server sends your request, the conversation or the document’s text to Claude, the AI of Anthropic (USA), which checks the request and writes the text." = "Berichte, Briefe und Nachrichten: Der Yaver-Server sendet Ihren Auftrag, das Gespräch oder den Text des Dokuments an Claude, die KI von Anthropic (USA), die den Auftrag prüft und den Text verfasst.";
 "%@ (phone calls)" = "%@ (Anrufe)";
 "Yaver passes this on only to do what you ask for. If your request says something about your health, your permission covers that too. You can withdraw it in Settings." = "Yaver gibt das nur weiter, um zu erledigen, worum Sie bitten. Steht in Ihrem Auftrag etwas über Ihre Gesundheit, gilt Ihre Erlaubnis auch dafür. Sie können sie in den Einstellungen widerrufen.";
+"Yaver’s server keeps what you write, so that it stays in your list. It goes to no AI service." = "Der Yaver-Server speichert, was Sie schreiben, damit es in Ihrer Liste bleibt. An einen KI-Dienst geht es nicht.";
+"If it says something about your health, your permission covers that too. You can withdraw it in Settings." = "Steht darin etwas über Ihre Gesundheit, gilt Ihre Erlaubnis auch dafür. Sie können sie in den Einstellungen widerrufen.";
 "Yaver cannot place calls right now." = "Yaver kann gerade keine Anrufe tätigen.";
 "Letters, messages and forms work as usual. Try calling again later." = "Briefe, Nachrichten und Formulare funktionieren wie gewohnt. Versuchen Sie es mit dem Anruf später noch einmal.";
 "It goes on again on %@." = "Ab dem %@ geht es weiter.";
@@ -378,10 +380,14 @@
 "A call counts once somebody has answered it. On %@ it starts again from zero." = "Ein Anruf zählt, sobald jemand abgenommen hat. Am %@ beginnt die Zählung wieder bei null.";
 "%1$d of %2$d" = "%1$d von %2$d";
 "You allowed Yaver to send data to: %@." = "Sie haben erlaubt, dass Yaver Daten sendet an: %@.";
+"You allowed Yaver’s server to keep what you write." = "Sie haben erlaubt, dass der Yaver-Server speichert, was Sie schreiben.";
 "Finished tasks are deleted by themselves after %d days." = "Erledigte Aufgaben werden nach %d Tagen von selbst gelöscht.";
 "Delete all my data" = "Alle meine Daten löschen";
 "Delete all your data?" = "Alle Ihre Daten löschen?";
 "Delete everything" = "Alles löschen";
+"Delete what is stored, too?" = "Auch das Gespeicherte löschen?";
+"Keep it" = "Behalten";
+"Your permission is withdrawn: nothing is passed on until you allow it again." = "Ihre Erlaubnis ist widerrufen: Es wird nichts weitergegeben, bis Sie es wieder erlauben.";
 "Your name, all tasks, conversations and reports are deleted for good, on the server and on this iPhone." = "Ihr Name, alle Aufgaben, Gespräche und Berichte werden endgültig gelöscht – auf dem Server und auf diesem iPhone.";
 "Imprint" = "Impressum";
 "Only how many calls and letters you have used stays until the month is over." = "Nur wie viele Anrufe und Briefe Sie verbraucht haben, bleibt bis zum Ende des Monats gespeichert.";

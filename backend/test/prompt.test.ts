@@ -6,6 +6,9 @@ import {
   buildAgentVariables,
   disclosureLine,
   greetingLine,
+  liveTask,
+  rightsLine,
+  spokenAddress,
 } from '../src/prompt.js';
 import { newTask } from '../src/tasks.js';
 import type { SecretaryTask } from '../src/types.js';
@@ -73,6 +76,24 @@ describe('the recording notice', () => {
       expect(prompt).toContain('yes, the call is recorded');
       expect(prompt).not.toContain('not kept');
     }
+  });
+});
+
+describe('what whoever is called is told about their rights', () => {
+  it('names the right, and an address one can write down while it is read out', () => {
+    expect(spokenAddress('yaver-abc.sliplane.app', 'de')).toBe('yaver Bindestrich abc Punkt sliplane Punkt app');
+    expect(rightsLine('de', 'yaver.app')).toContain('das Recht, der Verwendung Ihrer Daten zu widersprechen');
+    expect(rightsLine('de', 'yaver.app')).toContain('yaver Punkt app.');
+    expect(rightsLine('tr', 'yaver.app')).toContain('itiraz etme hakkınız var');
+    expect(rightsLine('tr', 'yaver.app')).toContain('yaver nokta app.');
+    expect(rightsLine('en', 'yaver.app')).toContain('the right to object to the use of your data');
+    expect(rightsLine('en', 'yaver.app')).toContain('yaver dot app.');
+  });
+
+  it("is only there where there is such an address: not on somebody's own server", () => {
+    const details = { opening: 'Guten Tag!', clock: 'ten' };
+    expect(liveTask(baseTask, details)).not.toContain('object');
+    expect(liveTask(baseTask, { ...details, about: 'yaver.app' })).toContain('at yaver Punkt app.');
   });
 });
 

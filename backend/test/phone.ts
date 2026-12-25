@@ -360,15 +360,21 @@ export class Line {
     this.send({ type: 'info', name: 'agentSpeaking', value: 'off' });
   }
 
-  /** What the voice was given, turn by turn. */
+  /**
+   * What the voice was given, turn by turn. A turn arrives in pieces: it is
+   * here once its last piece is, so that nobody looks at half of it.
+   */
   get spoken(): string[] {
-    const turns = [''];
+    const turns: string[] = [];
+    let turn = '';
     for (const frame of this.heard) {
       if (frame.type !== 'text') continue;
-      turns[turns.length - 1] += frame.token;
-      if (frame.last) turns.push('');
+      turn += frame.token;
+      if (!frame.last) continue;
+      if (turn.trim()) turns.push(turn.trim());
+      turn = '';
     }
-    return turns.map((turn) => turn.trim()).filter(Boolean);
+    return turns;
   }
 
   close(): void {

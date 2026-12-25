@@ -87,6 +87,9 @@ const WORDS: Record<PhoneService, ServiceWords> = {
 /** What a server for everybody has to say about itself, and does not yet. */
 export const NO_PUBLISHER =
   'Your name and address are missing. Whoever uses this server, or is called by it, has a right to know who is behind it: fill in PUBLISHER_NAME, PUBLISHER_ADDRESS and PUBLISHER_EMAIL. They appear on the imprint and the privacy page of this server.';
+/** Announcing a recording is not enough everywhere. */
+export const RETELL_RECORDS =
+  'Retell makes a sound recording of every call. In Germany, the data protection authorities expect the person who is called to agree before a recording starts, and Yaver only announces it. With Telnyx or Twilio nothing is recorded.';
 export const NO_HOSTING_COMPANY =
   'HOSTING_COMPANY is missing. The privacy page has to name the company this server runs at, for example HOSTING_COMPANY=Sliplane GmbH, Berlin';
 

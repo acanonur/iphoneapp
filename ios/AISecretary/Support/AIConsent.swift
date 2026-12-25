@@ -15,6 +15,11 @@ struct AIService: Hashable, Identifiable {
         case phoneCalls
         /// Reports, letters, messages, forms — by Anthropic's Claude.
         case writing
+        /// No AI service at all: a reminder or a practice call goes no further
+        /// than the server. But where that is the server for everybody,
+        /// somebody else keeps what the user wrote — and as it may say
+        /// something about their health, that takes a yes, too (GDPR Art. 9).
+        case keeping
     }
 
     let work: Work
@@ -48,6 +53,8 @@ struct AIService: Hashable, Identifiable {
     /// Where the data goes, and what happens there.
     var disclosure: String {
         switch (work, isForEverybody) {
+        case (.keeping, _):
+            return L("Yaver’s server keeps what you write, so that it stays in your list. It goes to no AI service.")
         case (.phoneCalls, false) where phoneService == "retell":
             return L("Phone calls: your server gives Retell AI (USA) the number, your request and your name. Retell’s AI holds the conversation and records it, so the voices and everything said are processed there. Yaver’s server has the call deleted there right after it ends.")
         case (.phoneCalls, true) where phoneService == "retell":
@@ -68,13 +75,21 @@ struct AIService: Hashable, Identifiable {
         switch work {
         case .phoneCalls: return Lf("%@ (phone calls)", phoneServiceName)
         case .writing: return L("Anthropic Claude (reports)")
+        case .keeping: return "Yaver"
         }
     }
 }
 
 enum AIConsent {
     static func isGranted(_ service: AIService) -> Bool {
-        UserDefaults.standard.bool(forKey: service.id)
+        let defaults = UserDefaults.standard
+        // Whoever lets the server pass on what they write lets it keep that.
+        if service.work == .keeping {
+            return defaults.dictionaryRepresentation().keys.contains {
+                $0.hasPrefix("yaver.consent.shared.") && defaults.bool(forKey: $0)
+            }
+        }
+        return defaults.bool(forKey: service.id)
     }
 
     static func grant(_ services: [AIService]) {
@@ -92,7 +107,9 @@ enum AIConsent {
     /// The services this server works with that the user has said yes to.
     @MainActor
     static func granted(on server: ServerStore) -> [AIService] {
-        [phoneCalls(server), writing(server)].filter(isGranted)
+        let services = [phoneCalls(server), writing(server)].filter(isGranted)
+        guard services.isEmpty, server.isForEverybody, isGranted(keeping) else { return services }
+        return [keeping]
     }
 
     /// The services this server would send a task of this kind to, and that
@@ -100,6 +117,13 @@ enum AIConsent {
     @MainActor
     static func missing(for kind: TaskKind, server: ServerStore) -> [AIService] {
         needed(for: kind, server: server).filter { !isGranted($0) }
+    }
+
+    /// The same for a practice call, which goes to no service whatever the
+    /// server is set up for.
+    @MainActor
+    static func missingForPractice(server: ServerStore) -> [AIService] {
+        server.isForEverybody && !isGranted(keeping) ? [keeping] : []
     }
 
     /// The services this server would send a task of this kind to. A simulated
@@ -117,8 +141,11 @@ enum AIConsent {
         case .followup, .reminder:
             break
         }
-        return needed
+        // Whatever is not passed on is kept, at least.
+        return needed.isEmpty && server.isForEverybody ? [keeping] : needed
     }
+
+    private static let keeping = AIService(work: .keeping, isForEverybody: true)
 
     /// The same for answering the owner's calls: the phone service picks up,
     /// and the note about the call is written by Claude where it is set up.
@@ -160,6 +187,10 @@ enum AIConsent {
 
     /// The text of the question: one paragraph per service, then what it means.
     static func message(for services: [AIService]) -> String {
+        if services == [keeping] {
+            return keeping.disclosure + "\n\n"
+                + L("If it says something about your health, your permission covers that too. You can withdraw it in Settings.")
+        }
         let isForEverybody = services.contains(where: \.isForEverybody)
         let meaning = isForEverybody
             ? L("Yaver passes this on only to do what you ask for. If your request says something about your health, your permission covers that too. You can withdraw it in Settings.")

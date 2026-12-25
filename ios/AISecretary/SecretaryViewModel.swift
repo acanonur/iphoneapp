@@ -152,7 +152,7 @@ final class SecretaryViewModel {
             guard await server.connect() else { throw NotConnected(trouble: server.trouble) }
         }
         // A practice call is acted out by the server itself.
-        if server.isPractice(number) { return [] }
+        if server.isPractice(number) { return AIConsent.missingForPractice(server: server) }
         return AIConsent.missing(for: kind, server: server)
     }
 

@@ -25,6 +25,13 @@ the app then sets up nothing.
   phone calls itself: *Live Translation* in the Phone app. German and English: yes.
   **Turkish: no** ([languages](https://support.apple.com/en-us/121115),
   [how it works](https://support.apple.com/en-us/123720)).
+- **A second iPhone or iPad beside the phone (free).** Switch the call to the loudspeaker and
+  open Yaver's **translator** on the other device. Tap the side that is speaking: the other
+  person's words appear translated, and your own are read aloud in their language, so that the
+  phone picks them up. This includes Turkish, and it also works with **WhatsApp and FaceTime
+  calls**, because the two devices share nothing but the air between them. Tell the other
+  person at the start that a translation app is listening. (I could not try this out; how well
+  it understands depends on the loudspeaker and the room.)
 - **Deutsche Telekom's "Magenta AI Assistant".** Customers of a MagentaMobil contract can
   have a call translated inside the mobile network since 15 December 2026, with 17 languages
   including **Turkish**. Say "Hey Magenta" or press \*9 during the call; no app is needed. It
@@ -65,4 +72,5 @@ the app then sets up nothing.
 
 Ordinary phone calls, made by Yaver from its own number, are the way that works — for every
 user, every iPhone, and everybody who can be phoned. The conversation is shown live in the
-app, with its translation. Leave WhatsApp and FaceTime out of the first version.
+app, with its translation. For a WhatsApp or FaceTime call there is the translator on a
+second device; more than that is not possible today.

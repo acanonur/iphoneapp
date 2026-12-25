@@ -346,6 +346,8 @@
 "Reports, letters and messages: Yaver’s server sends your request, the conversation or the document’s text to Claude, the AI of Anthropic (USA), which checks the request and writes the text." = "Raporlar, mektuplar ve mesajlar: Yaver’in sunucusu isteğinizi, görüşmeyi ya da belgenin metnini Anthropic’in (ABD) yapay zekâsı Claude’a gönderir; Claude isteği kontrol eder ve metni yazar.";
 "%@ (phone calls)" = "%@ (aramalar)";
 "Yaver passes this on only to do what you ask for. If your request says something about your health, your permission covers that too. You can withdraw it in Settings." = "Yaver bunları yalnızca istediğiniz işi yapmak için iletir. İsteğinizde sağlığınızla ilgili bir bilgi varsa izniniz onu da kapsar. İzninizi Ayarlar’dan geri alabilirsiniz.";
+"Yaver’s server keeps what you write, so that it stays in your list. It goes to no AI service." = "Yaver sunucusu, yazdıklarınızı listenizde kalması için saklar. Yazdıklarınız hiçbir yapay zekâ hizmetine gitmez.";
+"If it says something about your health, your permission covers that too. You can withdraw it in Settings." = "Yazdıklarınızda sağlığınızla ilgili bir bilgi varsa izniniz onu da kapsar. İzninizi Ayarlar’dan geri alabilirsiniz.";
 "Yaver cannot place calls right now." = "Yaver şu anda arama yapamıyor.";
 "Letters, messages and forms work as usual. Try calling again later." = "Mektuplar, mesajlar ve formlar her zamanki gibi çalışıyor. Aramayı daha sonra yeniden deneyin.";
 "It goes on again on %@." = "%@ tarihinde yeniden başlar.";
@@ -378,10 +380,14 @@
 "A call counts once somebody has answered it. On %@ it starts again from zero." = "Bir arama, biri telefonu açınca sayılır. Sayım %@ tarihinde sıfırdan başlar.";
 "%1$d of %2$d" = "%1$d / %2$d";
 "You allowed Yaver to send data to: %@." = "Yaver’in şu hizmetlere veri göndermesine izin verdiniz: %@.";
+"You allowed Yaver’s server to keep what you write." = "Yaver sunucusunun yazdıklarınızı saklamasına izin verdiniz.";
 "Finished tasks are deleted by themselves after %d days." = "Biten görevler %d gün sonra kendiliğinden silinir.";
 "Delete all my data" = "Tüm verilerimi sil";
 "Delete all your data?" = "Tüm verileriniz silinsin mi?";
 "Delete everything" = "Her şeyi sil";
+"Delete what is stored, too?" = "Saklananlar da silinsin mi?";
+"Keep it" = "Kalsın";
+"Your permission is withdrawn: nothing is passed on until you allow it again." = "İzniniz geri alındı: siz yeniden izin verene kadar hiçbir şey iletilmez.";
 "Your name, all tasks, conversations and reports are deleted for good, on the server and on this iPhone." = "Adınız, tüm görevler, görüşmeler ve raporlar hem sunucudan hem bu iPhone’dan kalıcı olarak silinir.";
 "Imprint" = "Künye";
 "Only how many calls and letters you have used stays until the month is over." = "Yalnızca kaç arama ve mektup kullandığınız ay sonuna kadar saklanır.";

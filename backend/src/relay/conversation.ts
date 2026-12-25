@@ -96,8 +96,9 @@ const LONGEST_ANSWER = 1_200;
 const LAST_MINUTE_S = 60;
 const LAST_WORDS_S = 14;
 
-const FIXED: Record<Language, Record<'moment' | 'trouble' | 'time' | 'nobody', string>> = {
+const FIXED: Record<Language, Record<'moment' | 'trouble' | 'time' | 'nobody' | 'goodbye', string>> = {
   de: {
+    goodbye: 'Auf Wiederhören!',
     moment: 'Einen kleinen Moment bitte.',
     trouble:
       'Es tut mir leid, ich habe gerade ein technisches Problem und muss das Gespräch leider beenden. Auf Wiederhören!',
@@ -105,6 +106,7 @@ const FIXED: Record<Language, Record<'moment' | 'trouble' | 'time' | 'nobody', s
     nobody: 'Ich kann Sie leider nicht hören und lege jetzt auf. Auf Wiederhören!',
   },
   tr: {
+    goodbye: 'İyi günler!',
     moment: 'Bir saniye lütfen.',
     trouble:
       'Özür dilerim, şu anda teknik bir sorun yaşıyorum ve görüşmeyi sonlandırmam gerekiyor. İyi günler!',
@@ -112,6 +114,7 @@ const FIXED: Record<Language, Record<'moment' | 'trouble' | 'time' | 'nobody', s
     nobody: 'Maalesef sizi duyamıyorum, şimdi kapatıyorum. İyi günler!',
   },
   en: {
+    goodbye: 'Goodbye!',
     moment: 'One moment, please.',
     trouble: 'I am sorry, I am having a technical problem and have to end this call. Goodbye!',
     time: 'I am afraid I have to end this call now. Thank you for your time. Goodbye!',
@@ -125,6 +128,23 @@ const NOT_FINISHED =
 
 const CALL_OVER =
   'The call is over; nobody hears you any more. If they said that they do not want to be called like this again, write [never]. Otherwise write [silent]. Nothing else.';
+
+/** A full stop after one of these does not end a sentence. */
+const SHORTENED = /(?:^|[\s(„“"])(?:dr|prof|hr|fr|st|nr|mr|mrs|ms|sn|av|doç|uzm|op|\p{L}|\d+)$/iu;
+/** Said on parting, whatever comes after it. */
+const FAREWELL =
+  /wiederhör|wiederseh|tschüs|schöne[nrs]? |goodbye|\bbye\b|(nice|good|lovely) (day|evening|weekend)|iyi (günler|akşamlar)|hoşça|görüşmek/i;
+
+/** Where the goodbye itself begins: at the last sentence, or a farewell before it. */
+function goodbyeAt(words: string): number {
+  const starts = [0];
+  for (const end of words.matchAll(/[.!?…]+[“”"»]*\s+(?=\S)/g)) {
+    if (!SHORTENED.test(words.slice(0, end.index))) starts.push(end.index + end[0].length);
+  }
+  let at = starts.pop()!;
+  while (starts.length > 0 && FAREWELL.test(words.slice(starts.at(-1), at))) at = starts.pop()!;
+  return at;
+}
 
 /** One answer of Claude's, while it is being written and said. */
 interface Reply {
@@ -180,6 +200,11 @@ export interface ConversationOptions {
   language: Language;
   /** That an AI is calling, for whom, and what becomes of the words. Said first, word for word. */
   opening: string;
+  /**
+   * What they have to be told before the call is over, about their rights. Said
+   * once, right before the goodbye, to whoever has said a word.
+   */
+  notice?: string | null;
   speaker: Speaker;
   /** The whole call may take so long. */
   maxSeconds: number;
@@ -239,6 +264,8 @@ export class Conversation {
   private speech: Speech | null = null;
   /** The opening has to come before the next word that is said. */
   private undisclosed = true;
+  /** The notice has been given. */
+  private noticed = false;
 
   private otherTalks = false;
   private linesTellWhoTalks = false;
@@ -275,7 +302,8 @@ export class Conversation {
     if (maxSeconds >= 2 * LAST_MINUTE_S) {
       this.after('lastMinute', (maxSeconds - LAST_MINUTE_S) * 1000, () => this.lastMinute());
     }
-    this.after('lastWords', Math.max(1, maxSeconds - LAST_WORDS_S) * 1000, () =>
+    const lastWordsS = LAST_WORDS_S + ((this.options.notice?.length ?? 0) * this.timings.perCharMs) / 1000;
+    this.after('lastWords', Math.max(1, maxSeconds - lastWordsS) * 1000, () =>
       this.leave(FIXED[this.options.language].time, 'time'),
     );
   }
@@ -575,13 +603,57 @@ export class Conversation {
     }
     const last = reply.complete;
     const firm = this.has(reply, 'end', 'never');
-    const words = reply.unsaid;
+    let words = reply.unsaid;
+    let kept = '';
+    // Whoever does not want to be called again has objected already.
+    if (this.owesNotice() && this.has(reply, 'end') && !this.has(reply, 'never')) {
+      if (last) {
+        words = this.withNotice(words);
+      } else {
+        // Which sentence is the last one shows only when nothing follows it.
+        const goodbye = this.goodbyeIn(words);
+        [words, kept] = [words.slice(0, goodbye), words.slice(goodbye)];
+      }
+    }
     if (words.trim() || (last && this.speech?.open)) {
-      reply.unsaid = '';
+      reply.unsaid = kept;
       reply.said = true;
       this.say(words, { last, firm });
     }
     if (last) this.finished(reply);
+  }
+
+  /** Nobody has told them about their rights yet, and there is somebody to tell. */
+  private owesNotice(): boolean {
+    return Boolean(this.options.notice) && !this.noticed && this.lines.some((line) => line.role === 'other');
+  }
+
+  /** Where the goodbye begins in what is still to be said. A sentence that has begun is finished first. */
+  private goodbyeIn(words: string): number {
+    const said = this.speech?.open ? this.speech.line.text.slice(this.speech.opening).trim() : '';
+    let from = 0;
+    if (said && !/[.!?…][“”"»]*$/.test(said)) {
+      const end = /[.!?…]+[“”"»]*(?=\s|$)/.exec(words);
+      from = end ? end.index + end[0].length : words.length;
+    }
+    return from + goodbyeAt(words.slice(from));
+  }
+
+  /** The last words of the call, with the notice before the goodbye. */
+  private withNotice(words: string): string {
+    if (!this.owesNotice()) return words;
+    this.noticed = true;
+    const notice = this.options.notice!;
+    this.news.push(note(`Before the goodbye, the voice added: "${notice}"`));
+    const at = this.goodbyeIn(words);
+    const before = words.slice(0, at).trim();
+    const goodbye = words.slice(at).trim() || FIXED[this.options.language].goodbye;
+    return `${this.gap()}${before ? `${before} ` : ''}${notice} ${goodbye}`;
+  }
+
+  /** The space between what is being said and what comes after it. */
+  private gap(): string {
+    return this.speech?.open && !/\s$/.test(this.speech.line.text) ? ' ' : '';
   }
 
   /** Everything Claude wrote has been passed on. */
@@ -725,6 +797,8 @@ export class Conversation {
 
     // Who is calling has to be heard to the end; otherwise it is said again.
     if (speech.opening > 0 && heard.length < speech.opening - 2) this.undisclosed = true;
+    const notice = tidy(this.options.notice ?? '');
+    if (notice && whole.includes(notice) && !heard.includes(notice)) this.noticed = false;
 
     const reply = this.reply;
     this.reply = null;
@@ -796,7 +870,9 @@ export class Conversation {
     this.phase = 'closing';
     this.closing = reason;
     this.goOn = false;
-    this.say(this.speech?.open ? ` ${words}` : words, { last: true, firm: true });
+    // Silence: there is nobody to tell.
+    const owed = reason !== 'silence' && this.owesNotice();
+    this.say(owed ? this.withNotice(words) : this.gap() + words, { last: true, firm: true });
   }
 
   /** The goodbye has been said: a moment for theirs, or for what they still want. */

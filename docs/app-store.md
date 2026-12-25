@@ -469,8 +469,8 @@ Click **1.0 Prepare for Submission** (under "iOS App").
      screenshots. It shows the question Yaver asks before data goes to an AI service.
    - **Attachment 2, a video of a real call.** The notes promise it, and it saves you a round
      of questions, because a reviewer in California cannot answer a German phone:
-     1. In Yaver: **Settings → Your data → Withdraw permission**, so that the question
-        appears again. (If the button is not there, the question comes by itself.)
+     1. In Yaver: **Settings → Your data → Withdraw permission**, then **Keep it**, so that the
+        question appears again. (If the button is not there, the question comes by itself.)
      2. Ask somebody with another phone in Germany to answer, or use a second phone. Tell them
         that the call is filmed.
      3. On the iPhone: Control Center → **Screen Recording**.
