@@ -581,9 +581,10 @@ describe('silence and waiting', () => {
     call.says('Moment bitte.');
     await wait(1_000);
     await call.voiceFinishes();
-    await wait(118_000);
+    // Told with the next thing there is to say to Claude, here the second minute of waiting.
+    await wait(122_000);
     expect(call.script.asked.some((turns) => turns.at(-1)?.text.includes('One minute is left'))).toBe(true);
-    await wait(47_000);
+    await wait(43_000);
     expect(call.spoken.at(-1)).toContain('Leider muss ich das Gespräch jetzt beenden');
     await call.voiceFinishes();
     await wait(2_000);

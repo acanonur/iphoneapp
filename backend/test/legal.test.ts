@@ -354,7 +354,9 @@ describe.each(['privacy', 'called'] as const)('%s: who gets the data', (page) =>
       expect(read(page, 'en', { phoneService, letters: false })).toContain('Anthropic Ireland');
     }
     const quiet = read(page, 'en', { phoneService: 'simulated', letters: false, hosting: null });
-    expect(quiet).not.toMatch(/Claude|Anthropic|USA/);
+    expect(quiet).not.toMatch(/Claude|Anthropic/);
+    // All that is left there are the help pages of the app.
+    expect(quiet.replaceAll('GitHub, Inc. (USA)', '')).not.toContain('USA');
   });
 
   it('says who decides what Yaver says', () => {
@@ -397,7 +399,9 @@ describe.each(['privacy', 'called'] as const)('%s: who gets the data', (page) =>
   });
 
   it('does not promise to withhold what the law demands', () => {
-    expect(read(page, 'en')).toContain('nobody else, unless the law obliges the publisher to.');
+    expect(read(page, 'en')).toContain(
+      'nobody but those named on this page, unless the law obliges the publisher to.',
+    );
     expect(read(page, 'de')).toContain('außer wenn ein Gesetz den Anbieter dazu verpflichtet.');
     expect(read(page, 'tr')).toContain('Kanun yayıncıyı buna mecbur tutmadıkça');
   });
@@ -417,11 +421,33 @@ describe.each(['privacy', 'called'] as const)('%s: who gets the data', (page) =>
 });
 
 describe('the privacy policy', () => {
-  it('tells of letters only where Claude is set up', () => {
-    expect(read('privacy', 'en')).toContain('Letters and documents.');
-    expect(read('privacy', 'en', { letters: false })).not.toContain('Letters and documents.');
-    expect(read('privacy', 'en', { letters: false })).not.toContain('never sends the photo');
-    expect(read('privacy', 'en', { letters: false })).not.toContain('For letters');
+  it('says who gets a letter only where Claude is set up, but always that it is stored', () => {
+    expect(read('privacy', 'en')).toContain('For letters');
+    const without = read('privacy', 'en', { letters: false });
+    expect(without).not.toContain('For letters');
+    // What was sent while Claude was there is still there.
+    expect(without).toContain('Letters and documents.');
+    expect(without).toContain('never sends the photo');
+  });
+
+  it('says where to find the number by which somebody’s data is found', () => {
+    // The names in the app's settings.
+    expect(read('privacy', 'en')).toContain('give your user number, so that your data can be found. The app shows it under Settings → Your data.');
+    expect(read('privacy', 'de')).toContain('Die App zeigt sie unter Einstellungen → Ihre Daten.');
+    expect(read('privacy', 'tr')).toContain('Uygulama bu numarayı Ayarlar → Verileriniz bölümünde gösterir.');
+  });
+
+  it('says when the server looks at an address, and what for', () => {
+    expect(read('privacy', 'en')).toContain('each time you ask for a call or for something to be written');
+    expect(read('privacy', 'de')).toContain('immer wenn Sie einen Anruf oder einen Text in Auftrag geben');
+    expect(read('privacy', 'tr')).toContain('siz her arama ya da yazı istediğinizde');
+  });
+
+  it('knows that Apple and GitHub may learn something, too', () => {
+    for (const language of ['en', 'de', 'tr'] as const) {
+      const text = read('privacy', language);
+      for (const name of ['TestFlight', 'GitHub, Inc.']) expect(text).toContain(name);
+    }
   });
 
   it('says that Claude may write the report on a simulated call', () => {
@@ -469,6 +495,48 @@ describe('the privacy policy', () => {
   });
 });
 
+describe('what both pages say', () => {
+  const both = ['privacy', 'called'] as const;
+
+  it('is what becomes of the e-mails they ask for', () => {
+    for (const page of both) {
+      const text = read(page, 'en');
+      expect(text).toContain('If you write to the publisher');
+      expect(text).toContain('deleted within 12 months');
+      expect(text).toContain('Art. 6(1)(c) GDPR');
+      expect(text).not.toContain('Gmail');
+      const publisher = { ...FACTS.publisher!, email: 'someone@gmail.com' };
+      expect(read(page, 'en', { publisher })).toContain('The e-mail provider is Google (Gmail).');
+      // A name like that anywhere else in the address says nothing.
+      expect(read(page, 'en', { publisher: { ...publisher, email: 'gmail.com@example.org' } })).not.toContain('Gmail');
+    }
+    expect(read('called', 'de', { phoneService: 'simulated' })).toContain('Wenn Sie dem Anbieter schreiben');
+  });
+
+  it('is that what somebody puts on their list stays longer than the call', () => {
+    expect(read('privacy', 'en', { keepDays: 14 })).toContain('stays until you delete it, but at most a year');
+    expect(read('called', 'en', { keepDays: 14 })).toContain('A reminder for a certain day is deleted 14 days after that day.');
+    expect(read('called', 'de', { keepDays: 14 })).toContain('zählt die Frist von 14 Tagen ab diesem Tag');
+    expect(read('called', 'tr', { keepDays: 14 })).toContain('o günden 14 gün sonra silinir');
+  });
+
+  it('is that the number is remembered for a day, even if the call is deleted', () => {
+    expect(read('privacy', 'en')).toContain('For 24 hours after a call, the server keeps the number in its memory');
+    expect(read('called', 'en')).toContain('for 24 hours after a call, even if the call is deleted');
+  });
+
+  it('is on what Turkish law the data rests, and how it was collected', () => {
+    const countries = ['+49', '+90'];
+    // To somebody who was called, only the publisher's own interest counts there.
+    expect(read('called', 'tr', { countries })).toContain('veri sorumlusu olan yayıncının bu hizmeti sunmadaki meşru menfaatidir (KVKK md. 5/2-f)');
+    expect(read('privacy', 'tr', { countries })).toContain('sözleşmenin ifası (KVKK md. 5/2-c)');
+    for (const page of both) {
+      expect(read(page, 'tr', { countries })).toContain('elektronik ortamda toplanır');
+      expect(read(page, 'tr', { countries: ['+49'] })).not.toContain('KVKK');
+    }
+  });
+});
+
 describe('the page for people who were called', () => {
   it('shows the right to object before everything else', () => {
     const titles = { de: 'Ihr Widerspruchsrecht', en: 'Your right to object', tr: 'İtiraz hakkınız' };
@@ -512,6 +580,16 @@ describe('the page for people who were called', () => {
       expect(texts[0]!.includes('weist Yaver Sie auf Ihr Widerspruchsrecht hin')).toBe(heard);
       expect(texts[1]!.includes('Before it says goodbye, Yaver tells you')).toBe(heard);
       expect(texts[2]!.includes('Yaver, vedalaşmadan önce')).toBe(heard);
+    }
+  });
+
+  it('says that Yaver cannot be called back, where a phone rings', () => {
+    for (const phoneService of SERVICES) {
+      const rings = phoneService !== 'simulated';
+      const texts = LANGUAGES.map((language) => read('called', language, { phoneService }));
+      expect(texts[0]!.includes('Zurückrufen können Sie Yaver nicht')).toBe(rings);
+      expect(texts[1]!.includes('You cannot call Yaver back')).toBe(rings);
+      expect(texts[2]!.includes('Yaver’i geri arayamazsınız')).toBe(rings);
     }
   });
 

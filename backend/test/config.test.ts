@@ -76,10 +76,47 @@ describe('where and when calls go', () => {
       BLOCKED_NUMBER_PREFIXES: '+49 30 1234567, 0049 171',
       MAY_CALL_AGAIN: '+49 30 7654321',
       FORGET_NUMBERS: '+49 (0)30 7654322, 0049 30 7654323',
+      TEST_NUMBERS: '0049 30 7654324',
     });
+    expect(config.testNumbers).toEqual(['+49307654324']);
     expect(config.alwaysBlockedPrefixes[0]).toBe('+49301234567');
     expect(config.mayCallAgain).toEqual(['+49307654321']);
     expect(config.forgetNumbers).toEqual(['+49307654322', '+49307654323']);
+  });
+});
+
+describe('the limits of a server for everybody', () => {
+  it('have values that are safe, and take a dash for "nothing to say"', () => {
+    for (const env of [HOSTED, Object.fromEntries(
+      ['USER_CALLS_PER_MONTH', 'TOTAL_MINUTES_PER_MONTH', 'MAX_CALLS_PER_DAY', 'MAX_CALL_MINUTES', 'CALLING_HOURS'].map((name) => [name, '-']),
+    )]) {
+      const config = loadConfig({ ...HOSTED, ...env });
+      expect(config).toMatchObject({ maxCallsPerDay: 20, maxCallMinutes: 10, callingHours: { from: 8, until: 21 } });
+      expect(config.hosted).toMatchObject({ callsPerUser: 10, lettersPerUser: 20, minutesPerMonth: 200, lettersPerMonth: 300 });
+    }
+    expect(loadConfig({ CALLING_HOURS: '-' }).callingHours).toBeNull();
+  });
+
+  it.each([
+    ['TOTAL_MINUTES_PER_MONTH', '1.000'],
+    ['TOTAL_MINUTES_PER_MONTH', '200 minutes'],
+    ['MAX_CALLS_PER_DAY', '-5'],
+    ['MAX_CALL_MINUTES', '2,5'],
+    ['KEEP_DAYS', 'thirty'],
+  ])('are not guessed: %s=%s', (name, value) => {
+    expect(() => loadConfig({ ...HOSTED, [name]: value })).toThrow(new RegExp(`^${name}=.*cannot be read`));
+  });
+
+  it('let no single call take more than there is for the month', () => {
+    expect(loadConfig({ ...HOSTED, TOTAL_MINUTES_PER_MONTH: '5' }).maxCallMinutes).toBe(5);
+    expect(loadConfig({ ...HOSTED, TOTAL_MINUTES_PER_MONTH: '0' }).maxCallMinutes).toBe(10);
+  });
+
+  it('are read more kindly on a server of one’s own', () => {
+    expect(loadConfig({ MAX_CALLS_PER_DAY: '0', MAX_CALL_MINUTES: '2.5' })).toMatchObject({
+      maxCallsPerDay: 0,
+      maxCallMinutes: 2.5,
+    });
   });
 });
 

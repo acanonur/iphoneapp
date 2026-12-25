@@ -52,6 +52,9 @@ async function alreadyRunning(port: number): Promise<boolean> {
   }
 }
 
+/** A hosting service ends a server that has not stopped by itself after about ten seconds. */
+const STOP_WITHIN_MS = 8_000;
+
 const RULE = '────────────────────────────────────────────────────────';
 
 /**
@@ -157,9 +160,16 @@ async function main(config: Config): Promise<void> {
   });
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
+      // A request that never ends must not keep the next version waiting.
+      setTimeout(() => process.exit(0), STOP_WITHIN_MS).unref();
       void fastify.close().finally(() => process.exit(0));
     });
   }
+  // Something in the background went wrong that nobody has thought of. The
+  // people on the phone right now have nothing to do with it.
+  process.on('unhandledRejection', (error) => {
+    fastify.log.error({ err: error }, 'something in the background failed');
+  });
 
   try {
     await fastify.listen({ port: config.port, host: config.host });

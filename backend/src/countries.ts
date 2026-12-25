@@ -17,6 +17,15 @@ const country = (code: string, zone: string): Country => ({ codes: [code], zones
 
 const COUNTRIES: Record<string, Country> = {
   '+1': { codes: ['US', 'CA'], zones: ['America/New_York', 'America/Los_Angeles'] },
+  // The places far to the west and to the east of these two.
+  '+1808': country('US', 'Pacific/Honolulu'),
+  '+1907': country('US', 'America/Anchorage'),
+  '+1709': country('CA', 'America/St_Johns'),
+  '+1879': country('CA', 'America/St_Johns'),
+  '+1428': country('CA', 'America/Halifax'),
+  '+1506': country('CA', 'America/Halifax'),
+  '+1782': country('CA', 'America/Halifax'),
+  '+1902': country('CA', 'America/Halifax'),
   '+30': country('GR', 'Europe/Athens'),
   '+31': country('NL', 'Europe/Amsterdam'),
   '+32': country('BE', 'Europe/Brussels'),
@@ -27,6 +36,7 @@ const COUNTRIES: Record<string, Country> = {
   '+353': country('IE', 'Europe/Dublin'),
   '+354': country('IS', 'Atlantic/Reykjavik'),
   '+356': country('MT', 'Europe/Malta'),
+  '+355': country('AL', 'Europe/Tirane'),
   '+357': country('CY', 'Asia/Nicosia'),
   '+358': country('FI', 'Europe/Helsinki'),
   '+359': country('BG', 'Europe/Sofia'),
@@ -34,10 +44,14 @@ const COUNTRIES: Record<string, Country> = {
   '+370': country('LT', 'Europe/Vilnius'),
   '+371': country('LV', 'Europe/Riga'),
   '+372': country('EE', 'Europe/Tallinn'),
+  '+373': country('MD', 'Europe/Chisinau'),
+  '+380': country('UA', 'Europe/Kyiv'),
   '+381': country('RS', 'Europe/Belgrade'),
+  '+382': country('ME', 'Europe/Podgorica'),
   '+385': country('HR', 'Europe/Zagreb'),
   '+386': country('SI', 'Europe/Ljubljana'),
   '+387': country('BA', 'Europe/Sarajevo'),
+  '+389': country('MK', 'Europe/Skopje'),
   '+39': country('IT', 'Europe/Rome'),
   '+40': country('RO', 'Europe/Bucharest'),
   '+41': country('CH', 'Europe/Zurich'),
@@ -72,7 +86,7 @@ export function isElsewhereBehindOne(number: string): boolean {
 /** The country of a number, or of the beginning of one. Undefined for one that is not listed. */
 export function countryOf(number: string): Country | undefined {
   if (isElsewhereBehindOne(number)) return undefined;
-  for (let length = 4; length >= 2; length -= 1) {
+  for (let length = 5; length >= 2; length -= 1) {
     const found = COUNTRIES[number.slice(0, length)];
     if (found) return found;
   }

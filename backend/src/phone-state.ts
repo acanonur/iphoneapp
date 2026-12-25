@@ -93,6 +93,11 @@ export const RETELL_RECORDS =
 export const NO_HOSTING_COMPANY =
   'HOSTING_COMPANY is missing. The privacy page has to name the company this server runs at, for example HOSTING_COMPANY=Sliplane GmbH, Berlin';
 
+export const NO_ADDRESSES =
+  'This server cannot see which internet connection its users come from, so it cannot stop one person from taking keys, calls and letters in bulk. Your hosting company can tell you the name of the header it writes a visitor’s address into: put that name into CLIENT_ADDRESS_HEADER.';
+export const DISK_ALMOST_FULL =
+  'The disk is almost full. Make it larger at your hosting company, or lower KEEP_DAYS.';
+
 export function serviceName(service: PhoneService): string {
   return WORDS[service].name;
 }

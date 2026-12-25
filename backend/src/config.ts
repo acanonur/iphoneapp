@@ -88,6 +88,8 @@ export interface HostedConfig {
   keepDays: number;
   /** Users the owner has shut out, by the short number the log shows for them. */
   blockedUsers: string[];
+  /** Users whose data is deleted at every start (FORGET_USERS), by the same short number. */
+  forgetUsers: string[];
   /** Null while name, address or e-mail are missing. */
   publisher: Publisher | null;
   /** The hosting company, as the privacy page names it: "Name, place". */
@@ -131,6 +133,11 @@ export interface Config {
   mayCallAgain: string[];
   /** Numbers whose calls are deleted at every start (FORGET_NUMBERS). */
   forgetNumbers: string[];
+  /**
+   * The owner's own phones, for trying things out (TEST_NUMBERS): they may be
+   * rung at any hour and as often as it takes.
+   */
+  testNumbers: string[];
   /** Real outbound calls allowed per rolling 24 hours. 0 switches the cap off. */
   maxCallsPerDay: number;
   /** Hard time limit for one call. */
@@ -239,8 +246,9 @@ function loadPublisher(env: NodeJS.ProcessEnv): Publisher | null {
  */
 function loadCallingHours(value: string | undefined, hosted: boolean): CallingHours | null {
   const written = value?.trim().toLowerCase();
-  if (!written) return hosted ? { from: 8, until: 21 } : null;
-  if (['none', 'off', 'always', '-', '0-24'].includes(written)) return null;
+  // A dash is what somebody writes who has nothing to write there yet.
+  if (!written || /^-+$/.test(written)) return hosted ? { from: 8, until: 21 } : null;
+  if (['none', 'off', 'always', '0-24'].includes(written)) return null;
   const match = /^(\d{1,2})(?::00)?\s*[-–]\s*(\d{1,2})(?::00)?$/.exec(written);
   const from = Number(match?.[1]);
   const until = Number(match?.[2]);
@@ -252,26 +260,69 @@ function loadCallingHours(value: string | undefined, hosted: boolean): CallingHo
   return { from, until };
 }
 
+/**
+ * A number the owner's bill depends on. "1.000" is one or a thousand, "200
+ * min" is no number: nobody would notice how it was understood, so the server
+ * does not guess.
+ */
+function wholeNumber(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const written = secret(env[name]);
+  if (written === null) return fallback;
+  if (!/^\d{1,9}$/.test(written)) {
+    throw new Error(
+      `${name}=${env[name]} cannot be read. Write a whole number and nothing else — no point, no comma, no unit — for example ${name}=${fallback}`,
+    );
+  }
+  return Number(written);
+}
+
+/** The short numbers users go by in the log, as an owner may type them. */
+function userNumbers(value: string | undefined): string[] {
+  return parts(value, ',')
+    .map((entry) => entry.toLowerCase())
+    .filter((entry) => /^[0-9a-f]{8}$/.test(entry));
+}
+
 /** The numbers of a shared server, all of them ceilings. */
 function loadHosted(env: NodeJS.ProcessEnv): HostedConfig {
-  const whole = (value: string | undefined, fallback: number) =>
-    Math.floor(positiveNumber(value, fallback));
   return {
-    callsPerUser: whole(env.USER_CALLS_PER_MONTH, 10),
-    lettersPerUser: whole(env.USER_LETTERS_PER_MONTH, 20),
-    minutesPerMonth: whole(env.TOTAL_MINUTES_PER_MONTH, 200),
-    lettersPerMonth: whole(env.TOTAL_LETTERS_PER_MONTH, 300),
-    newUsersPerDay: whole(env.NEW_USERS_PER_DAY, 200),
-    keepDays: Math.max(1, whole(env.KEEP_DAYS, 30)),
-    blockedUsers: parts(env.BLOCKED_USERS, ',')
-      .map((entry) => entry.toLowerCase())
-      .filter((entry) => /^[0-9a-f]{8}$/.test(entry)),
+    callsPerUser: wholeNumber(env, 'USER_CALLS_PER_MONTH', 10),
+    lettersPerUser: wholeNumber(env, 'USER_LETTERS_PER_MONTH', 20),
+    minutesPerMonth: wholeNumber(env, 'TOTAL_MINUTES_PER_MONTH', 200),
+    lettersPerMonth: wholeNumber(env, 'TOTAL_LETTERS_PER_MONTH', 300),
+    newUsersPerDay: wholeNumber(env, 'NEW_USERS_PER_DAY', 200),
+    keepDays: Math.max(1, wholeNumber(env, 'KEEP_DAYS', 30)),
+    blockedUsers: userNumbers(env.BLOCKED_USERS),
+    forgetUsers: userNumbers(env.FORGET_USERS),
     publisher: loadPublisher(env),
     hostingCompany: secret(env.HOSTING_COMPANY),
     // Sliplane: https://docs.sliplane.io/services/logging (December 2026).
-    logDays: whole(env.LOG_DAYS, 0) || (env.SLIPLANE_DOMAIN ? 14 : null),
+    logDays: wholeNumber(env, 'LOG_DAYS', 0) || (env.SLIPLANE_DOMAIN ? 14 : null),
     platform: env.SLIPLANE_DOMAIN ? 'Sliplane' : env.RENDER ? 'Render' : null,
     addressHeader: env.CLIENT_ADDRESS_HEADER?.trim().toLowerCase() || knownAddressHeader(env),
+  };
+}
+
+/** How many real calls a day, and how long one of them may take. */
+function loadCallLimits(
+  env: NodeJS.ProcessEnv,
+  hosted: HostedConfig | null,
+): Pick<Config, 'maxCallsPerDay' | 'maxCallMinutes'> {
+  const within = (minutes: number) => Math.min(120, Math.max(1, minutes));
+  if (!hosted) {
+    return {
+      maxCallsPerDay: Math.floor(positiveNumber(env.MAX_CALLS_PER_DAY, 20)),
+      maxCallMinutes: within(positiveNumber(env.MAX_CALL_MINUTES, 10)),
+    };
+  }
+  return {
+    // "0" is what somebody writes who wants the calls to stop.
+    maxCallsPerDay: wholeNumber(env, 'MAX_CALLS_PER_DAY', 20),
+    // One call cannot have more than there is for the whole month.
+    maxCallMinutes: Math.min(
+      within(wholeNumber(env, 'MAX_CALL_MINUTES', 10)),
+      hosted.minutesPerMonth || Infinity,
+    ),
   };
 }
 
@@ -470,8 +521,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     alwaysBlockedPrefixes: numbers(env.BLOCKED_NUMBER_PREFIXES),
     mayCallAgain: numbers(env.MAY_CALL_AGAIN),
     forgetNumbers: numbers(env.FORGET_NUMBERS),
-    maxCallsPerDay: Math.floor(positiveNumber(env.MAX_CALLS_PER_DAY, 20)),
-    maxCallMinutes: Math.min(120, Math.max(1, positiveNumber(env.MAX_CALL_MINUTES, 10))),
+    testNumbers: numbers(env.TEST_NUMBERS),
+    ...loadCallLimits(env, hosted),
     callingHours: loadCallingHours(env.CALLING_HOURS, hosted !== null),
     retell,
     telnyx,

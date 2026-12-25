@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, statfsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { PRACTICE_PREFIX } from './destinations.js';
 import type { Language, Profile, SecretaryTask, TranscriptLine } from './types.js';
@@ -22,6 +22,19 @@ interface Column {
 }
 
 const DAY_MS = 86_400_000;
+/** What a copy leaves free on the disk: the server itself has to go on writing. */
+const ROOM_TO_WORK = 20 * 1024 * 1024;
+
+/** How many bytes can still be written in this folder. Infinity where the system does not say. */
+export function roomAt(folder: string): number {
+  const { blocks, bavail, bsize } = statfsSync(folder);
+  return blocks > 0 ? bavail * bsize : Infinity;
+}
+
+/** Whether something could not be written because the disk is full. */
+export function isDiskFull(error: unknown): boolean {
+  return (error as { errcode?: unknown } | null)?.errcode === 13; // SQLITE_FULL
+}
 
 /** Conditions for the queries below: a call that is not over yet; one that is only acted out (tasks.ts). */
 const ACTIVE_CALL = "kind = 'call' AND status IN ('queued', 'dialing', 'in_progress')";
@@ -377,12 +390,14 @@ export class TaskStore {
     return row?.n ?? 0;
   }
 
-  /** Calls the secretary placed since `sinceIso`, whatever became of them. */
+  /** Calls the secretary placed since `sinceIso`, whatever became of them. The oldest comes first. */
   listCallsSince(sinceIso: string): SecretaryTask[] {
     if (this.closed) return [];
     const rows = this.db
       .prepare(
-        "SELECT * FROM tasks WHERE kind = 'call' AND direction = 'outbound' AND created_at >= ?",
+        `SELECT * FROM tasks
+         WHERE kind = 'call' AND direction = 'outbound' AND created_at >= ?
+         ORDER BY created_at ASC`,
       )
       .all(sinceIso) as unknown as Row[];
     return rows.map(rowToTask);
@@ -444,17 +459,19 @@ export class TaskStore {
 
   /**
    * Tasks nobody has touched since `beforeIso`. Nothing that is still going on,
-   * and no follow-up before its day: that one counts from there.
+   * and nothing on somebody's list that is still to come: what has a day of its
+   * own counts from there, and what has none stays until `listBeforeIso`.
    */
-  deleteTasksBefore(beforeIso: string): number {
+  deleteTasksBefore(beforeIso: string, listBeforeIso = beforeIso): number {
     if (this.closed) return 0;
     const rows = this.db
       .prepare(
         `SELECT id FROM tasks
-         WHERE updated_at < ? AND COALESCE(due_at, '') < ?
-           AND status NOT IN ('queued', 'dialing', 'in_progress')`,
+         WHERE status NOT IN ('queued', 'dialing', 'in_progress')
+           AND updated_at < CASE WHEN status = 'scheduled' AND due_at IS NULL THEN ? ELSE ? END
+           AND COALESCE(due_at, '') < ?`,
       )
-      .all(beforeIso, beforeIso) as unknown as { id: string }[];
+      .all(listBeforeIso, beforeIso, beforeIso) as unknown as { id: string }[];
     for (const row of rows) this.deleteTask(row.id);
     return rows.length;
   }
@@ -491,14 +508,6 @@ export class TaskStore {
     return this.countWhere(`${ACTIVE_CALL} AND ${PRACTICE_CALL}`, deviceId);
   }
 
-  /** Letters, messages and forms that are waiting for the report writer. */
-  countQueuedDocuments(deviceId: string | null = null): number {
-    return this.countWhere(
-      "status = 'queued' AND kind IN ('letter', 'message', 'form')",
-      deviceId,
-    );
-  }
-
   private countWhere(condition: string, deviceId: string | null): number {
     if (this.closed) return 0;
     const row = this.db
@@ -519,18 +528,29 @@ export class TaskStore {
     return { id, createdOn: today, seenOn: today };
   }
 
-  /** Whose key this is. Notes the day, so that a phone nobody uses any more can be forgotten. */
-  accountByKey(keyHash: string, now = new Date()): Account | undefined {
+  /** Whose key this is. */
+  accountByKey(keyHash: string): Account | undefined {
     if (this.closed) return undefined;
     const row = this.db
       .prepare('SELECT id, created_on, seen_on FROM accounts WHERE key_hash = ?')
       .get(keyHash) as { id: string; created_on: string; seen_on: string } | undefined;
-    if (!row) return undefined;
+    return row && { id: row.id, createdOn: row.created_on, seenOn: row.seen_on };
+  }
+
+  /** Notes the day, so that a phone nobody uses any more can be forgotten. */
+  noteSeen({ id, seenOn }: Account, now = new Date()): void {
     const today = dayOf(now);
-    if (row.seen_on !== today) {
-      this.db.prepare('UPDATE accounts SET seen_on = ? WHERE id = ?').run(today, row.id);
-    }
-    return { id: row.id, createdOn: row.created_on, seenOn: today };
+    if (this.closed || seenOn === today) return;
+    this.db.prepare('UPDATE accounts SET seen_on = ? WHERE id = ?').run(today, id);
+  }
+
+  /** The user who goes by this short number in the log. None, should there ever be two. */
+  accountByShortNumber(short: string): string | undefined {
+    if (this.closed) return undefined;
+    const rows = this.db
+      .prepare('SELECT id FROM accounts WHERE substr(id, 1, ?) = ? LIMIT 2')
+      .all(short.length, short) as unknown as { id: string }[];
+    return rows.length === 1 ? rows[0]!.id : undefined;
   }
 
   countAccounts(): number {
@@ -543,17 +563,20 @@ export class TaskStore {
    * Deletes everything a user has here: tasks, conversations, name, settings.
    * The random number the user goes by stays until the month is over, with
    * how much of the monthly allowance is used up and nothing else — otherwise
-   * "delete my data" would be a way to get free calls without end.
+   * "delete my data" would be a way to get free calls without end. `stays`:
+   * somebody who has been shut out would come in again with a new number.
    */
-  wipe(accountId: string): void {
+  wipe(accountId: string, { stays = false }: { stays?: boolean } = {}): void {
     if (this.closed) return;
-    this.allOrNothing(() => this.wipeRows(accountId));
+    this.allOrNothing(() => {
+      this.wipeRows(accountId);
+      if (!stays) this.db.prepare('UPDATE accounts SET wiped = 1 WHERE id = ?').run(accountId);
+    });
   }
 
   private wipeRows(accountId: string): void {
     for (const task of this.listAllOf(accountId)) this.deleteTask(task.id);
     this.db.prepare('DELETE FROM profiles WHERE device_id = ?').run(accountId);
-    this.db.prepare('UPDATE accounts SET wiped = 1 WHERE id = ?').run(accountId);
   }
 
   /** Several changes that belong together: all of them are made, or none. */
@@ -563,7 +586,12 @@ export class TaskStore {
       changes();
       this.db.exec('COMMIT');
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // SQLite has done that itself, on a full disk for example. What is
+        // worth telling is what went wrong before.
+      }
       throw error;
     }
   }
@@ -596,8 +624,10 @@ export class TaskStore {
    * are over, phones that deleted their data last month or have not been seen
    * for a year, and the numbers of calls the phone service has long deleted
    * itself. The totals of everybody together stay; they name nobody.
+   * `shutOut`: whoever may not come back. Of them, too, everything goes but
+   * the random number, or the same phone would simply be let in as a new one.
    */
-  forgetTheOld(now = new Date()): void {
+  forgetTheOld(now = new Date(), shutOut: (accountId: string) => boolean = () => false): void {
     if (this.closed) return;
     const today = dayOf(now);
     const month = monthOf(now);
@@ -611,7 +641,7 @@ export class TaskStore {
       this.allOrNothing(() => {
         this.wipeRows(id);
         this.db.prepare('DELETE FROM counters WHERE account = ?').run(id);
-        this.db.prepare('DELETE FROM accounts WHERE id = ?').run(id);
+        if (!shutOut(id)) this.db.prepare('DELETE FROM accounts WHERE id = ?').run(id);
       });
     }
     // "2026-12" is a month, "2026-12-25" a day: both sort by time.
@@ -665,8 +695,20 @@ export class TaskStore {
     if (this.closed) return;
     const unfinished = `${path}.new`;
     rmSync(unfinished, { force: true });
-    this.db.prepare('VACUUM INTO ?').run(unfinished);
-    renameSync(unfinished, path);
+    const { size } = this.db
+      .prepare('SELECT page_count * page_size AS size FROM pragma_page_count, pragma_page_size')
+      .get() as { size: number };
+    const fits = () => roomAt(dirname(path)) > size + ROOM_TO_WORK;
+    // The old one gives its room to the new one. It holds what has been deleted since, anyway.
+    if (!fits()) rmSync(path, { force: true });
+    if (!fits()) throw new Error('there is not enough room for it');
+    try {
+      this.db.prepare('VACUUM INTO ?').run(unfinished);
+      renameSync(unfinished, path);
+    } catch (error) {
+      rmSync(unfinished, { force: true });
+      throw error;
+    }
   }
 
   // MARK: Settings

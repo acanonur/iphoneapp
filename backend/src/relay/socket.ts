@@ -25,7 +25,8 @@ export function openRelayDoor(
   const open = new Set<WebSocket>();
 
   function turnAway(socket: Duplex): void {
-    socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    // Also if they keep their end open: it would stay so for as long as they like.
+    socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => socket.destroy());
   }
 
   function onUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {

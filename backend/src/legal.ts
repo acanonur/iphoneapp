@@ -69,6 +69,10 @@ const LINKS = {
     // language: claude.policyUrl.
     contract: 'https://www.anthropic.com/legal/data-processing-addendum',
   },
+  /** Where the publisher's e-mails are, if the address says so. */
+  google: 'https://policies.google.com/privacy',
+  /** The help pages of the app are there. */
+  github: 'https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement',
   /** Companies certified under the EU-US Data Privacy Framework. */
   framework: 'https://www.dataprivacyframework.gov/list',
   /** The EU's decision about it, and its standard contractual clauses; the language follows. */
@@ -213,7 +217,8 @@ ${section(
     w.stored.key,
     w.stored.details,
     w.stored.tasks,
-    letters && w.stored.letters,
+    // Also where Claude is not set up (any more): what was sent once is there.
+    w.stored.letters,
     w.stored.counts,
     w.stored.blocked,
     w.stored.log,
@@ -222,8 +227,13 @@ ${section(
 )}
 ${section(
   w.iphone.title,
-  list(letters && w.iphone.photos, w.iphone.translation, w.iphone.speech),
-  paragraphs(w.iphone.notOurs, w.iphone.apple(link(w.iphone.policy, w.iphone.policyUrl))),
+  list(w.iphone.photos, w.iphone.draft, w.iphone.translation, w.iphone.speech),
+  paragraphs(
+    w.iphone.notOurs,
+    w.iphone.apple(link(w.iphone.policy, w.iphone.policyUrl)),
+    w.iphone.crashes,
+    w.iphone.help(link(w.iphone.githubPolicy, LINKS.github)),
+  ),
 )}
 ${section(
   w.purposes.title,
@@ -256,6 +266,7 @@ ${section(
     w.keep.tasks(days),
     w.keep.account,
     w.keep.counts,
+    w.keep.again,
     phone && t.deletedCall,
     logKept(t, facts),
     w.keep.copies,
@@ -270,6 +281,7 @@ ${section(
     w.remove.app,
   ),
 )}
+${writing(t, facts)}
 ${section(
   w.rights.title,
   paragraphs(w.rights.intro),
@@ -278,7 +290,7 @@ ${section(
   objectionBox(t.objection, w.rights.object(mail)),
   paragraphs(complaint(t)),
 )}
-${turkishLaw(t, facts)}
+${turkishLaw(t, facts, t.turkishLaw.users)}
 ${section(w.others.title, paragraphs(w.others.text(link(t.pages.called, address('called', language)))))}
 ${section(w.adults.title, paragraphs(w.adults.text))}
 ${section(w.web.title, paragraphs(w.web.text))}
@@ -376,14 +388,17 @@ ${section(
   w.keep.title,
   list(
     phone ? w.keep.call(days) : w.keep.simulated(days),
+    w.keep.notes(days),
+    w.keep.again,
     phone && t.deletedCall,
     logKept(t, facts),
     w.keep.copies,
     w.keep.blocked(mail),
   ),
 )}
+${writing(t, facts)}
 ${section(w.rights.title, paragraphs(w.rights.text, w.rights.how(mail), complaint(t)))}
-${turkishLaw(t, facts)}`;
+${turkishLaw(t, facts, t.turkishLaw.called)}`;
 }
 
 // MARK: Parts that more than one page has
@@ -507,13 +522,23 @@ function complaint(t: Words): Html {
   );
 }
 
-/** Only where people in Türkiye can be called, or call from. */
-function turkishLaw(t: Words, facts: LegalFacts): Html | null {
+/** What becomes of an e-mail: these pages ask people again and again to write one. */
+function writing(t: Words, { publisher }: LegalFacts): Html {
+  const { title, use, kept, google, policy } = t.writing;
+  const atGoogle = /@(gmail|googlemail)\.com$/i.test(publisher?.email.trim() ?? '');
+  return section(title, paragraphs(use, kept, atGoogle && google(link(policy, LINKS.google))));
+}
+
+/**
+ * Only where people in Türkiye can be called, or call from. The law there
+ * wants its own reasons named, and how the data was collected (Art. 10 KVKK).
+ */
+function turkishLaw(t: Words, facts: LegalFacts, basis: string): Html | null {
   if (!facts.countries.includes('+90')) return null;
   const { title, rights, how } = t.turkishLaw;
   return section(
     title,
-    paragraphs(rights, how(email(t, facts), link('kvkk.gov.tr', LINKS.authorityTurkey))),
+    paragraphs(basis, rights, how(email(t, facts), link('kvkk.gov.tr', LINKS.authorityTurkey))),
   );
 }
 
@@ -785,10 +810,23 @@ const EN = {
   germany: 'Germany',
   europe: 'all countries of the EU',
 
+  writing: {
+    title: 'If you write to the publisher',
+    use: 'Your e-mail is used only to answer you and to do what you ask. If you make use of one of your data protection rights, the legal basis is Art. 6(1)(c) GDPR: the law obliges the publisher to answer. For questions about using the app it is Art. 6(1)(b), and for everything else Art. 6(1)(f): the legitimate interest in answering you.',
+    kept: 'The e-mail is stored at the publisher’s e-mail provider and deleted within 12 months at the latest, unless the law requires it to be kept longer.',
+    google: (policy: Text) =>
+      html`The e-mail provider is Google (Gmail). Google may also process e-mails in the USA; it says that it is certified under the EU-US Data Privacy Framework (${policy}).`,
+    policy: 'Google’s privacy policy',
+  },
+
   turkishLaw: {
     title: 'If Turkish data protection law applies to you',
+    users:
+      'Your data is collected electronically, through the app. The legal reasons under the Turkish Personal Data Protection Law (KVKK, Law No. 6698) are the performance of the contract (Article 5(2)(c)), the publisher’s legitimate interest (Article 5(2)(f)) and, for details about your health, your explicit consent (Article 6(3)(a)).',
+    called:
+      'Your data is collected electronically: from what the person who asked for the call writes in the app, and from the phone conversation. The legal reason under the Turkish Personal Data Protection Law (KVKK, Law No. 6698) is the legitimate interest of the publisher, as the data controller, in offering this service (Article 5(2)(f)).',
     rights:
-      'If the Turkish Personal Data Protection Law (KVKK, Law No. 6698) applies to you, you also have the rights in its Article 11. Among other things, you can learn whether and for what purpose your data is processed and to whom it is passed on, in Türkiye or abroad; have it corrected or deleted, and have those who received it told; object if an analysis made only by automatic systems leads to a result against you; and claim compensation if unlawful processing has caused you damage.',
+      'You also have the rights in Article 11 of this law. Among other things, you can learn whether and for what purpose your data is processed and to whom it is passed on, in Türkiye or abroad; have it corrected or deleted, and have those who received it told; object if an analysis made only by automatic systems leads to a result against you; and claim compensation if unlawful processing has caused you damage.',
     how: (mail: Text, authority: Text) =>
       html`First write to ${mail}. You must get an answer within 30 days (Article 13). If your request is refused, if the answer is not enough for you or if it does not come in time, you can complain to the Turkish data protection authority (${authority}): within 30 days of learning the answer, and in any case within 60 days of your request (Article 14).`,
   },
@@ -824,13 +862,15 @@ const EN = {
       counts: html`<strong>Counts.</strong> How many calls, attempted calls and letters there were today and this month. This keeps costs and misuse within limits.`,
       blocked: html`<strong>Blocked numbers.</strong> A list of phone numbers that must not be called again, each with the date it was added.`,
       log: html`<strong>The server’s log.</strong> It shows a short random user number, phone numbers with only the first three and the last two characters, how long something took and which errors there were. It contains no names, no requests and no conversations.`,
-      address: html`<strong>Your IP address.</strong> This is the address of your internet connection. The server looks at it once, when your iPhone gets its key, and keeps it in memory for at most 24 hours, only so that nobody can fetch keys in bulk. Yaver does not store it permanently and does not write it in any log. The hosting company processes IP addresses to run the connection.`,
+      address: html`<strong>Your IP address.</strong> This is the address of your internet connection. The server looks at it when your iPhone gets its key and each time you ask for a call or for something to be written. It keeps it in memory for at most 24 hours, only so that nobody can fetch keys or order calls and letters in bulk. Yaver does not store it permanently and does not write it in any log. The hosting company processes IP addresses to run the connection.`,
     },
 
     iphone: {
       title: 'What stays on your iPhone, and what Apple gets',
       photos:
         'Photos of letters: the app reads the text on the iPhone and never sends the photo. Only the text goes to Yaver’s server, and only when you send the task.',
+      draft:
+        'What you have typed but not sent yet stays on the iPhone, so that you can go on later. It is deleted as soon as you send it, or with “Delete all my data”.',
       translation: 'Translations of a conversation are made on the iPhone.',
       speech:
         'The live translator: if your iPhone can recognise the language itself, the sound stays on the iPhone. If it cannot, iOS sends the sound to Apple, and the translator tells you so.',
@@ -839,6 +879,11 @@ const EN = {
         html`You get the app from Apple’s App Store. What Apple does with data is in ${policy}.`,
       policy: 'Apple’s privacy policy',
       policyUrl: 'https://www.apple.com/legal/privacy/en-ww/',
+      crashes:
+        'Apple passes crash reports and statistics about the app to the publisher only if you allow it on your iPhone (Settings → Privacy & Security → Analytics & Improvements → Share With App Developers), and only in a form that does not identify you. If you try out a test version through TestFlight, the publisher always gets crash reports, with your iPhone model and the feedback you send – and with your name and e-mail address if you were invited by e-mail. This helps to find and fix errors (Art. 6(1)(f) GDPR).',
+      help: (policy: Text) =>
+        html`“Help and contact” and “Report a problem with this result” in the app open pages of GitHub, Inc. (USA) in your browser. GitHub then processes your IP address (${policy}).`,
+      githubPolicy: 'GitHub’s privacy statement',
     },
 
     purposes: {
@@ -873,7 +918,7 @@ const EN = {
         'They hear your name and what the call is about. They see Yaver’s number, never yours.',
       others: 'Nobody else',
       nobody:
-        'Yaver gives your data to nobody else, unless the law obliges the publisher to. There is no advertising, no tracking and no analytics, and no data is sold.',
+        'Yaver gives your data to nobody but those named on this page, unless the law obliges the publisher to. There is no advertising, no tracking and no analytics, and no data is sold.',
     },
 
     claude: {
@@ -885,16 +930,18 @@ const EN = {
       simulated:
         'Claude can also write the report on a simulated call. For this it gets your request, your name and the text of the example conversation.',
       letters:
-        'When you want a letter or document explained, or a letter, message or form answer written, Claude gets the text and what you asked for. Letters often contain private details, for example about your health, your money or your residence permit. Before you send one, decide whether you are fine with Anthropic processing it.',
+        'When you want a letter or document explained, or a letter, message or form answer written, Claude gets the text, what you asked for and your name (for the signature). Letters often contain private details, for example about your health, your money or your residence permit. Before you send one, decide whether you are fine with Anthropic processing it.',
     },
 
     keep: {
       title: 'How long is the data stored?',
       tasks: (days: string) =>
-        `Finished tasks, with the conversation and the report, are deleted automatically after ${days}. For a reminder that you set for a certain day, this time counts from that day; for what you put on your list from a report, from the day you put it there.`,
+        `Finished tasks, with the conversation and the report, are deleted automatically after ${days}. For a reminder that you set for a certain day, this time counts from that day. Whatever else you put on your list stays until you delete it, but at most a year.`,
       account:
         'Your user number, your name and your settings are deleted when you have not used the app for a year.',
       counts: 'Your counts are deleted when the day or the month they belong to is over.',
+      again:
+        'For 24 hours after a call, the server keeps the number in its memory together with your user number, even if you delete the call. That is how it makes sure that nobody is called again and again.',
       copies: 'From backup copies, deleted data disappears after 8 days at most.',
       blocked:
         'The list of blocked numbers stays as long as the service exists. That is what it is for.',
@@ -903,7 +950,7 @@ const EN = {
     remove: {
       title: 'Deleting your data yourself',
       how: 'In the app you can delete one task (“Delete this task”) or everything at once: Settings → Your data → “Delete all my data”.',
-      rest: 'After that, the server still has the random user number with the days it was created and last used, the fingerprint of the key and the counts for today and this month, until the month is over. Otherwise deleting would be a way around the monthly limit. For the server’s log and the backup copies, the times above apply.',
+      rest: 'After that, the server still has the random user number with the days it was created and last used, the fingerprint of the key and the counts for today and this month, until the month is over. Otherwise deleting would be a way around the monthly limit. If you open the app again after that, the user number and the fingerprint stay for as long as you use it. For the number in memory, the server’s log and the backup copies, the times above apply.',
       elsewhere:
         'The phone service and Anthropic delete what they have stored themselves according to their own time limits.',
       atAnthropic:
@@ -923,7 +970,7 @@ const EN = {
         'to withdraw your consent (in the app: “permission”) at any time, for the future (Art. 7(3)).',
       ],
       how: (mail: Text) =>
-        html`Much of this you can do in the app yourself. For everything else, write to ${mail}. As there is no account, please say when Yaver made a call for you and to which number, so that your data can be found.`,
+        html`Much of this you can do in the app yourself. For everything else, write to ${mail}. As there is no account, please give your user number, so that your data can be found. The app shows it under Settings → Your data.`,
       object: (mail: Text) =>
         html`You can object at any time, on grounds relating to your particular situation, to any processing of your data that rests on Art. 6(1)(f) GDPR (Art. 21 GDPR). This concerns the limits, the protection against misuse, the server’s log, the list of blocked numbers and these web pages. Write to ${mail}.`,
     },
@@ -1024,7 +1071,7 @@ const EN = {
       userSimulated: 'The person who uses the app',
       userKeeps: 'They see what they wrote themselves and the report on the simulated call.',
       nobody:
-        'Yaver gives your data to nobody else, unless the law obliges the publisher to. It is not sold and not used for advertising.',
+        'Yaver gives your data to nobody but those named on this page, unless the law obliges the publisher to. It is not sold and not used for advertising.',
     },
 
     claude: {
@@ -1041,6 +1088,10 @@ const EN = {
         `Everything about the call: as long as the person who asked for it keeps the task in the app, but at most ${days} after it is finished.`,
       simulated: (days: string) =>
         `What is stored with a task: as long as the person who uses the app keeps the task, but at most ${days} after it is finished.`,
+      notes: (days: string) =>
+        `If this person puts something from it on their list, that note stays until they delete it, but at most a year. A reminder for a certain day is deleted ${days} after that day.`,
+      again:
+        'Your number in the server’s memory: for 24 hours after a call, even if the call is deleted. That is how the server makes sure that nobody is called again and again.',
       copies: 'In backup copies: at most 8 days longer.',
       blocked: (mail: Text) =>
         html`Your number on the list of blocked numbers: as long as the service exists. That is what the list is for. If you want to be taken off it, write to ${mail}.`,
@@ -1213,10 +1264,23 @@ const DE: Words = {
   germany: 'Deutschland',
   europe: 'alle Länder der EU',
 
+  writing: {
+    title: 'Wenn Sie dem Anbieter schreiben',
+    use: 'Ihre E-Mail wird nur verwendet, um Ihnen zu antworten und Ihr Anliegen zu erledigen. Geht es um Ihre Datenschutzrechte, ist die Rechtsgrundlage Art. 6 Abs. 1 lit. c DSGVO: Das Gesetz verpflichtet den Anbieter zu einer Antwort. Bei Fragen zur Nutzung der App ist es Art. 6 Abs. 1 lit. b, bei allem anderen Art. 6 Abs. 1 lit. f: das berechtigte Interesse, Ihnen zu antworten.',
+    kept: 'Gespeichert wird die E-Mail bei dem E-Mail-Dienst, den der Anbieter nutzt. Spätestens nach 12 Monaten wird sie gelöscht, sofern kein Gesetz eine längere Aufbewahrung verlangt.',
+    google: (policy) =>
+      html`Dieser E-Mail-Dienst ist Google (Gmail). Google kann E-Mails auch in den USA verarbeiten und gibt an, nach dem Datenschutzrahmen EU-USA zertifiziert zu sein (${policy}).`,
+    policy: 'Datenschutzerklärung von Google',
+  },
+
   turkishLaw: {
     title: 'Wenn das türkische Datenschutzrecht für Sie gilt',
+    users:
+      'Ihre Daten werden elektronisch über die App erhoben. Rechtsgründe nach dem türkischen Gesetz zum Schutz personenbezogener Daten (KVKK, Gesetz Nr. 6698) sind die Erfüllung des Vertrags (Artikel 5 Absatz 2 Buchstabe c), das berechtigte Interesse des Anbieters (Artikel 5 Absatz 2 Buchstabe f) und, bei Angaben zu Ihrer Gesundheit, Ihre ausdrückliche Einwilligung (Artikel 6 Absatz 3 Buchstabe a).',
+    called:
+      'Ihre Daten werden elektronisch erhoben: aus dem, was die Person, die den Anruf in Auftrag gegeben hat, in die App schreibt, und aus dem Telefongespräch. Rechtsgrund nach dem türkischen Gesetz zum Schutz personenbezogener Daten (KVKK, Gesetz Nr. 6698) ist das berechtigte Interesse des Anbieters, also des Verantwortlichen, diesen Dienst anzubieten (Artikel 5 Absatz 2 Buchstabe f).',
     rights:
-      'Gilt für Sie das türkische Gesetz zum Schutz personenbezogener Daten (KVKK, Gesetz Nr. 6698), haben Sie auch die Rechte aus dessen Artikel 11. Sie können unter anderem erfahren, ob und wozu Ihre Daten verarbeitet werden und an wen sie in der Türkei oder im Ausland weitergegeben werden. Sie können Ihre Daten berichtigen oder löschen lassen und verlangen, dass alle, die sie bekommen haben, davon erfahren. Sie können einem für Sie nachteiligen Ergebnis widersprechen, das allein auf einer automatisierten Auswertung beruht. Und Sie können Schadensersatz verlangen, wenn Ihnen durch eine unrechtmäßige Verarbeitung ein Schaden entstanden ist.',
+      'Sie haben auch die Rechte aus Artikel 11 dieses Gesetzes. Sie können unter anderem erfahren, ob und wozu Ihre Daten verarbeitet werden und an wen sie in der Türkei oder im Ausland weitergegeben werden. Sie können Ihre Daten berichtigen oder löschen lassen und verlangen, dass alle, die sie bekommen haben, davon erfahren. Sie können einem für Sie nachteiligen Ergebnis widersprechen, das allein auf einer automatisierten Auswertung beruht. Und Sie können Schadensersatz verlangen, wenn Ihnen durch eine unrechtmäßige Verarbeitung ein Schaden entstanden ist.',
     how: (mail, authority) =>
       html`Schreiben Sie zuerst an ${mail}. Sie haben Anspruch auf eine Antwort innerhalb von 30 Tagen (Artikel 13). Wird Ihr Antrag abgelehnt, genügt Ihnen die Antwort nicht oder kommt sie nicht rechtzeitig, können Sie sich bei der türkischen Datenschutzbehörde beschweren (${authority}): innerhalb von 30 Tagen, nachdem Sie von der Antwort erfahren haben, in jedem Fall aber innerhalb von 60 Tagen nach Ihrem Antrag (Artikel 14).`,
   },
@@ -1252,13 +1316,15 @@ const DE: Words = {
       counts: html`<strong>Zähler.</strong> Wie viele Anrufe, Anrufversuche und Briefe es heute und in diesem Monat gab. Das hält Kosten und Missbrauch in Grenzen.`,
       blocked: html`<strong>Gesperrte Nummern.</strong> Eine Liste der Telefonnummern, die nicht mehr angerufen werden dürfen, jeweils mit dem Datum der Sperrung.`,
       log: html`<strong>Das Serverprotokoll.</strong> Es zeigt eine kurze zufällige Nutzernummer, Telefonnummern nur mit den ersten drei und den letzten zwei Zeichen, wie lange etwas gedauert hat und welche Fehler aufgetreten sind. Es enthält keine Namen, keine Aufträge und keine Gespräche.`,
-      address: html`<strong>Ihre IP-Adresse.</strong> Das ist die Adresse Ihrer Internetverbindung. Der Server prüft sie einmal, wenn Ihr iPhone seinen Schlüssel bekommt, und behält sie höchstens 24 Stunden im Arbeitsspeicher, nur damit niemand massenhaft Schlüssel abholen kann. Yaver speichert sie nie dauerhaft und schreibt sie in kein Protokoll. Das Hosting-Unternehmen verarbeitet IP-Adressen, um die Verbindung herzustellen.`,
+      address: html`<strong>Ihre IP-Adresse.</strong> Das ist die Adresse Ihrer Internetverbindung. Der Server prüft sie, wenn Ihr iPhone seinen Schlüssel bekommt und immer wenn Sie einen Anruf oder einen Text in Auftrag geben. Er behält sie höchstens 24 Stunden im Arbeitsspeicher, nur damit niemand massenhaft Schlüssel abholen oder Anrufe und Texte in Auftrag geben kann. Yaver speichert sie nie dauerhaft und schreibt sie in kein Protokoll. Das Hosting-Unternehmen verarbeitet IP-Adressen, um die Verbindung herzustellen.`,
     },
 
     iphone: {
       title: 'Was auf Ihrem iPhone bleibt und was Apple bekommt',
       photos:
         'Fotos von Briefen: Die App erkennt den Text auf dem iPhone und sendet das Foto nie. Nur der Text geht an den Yaver-Server, und zwar erst, wenn Sie die Aufgabe senden.',
+      draft:
+        'Was Sie getippt, aber noch nicht gesendet haben, bleibt auf dem iPhone, damit Sie später weitermachen können. Es wird gelöscht, sobald Sie es senden oder „Alle meine Daten löschen“ wählen.',
       translation: 'Übersetzungen eines Gesprächs entstehen auf dem iPhone.',
       speech:
         'Spracherkennung im Live-Übersetzer: Kann Ihr iPhone die Sprache selbst erkennen, bleibt der Ton auf dem iPhone. Kann es das nicht, sendet iOS den Ton an Apple, und der Übersetzer weist Sie darauf hin.',
@@ -1267,6 +1333,11 @@ const DE: Words = {
         html`Die App bekommen Sie aus dem App Store von Apple. Was Apple mit Daten macht, steht in der ${policy}.`,
       policy: 'Datenschutzrichtlinie von Apple',
       policyUrl: 'https://www.apple.com/legal/privacy/de-ww/',
+      crashes:
+        'Absturzberichte und Statistiken zur App gibt Apple nur dann an den Anbieter von Yaver weiter, wenn Sie das auf Ihrem iPhone erlauben (Einstellungen → Datenschutz & Sicherheit → Analyse & Verbesserungen → Mit App-Entwicklern teilen), und nur in einer Form, in der Sie nicht persönlich erkennbar sind. Wenn Sie eine Testversion über TestFlight ausprobieren, bekommt der Anbieter Absturzberichte immer, zusammen mit Ihrem iPhone-Modell und dem Feedback, das Sie senden – und mit Ihrem Namen und Ihrer E-Mail-Adresse, falls Sie per E-Mail eingeladen wurden. Das hilft, Fehler zu finden und zu beheben (Art. 6 Abs. 1 lit. f DSGVO).',
+      help: (policy) =>
+        html`„Hilfe und Kontakt“ und „Ein Problem mit diesem Ergebnis melden“ in der App öffnen Seiten von GitHub, Inc. (USA) in Ihrem Browser. GitHub verarbeitet dann Ihre IP-Adresse (${policy}).`,
+      githubPolicy: 'Datenschutzerklärung von GitHub',
     },
 
     purposes: {
@@ -1301,7 +1372,7 @@ const DE: Words = {
         'Die angerufene Person hört Ihren Namen und erfährt, worum es geht. Angezeigt wird ihr die Nummer von Yaver, nie Ihre eigene.',
       others: 'Sonst niemand',
       nobody:
-        'An andere gibt Yaver Ihre Daten nicht weiter, außer wenn ein Gesetz den Anbieter dazu verpflichtet. Es gibt keine Werbung, kein Tracking und keine Nutzungsanalyse, und Daten werden nicht verkauft.',
+        'An andere als die auf dieser Seite Genannten gibt Yaver Ihre Daten nicht weiter, außer wenn ein Gesetz den Anbieter dazu verpflichtet. Es gibt keine Werbung, kein Tracking und keine Nutzungsanalyse, und Daten werden nicht verkauft.',
     },
 
     claude: {
@@ -1313,17 +1384,19 @@ const DE: Words = {
       simulated:
         'Claude kann auch den Bericht über einen simulierten Anruf schreiben. Dafür bekommt Claude Ihren Auftrag, Ihren Namen und den Text des Beispielgesprächs.',
       letters:
-        'Wenn Yaver Ihnen einen Brief oder ein Dokument erklären oder einen Brief, eine Nachricht oder eine Formularantwort für Sie schreiben soll, bekommt Claude den Text und Ihren Auftrag. Briefe enthalten oft private Angaben, zum Beispiel zu Ihrer Gesundheit, Ihren Finanzen oder Ihrer Aufenthaltserlaubnis. Überlegen Sie vor dem Senden, ob Sie damit einverstanden sind, dass Anthropic einen solchen Brief verarbeitet.',
+        'Wenn Yaver Ihnen einen Brief oder ein Dokument erklären oder einen Brief, eine Nachricht oder eine Formularantwort für Sie schreiben soll, bekommt Claude den Text, Ihren Auftrag und Ihren Namen (für die Unterschrift). Briefe enthalten oft private Angaben, zum Beispiel zu Ihrer Gesundheit, Ihren Finanzen oder Ihrer Aufenthaltserlaubnis. Überlegen Sie vor dem Senden, ob Sie damit einverstanden sind, dass Anthropic einen solchen Brief verarbeitet.',
     },
 
     keep: {
       title: 'Wie lange werden die Daten gespeichert?',
       tasks: (days) =>
-        `Erledigte Aufgaben werden samt Mitschrift und Bericht nach ${days} automatisch gelöscht. Bei einer Erinnerung, die Sie für einen bestimmten Tag einstellen, zählt diese Frist ab diesem Tag; bei dem, was Sie aus einem Bericht auf Ihre Liste setzen, ab dem Tag, an dem Sie das tun.`,
+        `Erledigte Aufgaben werden samt Mitschrift und Bericht nach ${days} automatisch gelöscht. Bei einer Erinnerung, die Sie für einen bestimmten Tag einstellen, zählt diese Frist ab diesem Tag. Was Sie sonst auf Ihre Liste setzen, bleibt, bis Sie es löschen, höchstens aber ein Jahr.`,
       account:
         'Ihre Nutzernummer, Ihr Name und Ihre Einstellungen werden gelöscht, wenn Sie die App ein Jahr lang nicht genutzt haben.',
       counts:
         'Ihre Zähler werden gelöscht, sobald der Tag oder der Monat vorbei ist, für den sie gelten.',
+      again:
+        'Nach einem Anruf behält der Server die angerufene Nummer 24 Stunden lang zusammen mit Ihrer Nutzernummer im Arbeitsspeicher, auch wenn Sie den Anruf löschen. So sorgt er dafür, dass niemand immer wieder angerufen wird.',
       copies: 'Aus Sicherungskopien verschwinden gelöschte Daten nach höchstens 8 Tagen.',
       blocked:
         'Die Liste der gesperrten Nummern bleibt, solange es den Dienst gibt. Genau dafür ist sie da.',
@@ -1332,7 +1405,7 @@ const DE: Words = {
     remove: {
       title: 'Ihre Daten selbst löschen',
       how: 'In der App können Sie eine einzelne Aufgabe löschen („Diese Aufgabe löschen“) oder alles auf einmal: Einstellungen → Ihre Daten → „Alle meine Daten löschen“.',
-      rest: 'Danach hat der Server noch die zufällige Nutzernummer mit den Tagen, an denen sie angelegt und zuletzt benutzt wurde, den Fingerabdruck des Schlüssels und die Zähler für heute und diesen Monat, bis der Monat vorbei ist. Sonst ließe sich durch Löschen die monatliche Obergrenze umgehen. Für das Serverprotokoll und die Sicherungskopien gelten die oben genannten Fristen.',
+      rest: 'Danach hat der Server noch die zufällige Nutzernummer mit den Tagen, an denen sie angelegt und zuletzt benutzt wurde, den Fingerabdruck des Schlüssels und die Zähler für heute und diesen Monat, bis der Monat vorbei ist. Sonst ließe sich durch Löschen die monatliche Obergrenze umgehen. Öffnen Sie die App danach wieder, bleiben Nutzernummer und Fingerabdruck, solange Sie sie nutzen. Für die Nummer im Arbeitsspeicher, das Serverprotokoll und die Sicherungskopien gelten die oben genannten Fristen.',
       elsewhere:
         'Was der Telefondienst und Anthropic selbst gespeichert haben, löschen sie nach ihren eigenen Fristen.',
       atAnthropic:
@@ -1352,7 +1425,7 @@ const DE: Words = {
         'Ihre Einwilligung (in der App: „Erlaubnis“) jederzeit mit Wirkung für die Zukunft zu widerrufen (Art. 7 Abs. 3).',
       ],
       how: (mail) =>
-        html`Vieles davon können Sie in der App selbst tun. Für alles andere schreiben Sie an ${mail}. Weil es kein Konto gibt, geben Sie bitte an, wann Yaver für Sie angerufen hat und welche Nummer angerufen wurde, damit sich Ihre Daten finden lassen.`,
+        html`Vieles davon können Sie in der App selbst tun. Für alles andere schreiben Sie an ${mail}. Weil es kein Konto gibt, geben Sie bitte Ihre Nutzernummer an, damit sich Ihre Daten finden lassen. Die App zeigt sie unter Einstellungen → Ihre Daten.`,
       object: (mail) =>
         html`Sie können jederzeit aus Gründen, die sich aus Ihrer besonderen Situation ergeben, jeder Verarbeitung Ihrer Daten widersprechen, die auf Art. 6 Abs. 1 lit. f DSGVO beruht (Art. 21 DSGVO). Das betrifft die Obergrenzen, den Schutz vor Missbrauch, das Serverprotokoll, die Liste der gesperrten Nummern und diese Webseiten. Schreiben Sie an ${mail}.`,
     },
@@ -1457,7 +1530,7 @@ const DE: Words = {
       userKeeps:
         'Diese Person sieht, was sie selbst geschrieben hat, und den Bericht über den simulierten Anruf.',
       nobody:
-        'An andere gibt Yaver Ihre Daten nicht weiter, außer wenn ein Gesetz den Anbieter dazu verpflichtet. Yaver verkauft sie nicht und verwendet sie nicht für Werbung.',
+        'An andere als die auf dieser Seite Genannten gibt Yaver Ihre Daten nicht weiter, außer wenn ein Gesetz den Anbieter dazu verpflichtet. Yaver verkauft sie nicht und verwendet sie nicht für Werbung.',
     },
 
     claude: {
@@ -1474,6 +1547,10 @@ const DE: Words = {
         `Alles zu dem Anruf: solange die Person, die ihn in Auftrag gegeben hat, die Aufgabe in der App behält. Ist die Aufgabe erledigt, wird sie spätestens nach ${days} gelöscht.`,
       simulated: (days) =>
         `Was bei einer Aufgabe gespeichert ist: solange die Person, die die App nutzt, die Aufgabe behält. Ist die Aufgabe erledigt, wird sie spätestens nach ${days} gelöscht.`,
+      notes: (days) =>
+        `Setzt diese Person etwas daraus auf ihre Liste, bleibt diese Notiz, bis die Person sie löscht, höchstens aber ein Jahr. Bei einer Erinnerung für einen bestimmten Tag zählt die Frist von ${days} ab diesem Tag.`,
+      again:
+        'Ihre Nummer im Arbeitsspeicher des Servers: 24 Stunden nach einem Anruf, auch wenn der Anruf gelöscht wird. So sorgt der Server dafür, dass niemand immer wieder angerufen wird.',
       copies: 'In Sicherungskopien: höchstens 8 Tage länger.',
       blocked: (mail) =>
         html`Ihre Nummer auf der Liste der gesperrten Nummern: solange es den Dienst gibt. Genau dafür ist die Liste da. Wenn Sie nicht mehr darauf stehen möchten, schreiben Sie an ${mail}.`,
@@ -1645,10 +1722,23 @@ const TR: Words = {
   germany: 'Almanya',
   europe: 'tüm AB ülkeleri',
 
+  writing: {
+    title: 'Yayıncıya yazarsanız',
+    use: 'E-postanız yalnızca size yanıt vermek ve isteğinizi yerine getirmek için kullanılır. Konu veri koruma haklarınızsa hukuki dayanak GDPR md. 6/1-c’dir: Kanun, yayıncıyı yanıt vermekle yükümlü tutar. Uygulamanın kullanımıyla ilgili sorularda dayanak md. 6/1-b, diğer her şeyde md. 6/1-f’dir: size yanıt vermedeki meşru menfaat.',
+    kept: 'E-posta, yayıncının kullandığı e-posta hizmetinde saklanır ve kanun daha uzun süre saklanmasını gerektirmedikçe en geç 12 ay sonra silinir.',
+    google: (policy) =>
+      html`Bu e-posta hizmeti Google’dır (Gmail). Google, e-postaları ABD’de de işleyebilir ve AB-ABD Veri Gizliliği Çerçevesi kapsamında sertifikalı olduğunu belirtir (${policy}).`,
+    policy: 'Google’ın gizlilik politikası',
+  },
+
   turkishLaw: {
     title: 'Türk veri koruma hukuku sizin için geçerliyse',
+    users:
+      'Verileriniz, uygulama üzerinden elektronik ortamda toplanır. 6698 sayılı Kişisel Verilerin Korunması Kanunu’na (KVKK) göre hukuki sebepler şunlardır: sözleşmenin ifası (KVKK md. 5/2-c), yayıncının meşru menfaati (md. 5/2-f) ve sağlığınızla ilgili bilgiler için açık rızanız (md. 6/3-a).',
+    called:
+      'Verileriniz elektronik ortamda toplanır: aramayı isteyen kişinin uygulamaya yazdıklarından ve telefon görüşmesinden. 6698 sayılı Kişisel Verilerin Korunması Kanunu’na (KVKK) göre hukuki sebep, veri sorumlusu olan yayıncının bu hizmeti sunmadaki meşru menfaatidir (KVKK md. 5/2-f).',
     rights:
-      '6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK) sizin için geçerliyse bu Kanun’un 11. maddesindeki haklara da sahipsiniz. Bunlar arasında şunlar vardır: verilerinizin işlenip işlenmediğini, hangi amaçla işlendiğini ve yurt içinde veya yurt dışında kimlere aktarıldığını öğrenme; verilerinizin düzeltilmesini veya silinmesini ve bunun, verileri alanlara bildirilmesini isteme; verilerinizin yalnızca otomatik sistemlerle analiz edilmesi sonucunda aleyhinize bir sonuç çıkmasına itiraz etme; verilerinizin kanuna aykırı işlenmesi nedeniyle zarara uğrarsanız zararınızın giderilmesini isteme.',
+      'Bu Kanun’un 11. maddesindeki haklara da sahipsiniz. Bunlar arasında şunlar vardır: verilerinizin işlenip işlenmediğini, hangi amaçla işlendiğini ve yurt içinde veya yurt dışında kimlere aktarıldığını öğrenme; verilerinizin düzeltilmesini veya silinmesini ve bunun, verileri alanlara bildirilmesini isteme; verilerinizin yalnızca otomatik sistemlerle analiz edilmesi sonucunda aleyhinize bir sonuç çıkmasına itiraz etme; verilerinizin kanuna aykırı işlenmesi nedeniyle zarara uğrarsanız zararınızın giderilmesini isteme.',
     how: (mail, authority) =>
       html`Önce ${mail} adresine yazın. Başvurunuza en geç 30 gün içinde yanıt verilmesi gerekir (KVKK md. 13). Başvurunuz reddedilirse, yanıtı yetersiz bulursanız ya da yanıt zamanında gelmezse Türkiye’deki veri koruma makamına, yani Kişisel Verileri Koruma Kuruluna (${authority}) şikâyette bulunabilirsiniz: yanıtı öğrendiğiniz günden itibaren 30 gün ve her hâlde başvurunuzdan itibaren 60 gün içinde (KVKK md. 14).`,
   },
@@ -1684,13 +1774,15 @@ const TR: Words = {
       counts: html`<strong>Sayaçlar.</strong> Bugünkü ve bu ayki arama, arama denemesi ve mektup sayıları. Bu, masrafı ve kötüye kullanımı sınırlı tutar.`,
       blocked: html`<strong>Engellenen numaralar.</strong> Bir daha aranmaması gereken telefon numaralarının listesi, eklendikleri tarihle birlikte.`,
       log: html`<strong>Sunucu günlüğü (log).</strong> Günlükte kısa ve rastgele bir kullanıcı numarası, yalnızca ilk üç ve son iki karakteri görünen telefon numaraları, süreler ve hatalar bulunur. Adlar, istekler ve görüşmeler günlükte yer almaz.`,
-      address: html`<strong>IP adresiniz.</strong> Bu, internet bağlantınızın adresidir. Sunucu, iPhone’unuz anahtarını alırken bu adrese bir kez bakar ve onu en fazla 24 saat bellekte tutar; bunu yalnızca kimse topluca anahtar alamasın diye yapar. Yaver bu adresi kalıcı olarak saklamaz ve hiçbir günlüğe yazmaz. Barındırma şirketi, bağlantıyı sağlamak için IP adreslerini işler.`,
+      address: html`<strong>IP adresiniz.</strong> Bu, internet bağlantınızın adresidir. Sunucu bu adrese, iPhone’unuz anahtarını alırken ve siz her arama ya da yazı istediğinizde bakar. Onu en fazla 24 saat bellekte tutar; bunu yalnızca kimse topluca anahtar alamasın, arama yaptıramasın ya da yazı yazdıramasın diye yapar. Yaver bu adresi kalıcı olarak saklamaz ve hiçbir günlüğe yazmaz. Barındırma şirketi, bağlantıyı sağlamak için IP adreslerini işler.`,
     },
 
     iphone: {
       title: 'iPhone’unuzda ne kalır, Apple’a ne gider?',
       photos:
         'Mektup fotoğrafları: Uygulama, metni iPhone’da okur ve fotoğrafı hiçbir zaman göndermez. Yaver’in sunucusuna yalnızca metin gider; o da ancak siz görevi gönderdiğinizde.',
+      draft:
+        'Yazıp henüz göndermediğiniz metin, sonra devam edebilmeniz için iPhone’da kalır. Gönderdiğinizde ya da “Tüm verilerimi sil”i seçtiğinizde silinir.',
       translation: 'Görüşmelerin çevirisi iPhone’da yapılır.',
       speech:
         'Canlı çevirmen: iPhone’unuz dili kendisi tanıyabiliyorsa ses iPhone’da kalır. Tanıyamıyorsa iOS, sesi Apple’a gönderir ve çevirmen bunu size bildirir.',
@@ -1699,6 +1791,11 @@ const TR: Words = {
         html`Uygulamayı Apple’ın App Store’undan indirirsiniz. Apple’ın verilerle ne yaptığı şurada yazar: ${policy}.`,
       policy: 'Apple’ın gizlilik politikası',
       policyUrl: 'https://www.apple.com/legal/privacy/tr/',
+      crashes:
+        'Apple, uygulamayla ilgili çökme raporlarını ve istatistikleri yayıncıya yalnızca iPhone’unuzda buna izin verirseniz (Ayarlar → Gizlilik ve Güvenlik → Analizler ve İyileştirmeler → Uygulama Geliştiricileriyle Paylaş) ve yalnızca sizi tanımlamayan bir biçimde iletir. Bir test sürümünü TestFlight üzerinden denerseniz yayıncı çökme raporlarını her zaman alır; iPhone modelinizi ve gönderdiğiniz geri bildirimleri de – e-postayla davet edildiyseniz adınız ve e-posta adresinizle birlikte. Bu, hataların bulunup düzeltilmesine yarar (GDPR md. 6/1-f).',
+      help: (policy) =>
+        html`Uygulamadaki “Yardım ve iletişim” ve “Bu sonuçla ilgili bir sorun bildir”, tarayıcınızda GitHub, Inc. (ABD) sayfalarını açar. GitHub bu sırada IP adresinizi işler (${policy}).`,
+      githubPolicy: 'GitHub’ın gizlilik bildirimi',
     },
 
     purposes: {
@@ -1733,7 +1830,7 @@ const TR: Words = {
         'Adınızı ve aramanın konusunu duyar. Sizin numaranızı hiçbir zaman görmez; Yaver’in numarasını görür.',
       others: 'Başka hiç kimse',
       nobody:
-        'Kanun yayıncıyı buna mecbur tutmadıkça Yaver, verilerinizi başka hiç kimseye vermez. Reklam, takip ve kullanım analizi yoktur; veriler satılmaz.',
+        'Kanun yayıncıyı buna mecbur tutmadıkça Yaver, verilerinizi bu sayfada belirtilenlerden başka hiç kimseye vermez. Reklam, takip ve kullanım analizi yoktur; veriler satılmaz.',
     },
 
     claude: {
@@ -1745,16 +1842,18 @@ const TR: Words = {
       simulated:
         'Claude, simüle edilen bir aramanın raporunu da yazabilir. Bunun için isteğinizi, adınızı ve örnek görüşmenin metnini alır.',
       letters:
-        'Bir mektubun ya da belgenin açıklanmasını veya bir mektup, mesaj ya da form yanıtı yazılmasını istediğinizde Claude, metni ve isteğinizi alır. Mektuplarda çoğu zaman özel bilgiler bulunur; örneğin sağlığınız, mali durumunuz ya da oturma izniniz hakkında. Bir mektubu göndermeden önce Anthropic’in onu işlemesini kabul edip etmediğinize karar verin.',
+        'Bir mektubun ya da belgenin açıklanmasını veya bir mektup, mesaj ya da form yanıtı yazılmasını istediğinizde Claude metni, isteğinizi ve imza için adınızı alır. Mektuplarda çoğu zaman özel bilgiler bulunur; örneğin sağlığınız, mali durumunuz ya da oturma izniniz hakkında. Bir mektubu göndermeden önce Anthropic’in onu işlemesini kabul edip etmediğinize karar verin.',
     },
 
     keep: {
       title: 'Veriler ne kadar süre saklanır?',
       tasks: (days) =>
-        `Biten görevler, görüşmenin metni ve raporla birlikte ${days} sonra otomatik olarak silinir. Belirli bir gün için kurduğunuz hatırlatmalarda bu süre o günden, bir rapordan listenize eklediklerinizde ise eklediğiniz günden itibaren sayılır.`,
+        `Biten görevler, görüşmenin metni ve raporla birlikte ${days} sonra otomatik olarak silinir. Belirli bir gün için kurduğunuz hatırlatmalarda bu süre o günden itibaren sayılır. Listenize eklediğiniz diğer her şey, siz silene kadar, ama en fazla bir yıl kalır.`,
       account:
         'Kullanıcı numaranız, adınız ve ayarlarınız, uygulamayı bir yıl boyunca kullanmadığınızda silinir.',
       counts: 'Sayaçlarınız, ait oldukları gün ya da ay bitince silinir.',
+      again:
+        'Sunucu, bir aramadan sonra aranan numarayı kullanıcı numaranızla birlikte 24 saat bellekte tutar; aramayı silseniz bile. Böylece hiç kimsenin tekrar tekrar aranmamasını sağlar.',
       copies: 'Silinen veriler, en geç 8 gün sonra yedek kopyalardan da silinir.',
       blocked:
         'Engellenen numaralar listesi, hizmet var olduğu sürece kalır. Listenin amacı budur.',
@@ -1763,7 +1862,7 @@ const TR: Words = {
     remove: {
       title: 'Verilerinizi kendiniz silebilirsiniz',
       how: 'Uygulamada tek bir görevi (“Bu görevi sil”) ya da her şeyi birden silebilirsiniz: Ayarlar → Verileriniz → “Tüm verilerimi sil”.',
-      rest: 'Bundan sonra sunucuda rastgele kullanıcı numarası (oluşturulduğu ve son kullanıldığı günlerle birlikte), anahtarın özet değeri ve bugüne ve bu aya ait sayaçlar, ay bitene kadar kalır. Aksi hâlde silme yoluyla aylık sınır aşılabilirdi. Sunucu günlüğü ve yedek kopyalar için yukarıdaki süreler geçerlidir.',
+      rest: 'Bundan sonra sunucuda rastgele kullanıcı numarası (oluşturulduğu ve son kullanıldığı günlerle birlikte), anahtarın özet değeri ve bugüne ve bu aya ait sayaçlar, ay bitene kadar kalır. Aksi hâlde silme yoluyla aylık sınır aşılabilirdi. Uygulamayı bundan sonra yeniden açarsanız kullanıcı numarası ve özet değeri, uygulamayı kullandığınız sürece kalır. Bellekteki numara, sunucu günlüğü ve yedek kopyalar için yukarıdaki süreler geçerlidir.',
       elsewhere:
         'Telefon hizmeti ve Anthropic, kendilerinde saklanan verileri kendi sürelerine göre siler.',
       atAnthropic: 'Anthropic, kendisinde saklanan verileri kendi sürelerine göre siler.',
@@ -1782,7 +1881,7 @@ const TR: Words = {
         'rızanızı (uygulamada: “izin”) istediğiniz zaman, ileriye yönelik olarak geri alma (md. 7/3).',
       ],
       how: (mail) =>
-        html`Bunların birçoğunu uygulamada kendiniz yapabilirsiniz. Diğer her şey için ${mail} adresine yazın. Hesap olmadığından, verilerinizin bulunabilmesi için lütfen Yaver’in sizin adınıza ne zaman ve hangi numarayı aradığını da yazın.`,
+        html`Bunların birçoğunu uygulamada kendiniz yapabilirsiniz. Diğer her şey için ${mail} adresine yazın. Hesap olmadığından, verilerinizin bulunabilmesi için lütfen kullanıcı numaranızı da yazın. Uygulama bu numarayı Ayarlar → Verileriniz bölümünde gösterir.`,
       object: (mail) =>
         html`Verilerinizin GDPR md. 6/1-f’ye dayanan her türlü işlenmesine, özel durumunuzdan kaynaklanan nedenlerle istediğiniz zaman itiraz edebilirsiniz (GDPR md. 21). Bu; üst sınırları, kötüye kullanıma karşı korumayı, sunucu günlüğünü, engellenen numaralar listesini ve bu web sayfalarını kapsar. ${mail} adresine yazın.`,
     },
@@ -1847,7 +1946,7 @@ const TR: Words = {
       goodbye:
         'Yaver, vedalaşmadan önce size itiraz hakkınızı bildirir ve ayrıntıları okuyabileceğiniz internet adresini söyler.',
       end: 'Aramayı istediğiniz an, bir neden belirtmeden bitirebilirsiniz.',
-      noAnswer: 'Yaver’i geri arayamazsınız: arama yaptığı numarada kimse telefona bakmaz.',
+      noAnswer: 'Yaver’i geri arayamazsınız: Aramanın geldiği numarada telefonu kimse açmaz.',
     },
 
     data: {
@@ -1883,7 +1982,7 @@ const TR: Words = {
       userSimulated: 'Uygulamayı kullanan kişi',
       userKeeps: 'Kendi yazdıklarını ve simüle edilen aramanın raporunu görür.',
       nobody:
-        'Kanun yayıncıyı buna mecbur tutmadıkça Yaver, verilerinizi başka hiç kimseye vermez. Veriler satılmaz ve reklam için kullanılmaz.',
+        'Kanun yayıncıyı buna mecbur tutmadıkça Yaver, verilerinizi bu sayfada belirtilenlerden başka hiç kimseye vermez. Veriler satılmaz ve reklam için kullanılmaz.',
     },
 
     claude: {
@@ -1900,6 +1999,10 @@ const TR: Words = {
         `Aramayla ilgili her şey: aramayı isteyen kişi görevi uygulamada tuttuğu sürece, ama görev bittikten sonra en fazla ${days}.`,
       simulated: (days) =>
         `Bir görevle birlikte saklananlar: uygulamayı kullanan kişi görevi tuttuğu sürece, ama görev bittikten sonra en fazla ${days}.`,
+      notes: (days) =>
+        `Bu kişi bunlardan bir şeyi listesine eklerse bu not, kendisi silene kadar, ama en fazla bir yıl kalır. Belirli bir gün için kurulan bir hatırlatma ise o günden ${days} sonra silinir.`,
+      again:
+        'Sunucunun belleğindeki numaranız: bir aramadan sonra 24 saat, arama silinse bile. Sunucu böylece hiç kimsenin tekrar tekrar aranmamasını sağlar.',
       copies: 'Yedek kopyalarda: en fazla 8 gün daha.',
       blocked: (mail) =>
         html`Engellenen numaralar listesindeki numaranız: hizmet var olduğu sürece. Listenin amacı budur. Listeden çıkmak isterseniz ${mail} adresine yazın.`,

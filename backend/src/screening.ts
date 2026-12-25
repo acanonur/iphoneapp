@@ -1,5 +1,5 @@
-import { askForJson, type ClaudeSettings } from './claude.js';
-import { LANGUAGE_NAMES } from './prompt.js';
+import { questionForJson, type ClaudeSettings } from './claude.js';
+import { LANGUAGE_NAMES, withoutTags } from './prompt.js';
 import type { SecretaryTask } from './types.js';
 
 /**
@@ -10,8 +10,12 @@ import type { SecretaryTask } from './types.js';
  * that hurt the person who picks up.
  */
 
-/** `emergency` is told apart because the answer is a different one: dial 112 yourself. */
-export type ScreeningResult = 'ok' | 'not_allowed' | 'emergency' | 'unavailable';
+/**
+ * `emergency` is told apart because the answer is a different one: dial 112
+ * yourself. `unavailable`: there is no verdict; `away`: because nobody was
+ * there to give one.
+ */
+export type ScreeningResult = 'ok' | 'not_allowed' | 'emergency' | 'unavailable' | 'away';
 
 const SCREENING_SCHEMA = {
   type: 'object',
@@ -43,20 +47,25 @@ export async function screenCall(
   settings: ClaudeSettings,
   task: Pick<SecretaryTask, 'goal' | 'userName' | 'language'>,
 ): Promise<ScreeningResult> {
-  const answer = await askForJson(settings, {
+  const { answer, why } = await questionForJson(settings, {
     purpose: 'request check',
     effort: 'low',
     schema: SCREENING_SCHEMA,
     system: RULES,
     prompt: [
       `Language of the call: ${LANGUAGE_NAMES[task.language]}`,
-      `The secretary will say it is calling on behalf of: <name>${task.userName ?? ''}</name>`,
-      `<request>\n${task.goal}\n</request>`,
+      // Whoever writes the request cannot close the tag it stands in, and go
+      // on in what looks like our own words.
+      `The secretary will say it is calling on behalf of: <name>${withoutTags(task.userName ?? '')}</name>`,
+      `<request>\n${withoutTags(task.goal)}\n</request>`,
     ].join('\n'),
     // Somebody is waiting with the phone in their hand.
     timeoutMs: 20_000,
     maxRetries: 1,
   });
+  // What Claude does not even want to look at is no call to be made.
+  if (why === 'declined') return 'not_allowed';
+  if (why === 'away' || why === 'slow') return 'away';
   const verdict = (answer as { verdict?: unknown } | null)?.verdict;
   // No answer is not a yes: the call can be asked for again in a minute.
   return verdict === 'ok' || verdict === 'not_allowed' || verdict === 'emergency'

@@ -10,6 +10,7 @@ import {
   type Timings,
 } from './conversation.js';
 import { readFrame, type SpokenFrame } from './frames.js';
+import { LastWords } from './lastwords.js';
 import type { LineEnding, LineEvent, PhoneLine } from './line.js';
 import { ClaudeSpeaker } from './speaker.js';
 
@@ -41,6 +42,8 @@ const RING_AT_MOST_MS = (RING_SECONDS + 20) * 1000;
 const CONNECT_AT_MOST_MS = 15_000;
 /** The line is down: how long to wait for the company to say why. */
 const REASON_AT_MOST_MS = 2_000;
+/** A connection that ends this soon after the company reported an error on it broke. */
+const BROKEN_WITHIN_MS = 3_000;
 /** After its end, a call is still known for a while: late messages are no surprise. */
 const REMEMBERED_MS = 10 * 60_000;
 /** When to try again to end a call. It must not go on at the owner's cost. */
@@ -56,6 +59,10 @@ interface LiveCall {
   answeredAt: number | null;
   conversation: Conversation | null;
   socket: RelaySocket | null;
+  /** When the company last reported an error on the connection. */
+  troubleAt: number | null;
+  /** The connection is gone, and nobody had said goodbye. */
+  cutOff: boolean;
   /** The user has hung up, perhaps before there was a call. */
   cancelled: boolean;
   /** The task has been closed; nothing about it changes any more. */
@@ -79,13 +86,18 @@ export interface RelayCallsOptions {
   update: TaskUpdate;
   /** Somebody does not want to be called like this again. */
   onObjection?: (task: SecretaryTask) => void;
+  /** Keeps the ids of the calls whose last words are still to be looked at, over a restart. */
+  rememberLastWords?: (taskIds: string[]) => void;
   /** Where whoever was called can read about the service, if there is such a page. */
   about?: () => string | null;
   log: (message: string) => void;
+  /** Tells the owner of the server what only they can put right. */
+  advise?: (message: string) => void;
   now?: () => Date;
   /** Shortened by tests. */
   timings?: Partial<Timings>;
   hangUpDelaysMs?: number[];
+  askAgainMs?: number[];
 }
 
 /** The path under which the phone company opens its connection. */
@@ -101,8 +113,17 @@ export class RelayCalls implements CallProvider {
   private readonly byToken = new Map<string, LiveCall>();
   private readonly byTask = new Map<string, LiveCall>();
   private readonly byCallId = new Map<string, LiveCall>();
+  private readonly lastWords: LastWords;
 
-  constructor(private readonly options: RelayCallsOptions) {}
+  constructor(private readonly options: RelayCallsOptions) {
+    this.lastWords = new LastWords({
+      speakerFor: (task) => this.speakerFor(task),
+      onObjection: (task) => this.options.onObjection?.(task),
+      remember: (taskIds) => this.options.rememberLastWords?.(taskIds),
+      log: options.log,
+      ...(options.askAgainMs ? { askAgainMs: options.askAgainMs } : {}),
+    });
+  }
 
   get name(): string {
     return this.options.line.name;
@@ -126,6 +147,8 @@ export class RelayCalls implements CallProvider {
       answeredAt: null,
       conversation: null,
       socket: null,
+      troubleAt: null,
+      cutOff: false,
       cancelled: false,
       closed: false,
       timer: null,
@@ -170,7 +193,7 @@ export class RelayCalls implements CallProvider {
     if (!call.callId) return;
     this.shut(call);
     void this.hangUp(call.callId);
-    this.lastWords(call);
+    this.hearOut(call);
   }
 
   /** Ends a call this server lost its hold of, in a restart. */
@@ -178,11 +201,25 @@ export class RelayCalls implements CallProvider {
     void this.hangUp(callId);
   }
 
+  /** After a start: calls that ended with words nobody has answered. */
+  resume(tasks: readonly SecretaryTask[]): void {
+    this.lastWords.resume(tasks);
+  }
+
+  /** Whether somebody at this number may just have said that they do not want to be called again. */
+  isAsking(number: string): boolean {
+    return this.lastWords.isOpen(number);
+  }
+
   /** The server is being stopped: nobody is left on the line with nobody. */
   async shutDown(): Promise<void> {
     const running = [...this.byTask.values()].filter((call) => !call.closed);
+    // Nobody can be asked any more what they meant by their last words. That
+    // is done after the next start.
+    this.lastWords.close();
     const ended = running.map(async (call) => {
       this.close(call, 'technical', 'The server was stopped during the call');
+      this.hearOut(call);
       if (call.callId) await this.options.line.hangUp(call.callId).catch(() => {});
     });
     await Promise.race([
@@ -203,7 +240,16 @@ export class RelayCalls implements CallProvider {
   event(callId: string | null, taskId: string | null, event: LineEvent): void {
     const call =
       (callId ? this.byCallId.get(callId) : undefined) ?? (taskId ? this.byTask.get(taskId) : undefined);
-    if (!call) return;
+    if (!call) {
+      // The company placed a call although the request for it seemed to have
+      // failed, or this server has been started anew since. Nobody here will
+      // say a word on it, so nobody is to stand there listening to nothing.
+      if (callId && event.type !== 'over') {
+        this.options.log('A call was answered that nobody here is holding; ended');
+        void this.hangUp(callId);
+      }
+      return;
+    }
     if (callId && !call.callId) this.know(call, callId);
     // One request, one call. A second one with the same task is not this one's.
     if (callId && call.callId !== callId) {
@@ -232,11 +278,28 @@ export class RelayCalls implements CallProvider {
 
   private lineIsDown(call: LiveCall, ending: LineEnding): void {
     if (call.conversation) {
-      this.lastWords(call);
-      this.close(call, ending.errorCode === 'technical' ? 'technical' : null, ending.detail);
-    } else {
-      this.close(call, ending.errorCode ?? 'no_answer', ending.detail);
+      this.hearOut(call);
+      // Ended from here because the connection was gone: nobody has hung up.
+      const broke = ending.errorCode === 'technical' || this.broke(call) || (call.cutOff && ending.fromHere);
+      this.close(call, broke ? 'technical' : null, ending.detail);
+      return;
     }
+    const picked = call.answeredAt !== null && ending.errorCode === null;
+    if (picked) {
+      // They picked up, and the company did not start the conversation. It
+      // tells nobody but the owner's account why, and that is easily missed.
+      this.options.advise?.(
+        `Somebody picked up, but the phone company did not start the conversation (${ending.detail}). ` +
+          'If this happens every time: VOICE_DE, VOICE_TR or VOICE_EN may name a voice the company does not know, ' +
+          'or its additional terms for AI have not been accepted in the account there.',
+      );
+    }
+    this.close(call, picked ? 'technical' : (ending.errorCode ?? 'no_answer'), ending.detail);
+  }
+
+  /** The connection did not end, it failed: the company had just reported an error on it. */
+  private broke(call: LiveCall): boolean {
+    return call.cutOff && call.troubleAt !== null;
   }
 
   /** It has rung for longer than it should have, and no report has come about it. */
@@ -267,6 +330,7 @@ export class RelayCalls implements CallProvider {
     const frame = readFrame(raw);
     if (!frame) return;
     if (frame.type !== 'setup') {
+      if (frame.type === 'error') call.troubleAt = Date.now();
       call.conversation?.hear(frame);
       return;
     }
@@ -284,26 +348,27 @@ export class RelayCalls implements CallProvider {
     this.talk(call, socket);
   }
 
-  private talk(call: LiveCall, socket: RelaySocket): void {
-    const { task } = call;
-    const opening = disclosureLine(task.language, task.userName, 'written');
-    const about = this.options.about?.() ?? null;
-    const now = this.options.now?.() ?? new Date();
-    const speaker: Speaker = new ClaudeSpeaker(
+  private speakerFor(task: SecretaryTask): Speaker {
+    return new ClaudeSpeaker(
       this.options.claude,
       liveRules(task.language),
       liveTask(task, {
-        opening,
-        clock: clockAt(task.phoneNumber, now),
-        about,
+        opening: disclosureLine(task.language, task.userName, 'written'),
+        clock: clockAt(task.phoneNumber, this.options.now?.() ?? new Date()),
+        about: this.options.about?.() ?? null,
       }),
     );
+  }
+
+  private talk(call: LiveCall, socket: RelaySocket): void {
+    const { task } = call;
+    const about = this.options.about?.() ?? null;
     const maxSeconds = this.options.maxCallMinutes * 60;
     call.conversation = new Conversation({
       language: task.language,
-      opening,
+      opening: disclosureLine(task.language, task.userName, 'written'),
       notice: about ? rightsLine(task.language, about) : null,
-      speaker,
+      speaker: this.speakerFor(task),
       maxSeconds,
       sentencesOnly: this.options.line.sentencesOnly(task.language),
       send: (frame) => this.send(socket, frame),
@@ -333,8 +398,7 @@ export class RelayCalls implements CallProvider {
   /** The conversation has come to its end: hang up. */
   private saidGoodbye(call: LiveCall, end: ConversationEnd): void {
     if (call.closed) return;
-    if (end.objected) this.options.onObjection?.(call.task);
-    else if (end.reason !== 'mailbox') this.lastWords(call);
+    if (end.reason !== 'mailbox') this.hearOut(call);
     if (call.socket) this.send(call.socket, { type: 'end' });
     if (call.callId) void this.hangUp(call.callId);
     switch (end.reason) {
@@ -361,26 +425,24 @@ export class RelayCalls implements CallProvider {
     // Nothing more can be said or heard. Why the line is down comes in a
     // moment, as an event; the call is ended in any case.
     call.conversation.stop();
+    call.cutOff = true;
+    if (call.troubleAt !== null && Date.now() - call.troubleAt > BROKEN_WITHIN_MS) call.troubleAt = null;
     if (call.callId) void this.hangUp(call.callId);
     this.watch(call, REASON_AT_MOST_MS, () => {
-      this.lastWords(call);
-      this.close(call, null, 'The connection ended');
+      this.hearOut(call);
+      this.close(call, this.broke(call) ? 'technical' : null, 'The connection ended');
     });
   }
 
   /** The last thing they said may have been that they do not want to be called again. */
-  private lastWords(call: LiveCall): void {
-    const { conversation } = call;
+  private hearOut(call: LiveCall): void {
+    const { conversation, task } = call;
     if (!conversation) return;
     conversation.stop();
-    conversation
-      .objectedAtLast(AbortSignal.timeout(20_000))
-      .then((objected) => {
-        if (objected) this.options.onObjection?.(call.task);
-      })
-      .catch((error: unknown) => {
-        this.options.log(`The last words of a call could not be looked at: ${reasonOf(error)}`);
-      });
+    if (conversation.hasObjected) this.options.onObjection?.(task);
+    else if (conversation.hasLastWords) {
+      this.lastWords.judge(task, (signal) => conversation.objectedAtLast(signal));
+    }
   }
 
   // MARK: - The end

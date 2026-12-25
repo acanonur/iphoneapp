@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 import { dirname } from 'node:path';
+import { nextWithinHours } from './clock.js';
 import type { Config, HostedConfig } from './config.js';
 import { EVERYBODY, dayOf, monthOf, type Account, type TaskStore } from './db.js';
-import type { SecretaryTask } from './types.js';
+import type { CallErrorCode, SecretaryTask } from './types.js';
 
 /**
  * What one server for everybody (HOSTED=true) needs and a server of one's own
@@ -20,6 +21,10 @@ const DAY_MS = 24 * HOUR_MS;
 const SAME_NUMBER_PER_USER = 3;
 /** ... and how often everybody together may. A person is not to be rung all day. */
 const SAME_NUMBER_IN_ALL = 8;
+/** A busy line counts half: as a rule no phone rang, but some say "busy" when a call is turned away. */
+const BUSY_LINE = 0.5;
+/** With one of these the call never got as far as a phone. */
+const NEVER_RANG: CallErrorCode[] = ['invalid_number', 'blocked', 'provider_account'];
 /** Tries per user and day, whether anybody picks up or not. */
 const TRIES_PER_DAY = 10;
 /**
@@ -28,13 +33,32 @@ const TRIES_PER_DAY = 10;
  */
 const TRIES_PER_CALL = 5;
 const TRIES_AT_LEAST = 50;
-const TRIES_WITHOUT_LIMIT = 500;
+/** Letters that came to nothing, and that one user gets back in a month. More of them is a program at work. */
+const LETTERS_GIVEN_BACK = 5;
+/**
+ * What Claude writes for an ordinary letter costs no more than this many
+ * tokens. A longer one counts as several of everybody's: their number is what
+ * keeps the bill within what the owner expects.
+ */
+const TOKENS_PER_LETTER = 3_000;
 /** Practice calls per user and day. They cost nothing but room in the database. */
 const PRACTICE_PER_DAY = 20;
 /** What one user can keep here. A person never gets there; a program could fill the disk. */
 const TASKS_PER_USER = 300;
 /** New keys given to one internet connection in 24 hours. Families share one, and so do offices. */
 const NEW_USERS_PER_CONNECTION = 20;
+/** ... and to all that begin alike (IPv6): one person can have 256 of them for nothing. */
+const NEW_USERS_PER_BLOCK = 40;
+/**
+ * Tries, and letters, from one internet connection in 24 hours, however many
+ * keys it has: whoever collects some cannot use up what there is for all.
+ */
+const PER_CONNECTION = 20;
+/**
+ * What somebody has put on their list stays longer than what is done — it may
+ * be about an appointment next autumn. In days.
+ */
+export const ON_THE_LIST_DAYS = 365;
 /** Requests per user and minute. The app asks about once a second during a call. */
 const REQUESTS_PER_MINUTE = 240;
 
@@ -92,6 +116,30 @@ export function withoutNumbers(text: string): string {
 
 // MARK: - Who is asking
 
+/** Addresses no user can have: what stands in front of this server, or next to it. */
+const NOT_ON_THE_INTERNET = new BlockList();
+for (const [network, prefix] of [
+  ['10.0.0.0', 8],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+] as const) {
+  NOT_ON_THE_INTERNET.addSubnet(network, prefix, 'ipv4');
+}
+NOT_ON_THE_INTERNET.addAddress('::1', 'ipv6');
+NOT_ON_THE_INTERNET.addSubnet('fc00::', 7, 'ipv6');
+NOT_ON_THE_INTERNET.addSubnet('fe80::', 10, 'ipv6');
+
+/** One address as proxies write it: the last of a list, perhaps in brackets, perhaps with a port. */
+function addressIn(value: string): string {
+  const last = value.split(',').at(-1)!.trim();
+  return last
+    .replace(/^\[(.+)\](?::\d+)?$/, '$1')
+    .replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, '$1')
+    .replace(/^::ffff:(?=\d+\.)/i, '');
+}
+
 /**
  * The internet connection a request comes from, for counting only: it is kept
  * in memory for a day and never written down. Null when it cannot be told —
@@ -104,20 +152,18 @@ export function connectionOf(
   addressHeader: string | null,
 ): string | null {
   const given = addressHeader ? headers[addressHeader] : socketAddress;
-  const address = (Array.isArray(given) ? given[0] : given)?.trim() ?? '';
-  const plain = address.replace(/^::ffff:(?=\d+\.)/i, '');
-  if (isIP(plain) === 4) return plain;
-  if (isIP(plain) !== 6) return null;
-  // One phone has a whole network of IPv6 addresses to itself and changes
-  // them all the time; the first half says which connection it is.
+  const plain = addressIn((Array.isArray(given) ? given.at(-1) : given) ?? '');
+  const kind = isIP(plain);
+  if (kind === 0 || NOT_ON_THE_INTERNET.check(plain, kind === 4 ? 'ipv4' : 'ipv6')) return null;
+  if (kind === 4) return plain;
+  // One home has a whole range of IPv6 networks to itself, and a phone changes
+  // its address all the time; the first 56 bits say which connection it is.
   const [head = '', tail] = plain.toLowerCase().split('%')[0]!.split('::');
   const left = head ? head.split(':') : [];
   const right = tail ? tail.split(':') : [];
   const zeros = tail === undefined ? [] : Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0');
-  return [...left, ...zeros, ...right]
-    .slice(0, 4)
-    .map((group) => group.replace(/^0+(?=.)/, ''))
-    .join(':');
+  const groups = [...left, ...zeros, ...right].map((group) => group.padStart(4, '0'));
+  return [...groups.slice(0, 3), groups[3]?.slice(0, 2)].join(':');
 }
 
 /** Counts events per key over a sliding time, in memory only. */
@@ -145,10 +191,27 @@ export class RateLimit {
   note(key: string): void {
     // Cannot grow without end, however many different keys turn up.
     if (this.events.size > 20_000) {
-      for (const known of [...this.events.keys()]) this.recent(known);
+      this.forgetTheOld();
       if (this.events.size > 20_000) this.events.clear();
     }
     this.events.set(key, [...this.recent(key), this.now()]);
+  }
+
+  /** Takes back the last one that was counted. */
+  takeBack(key: string): void {
+    const events = this.recent(key).slice(0, -1);
+    if (events.length > 0) this.events.set(key, events);
+    else this.events.delete(key);
+  }
+
+  /** Drops whoever has not been here within the window. */
+  forgetTheOld(): void {
+    for (const known of [...this.events.keys()]) this.recent(known);
+  }
+
+  /** How many are remembered at the moment. */
+  get size(): number {
+    return this.events.size;
   }
 
   /** Counts one more and says whether it was still within the limit. */
@@ -172,9 +235,24 @@ export interface Refusal {
   resetsAt?: string;
 }
 
+/** One internet connection has had its share for today. */
+const CONNECTION_FULL: Refusal = {
+  status: 429,
+  code: 'connection_full',
+  error: 'Too many requests from this internet connection today',
+};
+
+/** One user's month: how much of it is used, and how much there is. */
+export interface Share {
+  used: number;
+  limit: number;
+  /** Nothing goes for anybody until then: what all users have together is used up. */
+  pausedUntil?: string;
+}
+
 export interface Usage {
-  calls: { used: number; limit: number };
-  letters: { used: number; limit: number };
+  calls: Share;
+  letters: Share;
   /** The first moment of next month: everybody starts at zero again. */
   resetsAt: string;
 }
@@ -188,19 +266,50 @@ export interface Totals {
   users: number;
 }
 
+/** A call of the last 24 hours. */
+interface RecentCall {
+  task: string;
+  at: number;
+  account: string;
+  number: string;
+  /** The day it is counted under. */
+  day: string;
+  /** How much of a call it is for whoever is rung. */
+  weight: number;
+}
+
+function weightOf(task: SecretaryTask): number {
+  return task.errorCode === 'busy' ? BUSY_LINE : 1;
+}
+
+/** Whether it is sure that no phone rang. */
+function neverRang(task: SecretaryTask): boolean {
+  if (task.status !== 'failed' || task.errorCode === null) return false;
+  return NEVER_RANG.includes(task.errorCode) || (task.errorCode === 'provider_error' && !task.providerCallId);
+}
+
 /**
  * Keeps the server within what its owner is willing to pay, and each user
  * within their share of it. A conversation counts towards a user's month once
  * it has taken place: a busy line or an empty office costs nobody one of
- * their calls. What the owner pays for — every minute, every letter — counts
- * towards the month of the whole server in any case.
+ * their calls. What the owner pays for — every started minute, every letter —
+ * counts towards the month of the whole server in any case.
  */
 export class Allowance {
   private readonly limits: HostedConfig;
   private readonly newUsers: RateLimit;
+  private readonly newUsersOfBlock: RateLimit;
   private readonly requests: RateLimit;
-  /** The calls of the last 24 hours, so that nobody is rung again and again. */
-  private recentCalls: Array<{ at: number; account: string; number: string }> = [];
+  private readonly triesFrom: RateLimit;
+  private readonly lettersFrom: RateLimit;
+  /** So that nobody is rung again and again. The oldest comes first. */
+  private recentCalls: RecentCall[] = [];
+  /**
+   * Under which name calls are counted. Those that are only acted out, before
+   * there is a phone service, have one of their own: nobody's first real call
+   * is refused because of them.
+   */
+  private readonly calls: 'calls' | 'acted';
 
   constructor(
     private readonly store: TaskStore,
@@ -209,17 +318,17 @@ export class Allowance {
     private readonly now: () => Date = () => new Date(),
   ) {
     this.limits = hosted;
+    this.calls = config.provider === 'mock' ? 'acted' : 'calls';
     const clock = () => this.now().getTime();
     this.newUsers = new RateLimit(NEW_USERS_PER_CONNECTION, DAY_MS, clock);
+    this.newUsersOfBlock = new RateLimit(NEW_USERS_PER_BLOCK, DAY_MS, clock);
     this.requests = new RateLimit(REQUESTS_PER_MINUTE, 60_000, clock);
+    this.triesFrom = new RateLimit(PER_CONNECTION, DAY_MS, clock);
+    this.lettersFrom = new RateLimit(PER_CONNECTION, DAY_MS, clock);
     // A restart does not make anybody forget that they have been rung.
     for (const task of store.listCallsSince(new Date(clock() - DAY_MS).toISOString())) {
-      if (!task.phoneNumber) continue;
-      this.recentCalls.push({
-        at: Date.parse(task.createdAt),
-        account: task.deviceId,
-        number: task.phoneNumber,
-      });
+      if (!task.phoneNumber || task.simulated !== (config.provider === 'mock') || neverRang(task)) continue;
+      this.remember(task, new Date(task.createdAt), weightOf(task));
     }
   }
 
@@ -236,12 +345,11 @@ export class Allowance {
         resetsAt: this.tomorrow(),
       };
     }
-    if (connection !== null && !this.newUsers.allow(connection)) {
-      return {
-        status: 429,
-        code: 'slow_down',
-        error: 'Too many new phones from this internet connection today',
-      };
+    if (connection !== null) {
+      const block = connection.includes(':') ? connection.split(':', 3).join(':') : null;
+      if (block !== null && this.newUsersOfBlock.full(block)) return CONNECTION_FULL;
+      if (!this.newUsers.allow(connection)) return CONNECTION_FULL;
+      if (block !== null) this.newUsersOfBlock.note(block);
     }
     const key = randomBytes(32).toString('base64url');
     const account = this.store.createAccount(randomUUID(), fingerprint(key), this.now());
@@ -250,13 +358,21 @@ export class Allowance {
     return { key, account };
   }
 
-  /** Whose request this is — or why it is turned away. */
-  recognise(key: string): Account | Refusal {
-    const account = this.store.accountByKey(fingerprint(key), this.now());
+  /** The owner of this server has shut this user out. */
+  isBlocked(account: string): boolean {
+    return this.limits.blockedUsers.includes(shortNumber(account));
+  }
+
+  /** Whose request this is — or why it is turned away. `evenIfBlocked`: for what everybody has a right to. */
+  recognise(key: string, { evenIfBlocked = false }: { evenIfBlocked?: boolean } = {}): Account | Refusal {
+    const account = this.store.accountByKey(fingerprint(key));
     if (!account) return { status: 401, code: 'key_invalid', error: 'This key is not known here' };
-    if (this.limits.blockedUsers.includes(shortNumber(account.id))) {
+    const blocked = this.isBlocked(account.id);
+    if (blocked && !evenIfBlocked) {
       return { status: 403, code: 'user_blocked', error: 'This user has been shut out' };
     }
+    // Being turned away again and again is no use: what is left of them grows old all the same.
+    if (!blocked) this.store.noteSeen(account, this.now());
     if (!this.requests.allow(account.id)) {
       return { status: 429, code: 'slow_down', error: 'Too many requests' };
     }
@@ -278,32 +394,74 @@ export class Allowance {
 
   usage(account: string): Usage {
     const month = monthOf(this.now());
+    const callsPausedUntil = this.callsPausedUntil();
+    const lettersPausedUntil = this.lettersPausedUntil();
     return {
       calls: {
         // A call that is going on is taken; it is given back if nobody answers.
-        used: this.store.counter(account, month, 'calls') + this.store.countActiveCalls(account),
+        used: this.store.counter(account, month, this.calls) + this.store.countActiveCalls(account),
         limit: this.limits.callsPerUser,
+        ...(callsPausedUntil ? { pausedUntil: callsPausedUntil } : {}),
       },
       letters: {
-        used: this.store.counter(account, month, 'letters') + this.store.countQueuedDocuments(account),
+        used: this.store.counter(account, month, 'letters'),
         limit: this.limits.lettersPerUser,
+        ...(lettersPausedUntil ? { pausedUntil: lettersPausedUntil } : {}),
       },
       resetsAt: this.nextMonth(),
     };
+  }
+
+  /** The longest a call can take, in minutes the owner pays for: started ones count in full. */
+  private get longestCall(): number {
+    return Math.ceil(this.config.maxCallMinutes);
+  }
+
+  private minutesUsed(): number {
+    return this.store.counter(EVERYBODY, monthOf(this.now()), 'seconds') / 60;
+  }
+
+  /** Until when no call is placed for anybody, because what there is for all is used up. */
+  private callsPausedUntil(): string | null {
+    if (this.minutesUsed() + this.longestCall > this.limits.minutesPerMonth) return this.nextMonth();
+    const today = dayOf(this.now());
+    const { maxCallsPerDay } = this.config;
+    const tries = Math.max(TRIES_AT_LEAST, maxCallsPerDay * TRIES_PER_CALL);
+    return this.store.counter(EVERYBODY, today, this.calls) >= maxCallsPerDay ||
+      this.store.counter(EVERYBODY, today, 'tries') >= tries
+      ? this.tomorrow()
+      : null;
+  }
+
+  private lettersPausedUntil(): string | null {
+    const used = this.store.counter(EVERYBODY, monthOf(this.now()), 'letters');
+    return used >= this.limits.lettersPerMonth ? this.nextMonth() : null;
+  }
+
+  /** The owner's own phone, for trying things out. */
+  private isForTesting(number: string | null): boolean {
+    return number !== null && this.config.testNumbers.includes(number);
   }
 
   /** Why this call is not placed now, or null if it may be. */
   refuseCall(
     account: string,
     number: string,
-    /** Asked a second time for a try that has been counted already. */
-    { triesCounted = false }: { triesCounted?: boolean } = {},
+    {
+      connection = null,
+      triesCounted = false,
+    }: {
+      connection?: string | null;
+      /** Asked a second time for a try that has been counted already. */
+      triesCounted?: boolean;
+    } = {},
   ): Refusal | null {
     if (this.store.countActiveCalls(account) > 0) {
       return { status: 409, code: 'call_running', error: 'One call at a time' };
     }
+    const testing = this.isForTesting(number);
     const { calls, resetsAt } = this.usage(account);
-    if (calls.used >= calls.limit) {
+    if (!testing && calls.used >= calls.limit) {
       return {
         status: 429,
         code: 'calls_used_up',
@@ -313,10 +471,13 @@ export class Allowance {
         resetsAt,
       };
     }
-    const today = dayOf(this.now());
     // Never fewer than the month allows: whoever has 30 calls may use them today.
     const tries = Math.max(TRIES_PER_DAY, this.limits.callsPerUser);
-    if (!triesCounted && this.store.counter(account, today, 'tries') >= tries) {
+    if (
+      !triesCounted &&
+      !testing &&
+      this.store.counter(account, dayOf(this.now()), 'tries') >= tries
+    ) {
       return {
         status: 429,
         code: 'too_many_tries',
@@ -325,76 +486,104 @@ export class Allowance {
         resetsAt: this.tomorrow(),
       };
     }
-    const { maxCallsPerDay } = this.config;
-    const triesInAll =
-      maxCallsPerDay > 0 ? Math.max(TRIES_AT_LEAST, maxCallsPerDay * TRIES_PER_CALL) : TRIES_WITHOUT_LIMIT;
-    if (!triesCounted && this.store.counter(EVERYBODY, today, 'tries') >= triesInAll) {
+    if (!triesCounted && !testing && connection !== null && this.triesFrom.full(connection)) {
+      return CONNECTION_FULL;
+    }
+    // The last try there is may still become a call.
+    if (calls.pausedUntil && !(triesCounted && this.onlyTriesAreGone())) {
       return {
         status: 429,
         code: 'service_limit',
-        error: 'The calls of this server are used up for today',
-        resetsAt: this.tomorrow(),
+        error: 'The calls of this server are used up for now',
+        resetsAt: calls.pausedUntil,
       };
     }
-    const lately = this.callsLately().filter((call) => call.number === number);
-    if (
-      lately.length >= SAME_NUMBER_IN_ALL ||
-      lately.filter((call) => call.account === account).length >= SAME_NUMBER_PER_USER
-    ) {
+    const freeAt = testing ? null : this.mayBeRungAgainAt(account, number);
+    if (freeAt !== null) {
       return {
         status: 429,
         code: 'called_often',
         error: 'This number has been called several times in the last 24 hours',
+        resetsAt: freeAt,
       };
     }
     // The ceiling holds even if every call that is going on, and this one,
     // runs as long as a call can.
-    const month = monthOf(this.now());
-    const longest = Math.min(this.config.maxCallMinutes, this.limits.minutesPerMonth);
-    const taken =
-      this.store.counter(EVERYBODY, month, 'seconds') / 60 + this.store.countActiveCalls() * longest;
-    if (this.limits.minutesPerMonth === 0 || taken + longest > this.limits.minutesPerMonth) {
+    const held = this.store.countActiveCalls() * this.longestCall;
+    if (this.minutesUsed() + held + this.longestCall > this.limits.minutesPerMonth) {
       return {
         status: 429,
-        code: 'service_limit',
-        error: 'The calls of this server are used up for this month',
-        resetsAt,
-      };
-    }
-    if (
-      this.config.maxCallsPerDay > 0 &&
-      this.store.counter(EVERYBODY, today, 'calls') >= this.config.maxCallsPerDay
-    ) {
-      return {
-        status: 429,
-        code: 'service_limit',
-        error: 'The calls of this server are used up for today',
-        resetsAt: this.tomorrow(),
+        code: 'lines_busy',
+        error: 'The calls that are going on may need all the minutes that are left',
+        resetsAt: new Date(this.now().getTime() + this.longestCall * 60_000).toISOString(),
       };
     }
     return null;
   }
 
-  /** One try, whatever comes of it — even a request that is turned down costs something. */
-  tries(account: string): void {
-    const today = dayOf(this.now());
-    this.store.addToCounter(account, today, 'tries');
-    this.store.addToCounter(EVERYBODY, today, 'tries');
+  /** Nothing is used up but the tries of today: this one was the last of them. */
+  private onlyTriesAreGone(): boolean {
+    return (
+      this.minutesUsed() + this.longestCall <= this.limits.minutesPerMonth &&
+      this.store.counter(EVERYBODY, dayOf(this.now()), this.calls) < this.config.maxCallsPerDay
+    );
   }
 
-  callStarts(account: string, number: string): void {
-    this.recentCalls.push({ at: this.now().getTime(), account, number });
-    this.store.addToCounter(EVERYBODY, dayOf(this.now()), 'calls');
+  /** When this number may be rung again for this user. Null if it may be now. */
+  private mayBeRungAgainAt(account: string, number: string): string | null {
+    const lately = this.callsLately().filter((call) => call.number === number);
+    const own = lately.filter((call) => call.account === account);
+    const at = Math.max(belowAt(lately, SAME_NUMBER_IN_ALL), belowAt(own, SAME_NUMBER_PER_USER));
+    if (at === 0) return null;
+    const hours = this.config.callingHours;
+    const free = new Date(at);
+    return (hours ? nextWithinHours(number, hours, free) : free).toISOString();
+  }
+
+  /** One try, whatever comes of it — even a request that is turned down costs something. */
+  tries(account: string, number: string, connection: string | null = null): void {
+    const today = dayOf(this.now());
+    this.count(EVERYBODY, today, 'tries');
+    if (this.isForTesting(number)) return;
+    this.count(account, today, 'tries');
+    if (connection !== null) this.triesFrom.note(connection);
+  }
+
+  /** Nobody looked at the request: Claude was away. That is no try of the user's, and costs nothing. */
+  tryGivenBack(account: string, number: string, connection: string | null = null): void {
+    const today = dayOf(this.now());
+    this.count(EVERYBODY, today, 'tries', -1);
+    if (this.isForTesting(number)) return;
+    this.count(account, today, 'tries', -1);
+    if (connection !== null) this.triesFrom.takeBack(connection);
+  }
+
+  callStarts(task: SecretaryTask): void {
+    this.remember(task, this.now(), 1);
+    this.count(EVERYBODY, dayOf(this.now()), this.calls);
+  }
+
+  /** The phone company did not take the call: no phone rang, so it takes nothing from anybody. */
+  callNotPlaced(task: SecretaryTask): void {
+    const call = this.recentCalls.find((entry) => entry.task === task.id);
+    if (!call) return;
+    this.recentCalls = this.recentCalls.filter((entry) => entry !== call);
+    this.count(EVERYBODY, call.day, this.calls, -1);
   }
 
   /** The call is over. `seconds`: how long the line was open, conversation or not. */
   callEnded(task: SecretaryTask, seconds: number): void {
     const month = monthOf(this.now());
-    this.store.addToCounter(EVERYBODY, month, 'seconds', seconds);
+    // As it is billed: every minute that was started, and none past the time limit.
+    const minutes = Math.min(Math.ceil(seconds / 60), this.longestCall);
+    this.count(EVERYBODY, month, 'seconds', minutes * 60);
+    if (minutes === 0 && neverRang(task)) this.callNotPlaced(task);
+    const call = this.recentCalls.find((entry) => entry.task === task.id);
+    if (call) call.weight = weightOf(task);
     // A conversation counts; a line that broke down in the middle does not.
     if (task.status !== 'completed' || task.errorCode === 'technical') return;
-    this.store.addToCounter(task.deviceId, month, 'calls');
-    this.store.addToCounter(EVERYBODY, month, 'calls');
+    if (!this.isForTesting(task.phoneNumber)) this.count(task.deviceId, month, this.calls);
+    this.count(EVERYBODY, month, this.calls);
   }
 
   /**
@@ -424,7 +613,8 @@ export class Allowance {
 
   // MARK: Letters, messages, forms
 
-  refuseLetter(account: string): Refusal | null {
+  refuseLetter(account: string, connection: string | null = null): Refusal | null {
+    if (connection !== null && this.lettersFrom.full(connection)) return CONNECTION_FULL;
     const { letters, resetsAt } = this.usage(account);
     if (letters.used >= letters.limit) {
       return {
@@ -436,25 +626,48 @@ export class Allowance {
         resetsAt,
       };
     }
-    const month = monthOf(this.now());
-    const taken =
-      this.store.counter(EVERYBODY, month, 'letters') + this.store.countQueuedDocuments();
-    if (taken >= this.limits.lettersPerMonth) {
+    if (letters.pausedUntil) {
       return {
         status: 429,
         code: 'service_limit',
         error: 'The letters of this server are used up for this month',
-        resetsAt,
+        resetsAt: letters.pausedUntil,
       };
     }
     return null;
   }
 
-  /** The report writer was asked. Only a letter it delivered is one of the user's. */
-  letterWritten(account: string, delivered: boolean): void {
+  /**
+   * A letter has been taken on. It counts from this moment on, and whoever
+   * deletes it while Claude is at work does not get it back.
+   */
+  letterTaken(account: string, connection: string | null = null): void {
+    if (connection !== null) this.lettersFrom.note(connection);
     const month = monthOf(this.now());
-    this.store.addToCounter(EVERYBODY, month, 'letters');
-    if (delivered) this.store.addToCounter(account, month, 'letters');
+    this.count(account, month, 'letters');
+    this.count(EVERYBODY, month, 'letters');
+  }
+
+  /** Claude is done with a letter. For the user it is one, however long it was. */
+  letterWritten(tokens: number): void {
+    const more = Math.ceil(tokens / TOKENS_PER_LETTER) - 1;
+    if (more > 0) this.count(EVERYBODY, monthOf(this.now()), 'letters', more);
+  }
+
+  /**
+   * Nothing came of a letter. The user has it back; a few times a month, if
+   * Claude has worked on it, for that has to be paid.
+   */
+  letterFailed(account: string, tokens: number): void {
+    const month = monthOf(this.now());
+    if (tokens > 0) {
+      this.letterWritten(tokens);
+      if (this.store.counter(account, month, 'given back') >= LETTERS_GIVEN_BACK) return;
+      this.count(account, month, 'given back');
+    } else {
+      this.count(EVERYBODY, month, 'letters', -1);
+    }
+    this.count(account, month, 'letters', -1);
   }
 
   // MARK: For the owner
@@ -462,8 +675,8 @@ export class Allowance {
   totals(): Totals {
     const month = monthOf(this.now());
     return {
-      calls: this.store.counter(EVERYBODY, month, 'calls'),
-      minutes: Math.ceil(this.store.counter(EVERYBODY, month, 'seconds') / 60),
+      calls: this.store.counter(EVERYBODY, month, this.calls),
+      minutes: Math.ceil(this.minutesUsed()),
       minutesLimit: this.limits.minutesPerMonth,
       letters: this.store.counter(EVERYBODY, month, 'letters'),
       lettersLimit: this.limits.lettersPerMonth,
@@ -474,13 +687,51 @@ export class Allowance {
   /** Deletes what has been here long enough. Returns how many tasks went. */
   cleanUp(): number {
     const now = this.now();
-    const before = new Date(now.getTime() - this.limits.keepDays * DAY_MS).toISOString();
-    const deleted = this.store.deleteTasksBefore(before);
-    this.store.forgetTheOld(now);
+    const daysAgo = (days: number) => new Date(now.getTime() - days * DAY_MS).toISOString();
+    const { keepDays } = this.limits;
+    const deleted = this.store.deleteTasksBefore(daysAgo(keepDays), daysAgo(Math.max(keepDays, ON_THE_LIST_DAYS)));
+    this.store.forgetTheOld(now, (account) => this.isBlocked(account));
     return deleted;
   }
 
-  private callsLately(): Array<{ at: number; account: string; number: string }> {
+  /**
+   * Internet connections and called numbers are remembered for a day, not
+   * longer: that is what the privacy policy says. To be called every minute.
+   */
+  forgetYesterday(): void {
+    const limits = [this.newUsers, this.newUsersOfBlock, this.triesFrom, this.lettersFrom, this.requests];
+    for (const limit of limits) limit.forgetTheOld();
+    this.callsLately();
+  }
+
+  /** How many of them are remembered at the moment. */
+  get remembered(): { connections: number; calls: number } {
+    return {
+      connections:
+        this.newUsers.size + this.newUsersOfBlock.size + this.triesFrom.size + this.lettersFrom.size,
+      calls: this.recentCalls.length,
+    };
+  }
+
+  /** Adds to a counter, or takes away what is there. It never falls below zero. */
+  private count(account: string, period: string, name: string, amount = 1): void {
+    if (amount < 0 && this.store.counter(account, period, name) < -amount) return;
+    this.store.addToCounter(account, period, name, amount);
+  }
+
+  private remember(task: SecretaryTask, at: Date, weight: number): void {
+    if (!task.phoneNumber) return;
+    this.recentCalls.push({
+      task: task.id,
+      at: at.getTime(),
+      account: task.deviceId,
+      number: task.phoneNumber,
+      day: dayOf(at),
+      weight,
+    });
+  }
+
+  private callsLately(): RecentCall[] {
     const since = this.now().getTime() - DAY_MS;
     this.recentCalls = this.recentCalls.filter((call) => call.at > since);
     return this.recentCalls;
@@ -497,6 +748,21 @@ export class Allowance {
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
     ).toISOString();
   }
+}
+
+/**
+ * When fewer than `most` of these calls, the oldest first, are less than a day
+ * old. 0 if that is so already.
+ */
+function belowAt(calls: RecentCall[], most: number): number {
+  let weight = calls.reduce((sum, call) => sum + call.weight, 0);
+  let at = 0;
+  for (const call of calls) {
+    if (weight < most) break;
+    weight -= call.weight;
+    at = call.at + DAY_MS;
+  }
+  return at;
 }
 
 export function isRefusal(value: object): value is Refusal {

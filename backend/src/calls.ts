@@ -37,6 +37,8 @@ export interface EngineLog {
 
 /** How long after a call ends its data is removed at the provider, if nothing else triggers it. */
 const CLEANUP_DELAY_MS = 120_000;
+/** When to try again if that fails. After that the provider's own limit has to do. */
+const CLEANUP_AGAIN_MS = [5 * 60_000, 30 * 60_000, 3 * 3_600_000];
 /** How often calls are checked against the provider. */
 const POLL_TICK_MS = 5_000;
 /** With webhooks arriving, a call is only looked up after this much silence. */
@@ -58,10 +60,13 @@ const ANALYSIS_DELAYS_MS = [5_000, 12_000, 25_000, 45_000];
 const DAY_MS = 86_400_000;
 const ENDED_STATUSES = ['ended', 'error', 'not_connected'];
 
+function secondsBetween(started: string, ended: string): number {
+  const seconds = Math.round((Date.parse(ended) - Date.parse(started)) / 1000);
+  return Number.isNaN(seconds) ? 0 : Math.max(0, seconds);
+}
+
 function secondsSince(isoTimestamp: string): number {
-  const started = Date.parse(isoTimestamp);
-  if (Number.isNaN(started)) return 0;
-  return Math.max(0, Math.round((Date.now() - started) / 1000));
+  return secondsBetween(isoTimestamp, new Date().toISOString());
 }
 
 function otherPartySpoke(lines: TranscriptLine[]): boolean {
@@ -96,6 +101,7 @@ export class CallEngine {
   private readonly unwatched = new Set<string>();
   private readonly analysisTimers = new Set<NodeJS.Timeout>();
   private readonly analysisDelaysMs: number[];
+  private readonly cleanupAgainMs: number[];
   private lookFailed = false;
   private pollTimer: NodeJS.Timeout | null = null;
   private lookTimer: NodeJS.Timeout | null = null;
@@ -108,6 +114,8 @@ export class CallEngine {
   private readonly onProgress: ((task: SecretaryTask) => void) | null;
   /** Told once per call, when it is over, with how long the line was open. */
   private readonly onCallOver: ((task: SecretaryTask, seconds: number) => void) | null;
+  /** Told when the report on a call says that they do not want to be called again. */
+  private readonly onObjection: ((task: SecretaryTask) => void) | null;
 
   constructor(deps: {
     store: TaskStore;
@@ -117,15 +125,20 @@ export class CallEngine {
     webhookSecret: string;
     onProgress?: (task: SecretaryTask) => void;
     onCallOver?: (task: SecretaryTask, seconds: number) => void;
+    onObjection?: (task: SecretaryTask) => void;
     /** When to ask for a finished call's summary; shortened by tests. */
     analysisDelaysMs?: number[];
+    /** When to try again to delete a call at the provider; shortened by tests. */
+    cleanupAgainMs?: number[];
   }) {
     this.store = deps.store;
     this.config = deps.config;
     this.log = deps.log;
     this.onProgress = deps.onProgress ?? null;
     this.onCallOver = deps.onCallOver ?? null;
+    this.onObjection = deps.onObjection ?? null;
     this.analysisDelaysMs = deps.analysisDelaysMs ?? ANALYSIS_DELAYS_MS;
+    this.cleanupAgainMs = deps.cleanupAgainMs ?? CLEANUP_AGAIN_MS;
     this.claude = deps.claude;
     this.webhookSecret = deps.webhookSecret;
     this.publicBaseUrl = deps.config.publicBaseUrl;
@@ -206,9 +219,11 @@ export class CallEngine {
         effective.durationSeconds == null
       ) {
         const answered = this.answeredAt.get(taskId);
-        effective.durationSeconds = answered
+        const seconds = answered
           ? Math.max(0, Math.round((Date.now() - answered) / 1000))
           : secondsSince(current.createdAt);
+        // Nobody can say how long it was, but no call goes on for longer.
+        effective.durationSeconds = Math.min(seconds, this.config.maxCallMinutes * 60);
       }
       if (effective.status === 'completed' || effective.status === 'failed') {
         this.answeredAt.delete(taskId);
@@ -224,9 +239,16 @@ export class CallEngine {
     if (updated.status !== current.status) this.onProgress?.(updated);
     // The report of a call that ends with the server is written at the next start.
     if (!wasTerminal && updated.status === 'completed' && updated.kind === 'call' && !this.stopped) {
-      void this.finalizeCall(updated.id);
+      this.report(updated.id);
     }
   };
+
+  /** Has the report written, in the background: nobody waits for it. */
+  private report(taskId: string): void {
+    this.finalizeCall(taskId).catch((error: unknown) => {
+      this.log.error(`The report on a call could not be kept: ${describeError(error)}`);
+    });
+  }
 
   /** Writes the user-facing report once a call has ended. */
   async finalizeCall(taskId: string): Promise<void> {
@@ -250,6 +272,8 @@ export class CallEngine {
 
       // A practice call brings its report along; asking Claude would cost.
       if (this.claude && task.lines.length > 0 && !isPracticeCall(task)) {
+        // Can it be kept at all? Asked before anybody pays for it.
+        this.store.update(taskId, {});
         if (inbound) {
           const note = await summarizeAnsweredCall(this.claude, task);
           if (note) {
@@ -264,8 +288,11 @@ export class CallEngine {
             return;
           }
         } else {
-          const report = await summarizeCall(this.claude, task);
+          const report = await summarizeCall(this.claude, task, this.config.maxCallMinutes);
           if (report) {
+            // Heard during the call already, if the conversation took place
+            // here. Retell holds it itself, and reports only what was said.
+            if (report.objected && !task.simulated) this.onObjection?.(task);
             this.store.update(taskId, {
               summary: report.summary,
               summarySource: 'claude',
@@ -869,15 +896,20 @@ export class CallEngine {
         }
       } else if (this.relay) {
         this.relay.abandon(task.providerCallId);
+        const spoke = otherPartySpoke(task.lines);
+        // The last sign of life was the last change to it, not this start:
+        // the server may have been away for hours.
+        const seconds = secondsBetween(task.createdAt, task.updatedAt);
         this.applyUpdate(task.id, {
-          status: otherPartySpoke(task.lines) ? 'completed' : 'failed',
+          status: spoke ? 'completed' : 'failed',
           errorCode: task.errorCode ?? 'technical',
           error: task.error ?? 'The server restarted during the call',
+          ...(spoke ? { durationSeconds: Math.min(seconds, this.config.maxCallMinutes * 60) } : {}),
         });
       }
     }
     for (const task of this.store.listUnreportedCalls()) {
-      void this.finalizeCall(task.id);
+      this.report(task.id);
     }
   }
 
@@ -901,7 +933,7 @@ export class CallEngine {
     this.cleanupTimers.set(callId, timer);
   }
 
-  private runCleanup(callId: string, asked = false): void {
+  private runCleanup(callId: string, asked = false, attempt = 0): void {
     const timer = this.cleanupTimers.get(callId);
     if (timer) clearTimeout(timer);
     this.cleanupTimers.delete(callId);
@@ -911,7 +943,15 @@ export class CallEngine {
     if (this.cleaned.size > 5_000) this.cleaned.clear();
     this.cleaned.add(callId);
     retell.deleteCall(callId).catch((error: unknown) => {
+      if ((error as { status?: unknown }).status === 404) return; // gone already
       this.log.warn(`Could not delete call ${callId} at the provider: ${describeError(error)}`);
+      // The recording is still there: it can be deleted later, or when the user asks for it.
+      this.cleaned.delete(callId);
+      const delay = this.cleanupAgainMs[attempt];
+      if (delay === undefined || this.stopped) return;
+      const timer = setTimeout(() => this.runCleanup(callId, asked, attempt + 1), delay);
+      timer.unref();
+      this.cleanupTimers.set(callId, timer);
     });
   }
 

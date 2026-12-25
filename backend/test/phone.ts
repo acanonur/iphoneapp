@@ -78,7 +78,17 @@ export interface Company {
   /** The report about a call, signed as the company signs it. */
   report(
     what: 'answered' | 'completed' | 'busy' | 'no_answer' | 'declined' | 'invalid_number' | 'technical',
-    options?: { index?: number; taskId?: string; url?: string; forged?: boolean; at?: number },
+    options?: {
+      index?: number;
+      taskId?: string;
+      url?: string;
+      forged?: boolean;
+      at?: number;
+      /** The call was ended by this server. Only Telnyx says so. */
+      fromHere?: boolean;
+      /** The call has another id than the one that was asked for. */
+      callId?: string;
+    },
   ): { url: string; headers: Record<string, string>; payload: string };
   /** The first thing it says on a connection. */
   setup(callId?: string): object;
@@ -188,10 +198,11 @@ export function telnyx(): TelnyxCompany {
           id: '0ccc7b54-4df3-4bca-a65a-3da1ecc777f0',
           occurred_at: '2026-12-25T12:00:00.000000Z',
           payload: {
-            call_control_id: company.callId(options.index),
+            call_control_id: options.callId ?? company.callId(options.index),
             connection_id: 'application-1',
             client_state: Buffer.from(options.taskId ?? dialled.taskId).toString('base64'),
             ...ending,
+            ...(options.fromHere ? { hangup_source: 'caller' } : {}),
           },
         },
         meta: { attempt: 1 },
@@ -287,7 +298,7 @@ export function twilio(): Company {
         technical: ['failed', '503'],
       }[what] as [string, string | undefined];
       const form = new URLSearchParams({
-        CallSid: company.callId(options.index),
+        CallSid: options.callId ?? company.callId(options.index),
         AccountSid: TWILIO_SID,
         To: '+493012345678',
         CallStatus: status,
@@ -384,6 +395,14 @@ export class Line {
 
 // MARK: - Claude
 
+/** What the API says when it cannot answer. */
+export function refused(status: number): Response {
+  return new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'busy' } }), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
 /** One answer as the API streams it. */
 export function streamed(words: string, stopReason = 'end_turn'): Response {
   const events: object[] = [
@@ -434,7 +453,13 @@ export function claudeOnThePhone(answers: Array<string | Response>) {
     const check = String(body.system).includes('You check requests');
     const said = check
       ? { verdict: 'ok' }
-      : { summary: 'Tuesday, half past ten.', outcome: 'achieved', todo: 'Go there', todoWhen: 'Tuesday, 10:30' };
+      : {
+          summary: 'Tuesday, half past ten.',
+          outcome: 'achieved',
+          todo: 'Go there',
+          todoWhen: 'Tuesday, 10:30',
+          objected: false,
+        };
     return new Response(
       JSON.stringify({
         id: 'msg_1',

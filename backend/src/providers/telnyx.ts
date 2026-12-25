@@ -146,6 +146,7 @@ function endingOf(payload: Record<string, unknown>): LineEnding {
   const detail = `Telnyx: ${cause}${Number.isNaN(sip) ? '' : ` (${sip})`}`;
   switch (cause) {
     case 'normal_clearing':
+      return { errorCode: null, detail, fromHere: text(payload.hangup_source) === 'caller' };
     case 'time_limit':
       return { errorCode: null, detail };
     case 'user_busy':

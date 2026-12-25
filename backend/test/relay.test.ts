@@ -1,9 +1,23 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp, type App, type AppOptions } from '../src/app.js';
 import { RELAY_PATH } from '../src/relay/calls.js';
 import type { Timings } from '../src/relay/conversation.js';
 import { DEVICE, pause, testConfig, until } from './helpers.js';
-import { FROM_NUMBER, Line, PUBLIC_URL, claudeOnThePhone, streamed, telnyx, twilio, type Company } from './phone.js';
+import {
+  FROM_NUMBER,
+  Line,
+  PUBLIC_URL,
+  claudeOnThePhone,
+  refused,
+  streamed,
+  telnyx,
+  twilio,
+  type Company,
+} from './phone.js';
 
 /**
  * Whole calls through the relays of Telnyx and Twilio: the app asks for one,
@@ -26,12 +40,21 @@ const FAST: Partial<Timings> = {
 };
 
 let app: App | null = null;
+let folder: string | null = null;
 
 afterEach(async () => {
   await app?.fastify.close();
   app = null;
+  if (folder) rmSync(folder, { recursive: true, force: true });
+  folder = null;
   vi.restoreAllMocks();
 });
+
+/** A file for what the server keeps, for tests that start it twice. */
+function onDisk(): { DB_PATH: string } {
+  folder ??= mkdtempSync(join(tmpdir(), 'yaver-relay-'));
+  return { DB_PATH: join(folder, 'yaver.db') };
+}
 
 const NUMBER = '+493012345678';
 const callBody = {
@@ -363,6 +386,43 @@ describe.each([
     await until(() => line.spoken.length === 1);
   });
 
+  it('has no other door than the company’s own', async () => {
+    const phone = company();
+    const { app: built, order, task } = await ready(phone);
+    const { id } = await order();
+    const ended = { event: 'call_ended', call: { call_id: phone.callId(), metadata: { task_id: id }, duration_ms: 600_000 } };
+    const knock = (url: string) => built.fastify.inject({ method: 'POST', url, payload: ended });
+    expect((await knock(`/webhooks/retell/${built.webhookSecret}`)).statusCode).toBe(404);
+    expect((await knock('/webhooks/retell')).statusCode).toBe(404);
+    // Too large for a report: it is not even read.
+    const large = await built.fastify.inject({
+      method: 'POST',
+      ...phone.report('completed'),
+      payload: 'x'.repeat(70_000),
+    });
+    expect(large.statusCode).toBe(413);
+    expect(task(id).status).toBe('dialing');
+  });
+
+  it('does not keep the line of somebody it has turned away', async () => {
+    const { app: built } = await ready(company());
+    const { port } = built.fastify.server.address() as { port: number };
+    const stranger = connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+    const closed = new Promise((resolve) => stranger.once('close', resolve));
+    let answer = '';
+    stranger.on('data', (data) => (answer += data.toString()));
+    // They never say that they are done.
+    stranger.write(
+      'GET /relay/nobody HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n' +
+        'Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n',
+    );
+    stranger.on('error', () => {});
+    const ticking = setInterval(() => stranger.write('x'), 20);
+    await closed;
+    clearInterval(ticking);
+    expect(answer).toContain('404');
+  });
+
   it('is hung up when the server is stopped', async () => {
     const phone = company();
     const { app: built, order, pickUp } = await ready(phone, ['Guten Tag.']);
@@ -422,6 +482,104 @@ describe.each([
     await built.over(id);
     await until(() => built.app.store.refusesCalls(NUMBER));
     expect((await built.api('POST', '/api/tasks', callBody)).json().code).toBe('number_not_allowed');
+  });
+
+  it('is not placed while it is open what they said last', async () => {
+    const phone = company();
+    // Claude is overloaded when it is asked, and has recovered a moment later.
+    const built = await ready(
+      phone,
+      ['Ich rufe wegen eines Termins an.', refused(529), refused(529), '[never]'],
+      { options: { relayAskAgainMs: [150] } },
+    );
+    const { id } = await built.order();
+    const line = await built.pickUp();
+    line.says('Ja?');
+    await until(() => line.spoken.length === 1);
+    line.voiceDone();
+    line.says('Rufen Sie hier nie wieder an!', false);
+    await pause(10);
+    line.close();
+    await built.report('completed');
+    await built.over(id);
+    const again = await built.api('POST', '/api/tasks', callBody);
+    expect([again.statusCode, again.json().code]).toEqual([503, 'check_failed']);
+    await until(() => built.app.store.refusesCalls(NUMBER));
+    expect((await built.api('POST', '/api/tasks', callBody)).json().code).toBe('number_not_allowed');
+    expect(phone.dials()).toHaveLength(1);
+  });
+
+  it.each([
+    ['is stopped', true],
+    ['crashes', false],
+  ])('nor is it forgotten what they said last when the server %s just then', async (_what, orderly) => {
+    const phone = company();
+    const before = await ready(phone, ['Ich rufe wegen eines Termins an.'], { env: onDisk() });
+    const { id } = await before.order();
+    const line = await before.pickUp();
+    line.says('Ja?');
+    await until(() => line.spoken.length === 1);
+    line.voiceDone();
+    line.says('Rufen Sie hier nie wieder an!', orderly ? false : undefined);
+    await until(() => before.task(id).lines.at(-1)?.text.startsWith('Rufen Sie hier nie'));
+    if (orderly) await before.app.fastify.close();
+
+    const after = await ready(phone, ['[never]'], { env: onDisk() });
+    expect(after.task(id)).toMatchObject({ status: 'completed', errorCode: 'technical' });
+    await until(() => after.app.store.refusesCalls(NUMBER));
+    expect(after.claude.live[0].messages.at(-1).content).toContain('Rufen Sie hier nie wieder an!');
+    if (!orderly) await before.app.fastify.close();
+  });
+
+  it('is ended if nobody here is holding it', async () => {
+    const phone = company();
+    phone.instead = (asked) => {
+      if (phone.dials().includes(asked)) throw new TypeError('fetch failed: the connection was reset');
+    };
+    const { order, report, task, api } = await ready(phone);
+    const { id } = await api('POST', '/api/tasks', callBody).then((answer) => answer.json());
+    expect(id ?? (await order()).id).toBeTruthy();
+    await until(() => task(id).status === 'failed');
+    // The request had arrived all the same: the phone rings, and somebody picks up.
+    expect((await report('answered')).statusCode).toBe(204);
+    await until(() => phone.hangUps().length === 1);
+    await expect(new Line(app!, phone.dialled().relayUrl).open()).rejects.toThrow('turned away');
+    expect((await report('completed')).statusCode).toBe(204);
+    expect(phone.hangUps()).toEqual([phone.callId()]);
+  });
+
+  it('is a technical problem if they pick up and no conversation begins', async () => {
+    const phone = company();
+    const { order, report, task, said } = await ready(phone);
+    const { id } = await order();
+    await report('answered');
+    await report('completed');
+    expect(task(id)).toMatchObject({ status: 'failed', errorCode: 'technical', outcome: null });
+    expect(said.find((line) => line.startsWith('! '))).toContain('VOICE_DE');
+  });
+
+  it('is a technical problem if the connection breaks while they talk', async () => {
+    const phone = company();
+    const why = 'Ich rufe wegen eines Termins an.';
+    const { order, report, pickUp, over } = await ready(phone, [why, why]);
+    const broken = async (index: number, trouble: boolean) => {
+      const { id } = await order();
+      const line = await pickUp(index);
+      line.says('Praxis Müller, einen Moment bitte.');
+      await until(() => line.spoken.length === 1);
+      if (trouble) line.send({ type: 'error', description: 'The speech recognition failed' });
+      await pause(10);
+      line.close();
+      await until(() => phone.hangUps().includes(phone.callId(index)));
+      await report('completed', { index, fromHere: true });
+      return over(id);
+    };
+    expect(await broken(0, true)).toMatchObject({ status: 'completed', errorCode: 'technical' });
+    // Without an error, only Telnyx says who has ended a call.
+    expect(await broken(1, false)).toMatchObject({
+      status: 'completed',
+      errorCode: phone.name === 'telnyx' ? 'technical' : null,
+    });
   });
 
   it('is not placed before the phone side is set up', async () => {

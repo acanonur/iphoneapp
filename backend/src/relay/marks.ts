@@ -28,7 +28,7 @@ function markFrom(inside: string): Mark | null {
     case 'mailbox':
       return { kind: words };
     default: {
-      const keys = /^keys?[:\s]\s*([0-9*#][0-9*#\s-]*)$/.exec(words)?.[1]?.replace(/[\s-]/g, '');
+      const keys = /^(?:keys?|press)[:\s]\s*([0-9*#][0-9*#\s,-]*)$/.exec(words)?.[1]?.replace(/[\s,-]/g, '');
       return keys && keys.length <= 20 ? { kind: 'keys', keys } : null;
     }
   }

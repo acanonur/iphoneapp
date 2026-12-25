@@ -40,6 +40,8 @@ export interface LineEnding {
   errorCode: CallErrorCode | null;
   /** In the company's words, for the log. */
   detail: string;
+  /** The call was ended from here, not by whoever was called — where the company says so. */
+  fromHere?: boolean;
 }
 
 /** What the phone company reports about a call. */

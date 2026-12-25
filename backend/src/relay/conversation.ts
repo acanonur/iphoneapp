@@ -1,6 +1,11 @@
 import type { Language, TranscriptLine } from '../types.js';
 import type { HeardFrame, SpokenFrame } from './frames.js';
+import { goodbyeAt, isFarewell, sentenceEnd } from './goodbyes.js';
+import { objectedIn } from './lastwords.js';
 import { MarkReader, type Mark } from './marks.js';
+import { Declined, hasUnanswered, heardAs, note, tidy, type Speaker, type Turn } from './turns.js';
+
+export { Declined, type Speaker, type Turn } from './turns.js';
 
 /**
  * One live phone call, from the moment somebody picks up to the last word.
@@ -12,19 +17,6 @@ import { MarkReader, type Mark } from './marks.js';
  * one sentence that is not left to anybody: that an AI is calling, and for
  * whom. Nobody hears another word before that one.
  */
-
-export interface Turn {
-  role: 'user' | 'assistant';
-  text: string;
-}
-
-/** Decides what is said next. The text arrives piece by piece, with marks (see marks.ts). */
-export interface Speaker {
-  answer(turns: readonly Turn[], signal: AbortSignal): AsyncIterable<string>;
-}
-
-/** Claude does not want to go on with this conversation. Asking again would not help. */
-export class Declined extends Error {}
 
 export type EndReason =
   | 'done' // everything has been said
@@ -58,10 +50,14 @@ export interface Timings {
   silenceMs: number;
   /** ... and after having been asked to wait. */
   onHoldMs: number;
+  /** The voice was cut off, or a noise has ended: how long to wait for the words that belong to it. */
+  wordsMs: number;
   /** After the goodbye: how long the other side has for theirs. */
   goodbyeMs: number;
   /** How often the words that are being spoken right now are passed on. */
   liveEveryMs: number;
+  /** How long somebody may speak before their words arrive, where only finished sentences do. */
+  sentenceMs: number;
   /** How long one character takes to say, where the line does not say when the voice is done. */
   perCharMs: number;
   /** Added to that: the time until the voice begins. */
@@ -78,8 +74,10 @@ const TIMINGS: Timings = {
   againMs: 800,
   silenceMs: 11_000,
   onHoldMs: 60_000,
+  wordsMs: 2_500,
   goodbyeMs: 1_400,
   liveEveryMs: 400,
+  sentenceMs: 15_000,
   perCharMs: 75,
   voiceStartMs: 1_200,
 };
@@ -122,29 +120,10 @@ const FIXED: Record<Language, Record<'moment' | 'trouble' | 'time' | 'nobody' | 
   },
 };
 
-/** What somebody says who has not finished, although the goodbye has been said. */
-const NOT_FINISHED =
-  /\?|\b(moment|momentchen|warten|warte|halt|stopp|stop|wait|hold on|one more|noch etwas|noch was|noch eine|bekleyin|bekle|dakika|saniye|durun|bir şey daha)\b/i;
-
-const CALL_OVER =
-  'The call is over; nobody hears you any more. If they said that they do not want to be called like this again, write [never]. Otherwise write [silent]. Nothing else.';
-
-/** A full stop after one of these does not end a sentence. */
-const SHORTENED = /(?:^|[\s(„“"])(?:dr|prof|hr|fr|st|nr|mr|mrs|ms|sn|av|doç|uzm|op|\p{L}|\d+)$/iu;
-/** Said on parting, whatever comes after it. */
-const FAREWELL =
-  /wiederhör|wiederseh|tschüs|schöne[nrs]? |goodbye|\bbye\b|(nice|good|lovely) (day|evening|weekend)|iyi (günler|akşamlar)|hoşça|görüşmek/i;
-
-/** Where the goodbye itself begins: at the last sentence, or a farewell before it. */
-function goodbyeAt(words: string): number {
-  const starts = [0];
-  for (const end of words.matchAll(/[.!?…]+[“”"»]*\s+(?=\S)/g)) {
-    if (!SHORTENED.test(words.slice(0, end.index))) starts.push(end.index + end[0].length);
-  }
-  let at = starts.pop()!;
-  while (starts.length > 0 && FAREWELL.test(words.slice(starts.at(-1), at))) at = starts.pop()!;
-  return at;
-}
+const LAST_MINUTE =
+  'One minute is left, then the line is cut. Come to the end now: confirm what was agreed and say goodbye.';
+const BROKEN_OFF =
+  'Your last sentence broke off in the middle. Finish it, without beginning again.';
 
 /** One answer of Claude's, while it is being written and said. */
 interface Reply {
@@ -219,19 +198,6 @@ export interface ConversationOptions {
   timings?: Partial<Timings>;
 }
 
-function note(words: string): string {
-  return `<line>${words}</line>`;
-}
-
-/** What somebody said must not look like one of our own marks. */
-function heardAs(words: string): string {
-  return `<heard>${tidy(words.replace(/[<>]/g, ' '))}</heard>`;
-}
-
-function tidy(words: string): string {
-  return words.replace(/\s+/g, ' ').trim();
-}
-
 /**
  * How much of a text had been spoken when somebody spoke into it. `played` is
  * what the line reported as finished; `last` the words it was at — of the
@@ -271,12 +237,20 @@ export class Conversation {
   private linesTellWhoTalks = false;
   private onHold = false;
   private silences = 0;
+  /** Since when nobody has said a word. A noise is none. */
+  private quietSince = 0;
+  /** The voice was cut off, and nobody has said yet by what. */
+  private cutOff = false;
+  /** The last minute has begun, and Claude does not know yet. */
+  private hurry = false;
   private failures = 0;
   private answers = 0;
   private closing: EndReason = 'done';
   private objected = false;
   /** Something was said over the goodbye that deserves an answer. */
   private goOn = false;
+  /** The goodbye has been said, and nothing after it but answers to such words. */
+  private parting = false;
 
   constructor(private readonly options: ConversationOptions) {
     this.timings = { ...TIMINGS, ...options.timings };
@@ -297,10 +271,13 @@ export class Conversation {
   begin(): void {
     if (this.phase !== 'ringing') return;
     this.phase = 'greeting';
+    this.quietSince = Date.now();
     this.after('greeting', this.timings.greetingMs, () => this.open());
     const { maxSeconds } = this.options;
     if (maxSeconds >= 2 * LAST_MINUTE_S) {
-      this.after('lastMinute', (maxSeconds - LAST_MINUTE_S) * 1000, () => this.lastMinute());
+      // Told along with the next thing there is to answer: a question that has
+      // just been asked may still be answered first.
+      this.after('lastMinute', (maxSeconds - LAST_MINUTE_S) * 1000, () => (this.hurry = true));
     }
     const lastWordsS = LAST_WORDS_S + ((this.options.notice?.length ?? 0) * this.timings.perCharMs) / 1000;
     this.after('lastWords', Math.max(1, maxSeconds - lastWordsS) * 1000, () =>
@@ -316,6 +293,12 @@ export class Conversation {
     this.reply = null;
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
+    const { speech } = this;
+    if (speech && !speech.over) {
+      // The voice stopped in the middle of it: what came after was never heard.
+      const whole = tidy(speech.line.text);
+      this.cutTo(speech, whole, whole.slice(0, this.saidOf(speech, whole)).trim());
+    }
     // The words that were just being spoken count as said.
     if (this.hearing) {
       this.lines.push({ role: 'other', text: this.hearing });
@@ -328,23 +311,27 @@ export class Conversation {
   /**
    * After the end: whether they do not want to be called again. If nobody
    * answered their last words — they hung up on them, or spoke them into the
-   * goodbye — Claude is asked what those meant.
+   * goodbye — Claude is asked what those meant. May be asked again if it fails.
    */
   async objectedAtLast(signal: AbortSignal): Promise<boolean> {
     if (this.objected) return true;
-    if (this.news.length > 0) {
-      this.turns.push({ role: 'user', text: this.news.join('\n') });
-      this.news = [];
-    }
-    const last = this.turns.at(-1);
-    if (last?.role !== 'user' || !last.text.includes('<heard>')) return false;
-    this.turns.push({ role: 'user', text: note(CALL_OVER) });
-    const reader = new MarkReader();
-    let marks: Mark[] = [];
-    for await (const piece of this.options.speaker.answer([...this.turns], signal)) {
-      marks = marks.concat(reader.push(piece).marks);
-    }
-    return marks.concat(reader.finish().marks).some((mark) => mark.kind === 'never');
+    if (!this.hasLastWords) return false;
+    return objectedIn(this.options.speaker, this.allTurns(), signal);
+  }
+
+  /** Whether the other side said something last that nobody has answered. */
+  get hasLastWords(): boolean {
+    return hasUnanswered(this.allTurns());
+  }
+
+  /** They do not want to be called like this again: that is certain already. */
+  get hasObjected(): boolean {
+    return this.objected;
+  }
+
+  private allTurns(): Turn[] {
+    if (this.news.length === 0) return [...this.turns];
+    return [...this.turns, { role: 'user', text: this.news.join('\n') }];
   }
 
   hear(frame: HeardFrame): void {
@@ -360,7 +347,7 @@ export class Conversation {
       case 'speaking':
         this.linesTellWhoTalks = true;
         if (frame.who === 'voice') this.voiceSpeaks(frame.on);
-        else if (frame.on) this.otherStarts(5_000);
+        else if (frame.on) this.otherStarts(this.timings.sentenceMs);
         else this.otherPauses();
         break;
       case 'played':
@@ -380,6 +367,7 @@ export class Conversation {
   private hears(words: string): void {
     if (!words) return;
     this.hearing = words;
+    this.quietSince = Date.now();
     this.otherStarts(2_500);
     this.show();
   }
@@ -392,10 +380,10 @@ export class Conversation {
     }
     this.otherTalks = true;
     this.after('talking', forMs, () => this.otherPauses());
-    this.cancel('silence');
+    this.listen();
     if (this.phase === 'closing' && this.speech?.over !== false) {
       // They say something to the goodbye: hear them out.
-      this.after('goodbye', this.timings.goodbyeMs * 3, () => this.over());
+      this.hangUpIn(Math.max(forMs, this.timings.goodbyeMs * 3));
     }
   }
 
@@ -409,6 +397,9 @@ export class Conversation {
       // What they said is still being written down; it may change the answer.
       this.reply.notBefore = Math.max(this.reply.notBefore, Date.now() + this.timings.graceMs);
       this.deliver(this.reply);
+    } else if (this.phase === 'closing') {
+      // Their words to the goodbye arrive in a moment.
+      if (this.speech?.over !== false) this.hangUpIn(this.timings.goodbyeMs * 2);
     } else {
       this.listen();
     }
@@ -426,7 +417,8 @@ export class Conversation {
       return;
     }
     this.silences = 0;
-    this.onHold = false;
+    this.quietSince = Date.now();
+    this.cutOff = false;
     this.lines.push({ role: 'other', text: words });
     this.news.push(heardAs(words));
     this.show(true);
@@ -434,7 +426,8 @@ export class Conversation {
     if (this.phase === 'greeting') {
       this.open();
     } else if (this.phase === 'closing') {
-      const farewell = words.split(' ').length <= 8 && !NOT_FINISHED.test(words);
+      // "I cannot hear you": then every word says that there is somebody.
+      const farewell = this.closing !== 'silence' && isFarewell(words);
       if (!farewell) this.goOn = true;
       if (this.speech?.over !== false) this.afterGoodbye(farewell);
     } else {
@@ -485,6 +478,10 @@ export class Conversation {
     }
     if (this.speech && !this.speech.open && !this.speech.over) return;
     if (this.news.length === 0 && this.turns.at(-1)?.role !== 'user') return;
+    if (this.hurry) {
+      this.hurry = false;
+      this.news.push(note(LAST_MINUTE));
+    }
 
     this.answers += 1;
     if (this.answers > MOST_ANSWERS) {
@@ -539,10 +536,13 @@ export class Conversation {
       for await (const piece of this.options.speaker.answer([...this.turns], reply.stop.signal)) {
         if (this.reply !== reply) return;
         watch();
-        reply.raw += piece;
-        this.take(reply, reply.reader.push(piece));
+        // Too long: the sentence is finished, and that was it.
+        const end = reply.raw.length + piece.length > LONGEST_ANSWER ? sentenceEnd(piece) : -1;
+        const taken = end === -1 ? piece : piece.slice(0, end);
+        reply.raw += taken;
+        this.take(reply, reply.reader.push(taken));
         if (this.reply !== reply) return;
-        if (reply.raw.length > LONGEST_ANSWER) break;
+        if (end !== -1 || reply.raw.length > 2 * LONGEST_ANSWER) break;
       }
       if (this.reply !== reply) return;
       if (!reply.raw.trim()) throw new Error('an empty answer');
@@ -579,6 +579,11 @@ export class Conversation {
     this.deliver(reply);
   }
 
+  /** They have been told goodbye, and what came after it was no new beginning. */
+  private get goodbyeSaid(): boolean {
+    return this.parting && this.closing === 'done';
+  }
+
   private has(reply: Reply, ...kinds: Array<Mark['kind']>): boolean {
     return reply.marks.some((mark) => kinds.includes(mark.kind));
   }
@@ -599,11 +604,17 @@ export class Conversation {
         this.after('grace', wait, () => this.deliver(reply));
         return;
       }
-      if (this.has(reply, 'opening')) this.undisclosed = true;
+      // Not twice in a row, where it has just been said while Claude was thinking.
+      const justSaid = this.speech?.open === true && this.speech.opening > 0;
+      if (this.has(reply, 'opening') && !justSaid) this.undisclosed = true;
     }
     const last = reply.complete;
     const firm = this.has(reply, 'end', 'never');
     let words = reply.unsaid;
+    // Nobody is hung up on without a word — unless the goodbye has been said.
+    if (last && firm && !reply.said && !words.trim() && !this.goodbyeSaid) {
+      words = FIXED[this.options.language].goodbye;
+    }
     let kept = '';
     // Whoever does not want to be called again has objected already.
     if (this.owesNotice() && this.has(reply, 'end') && !this.has(reply, 'never')) {
@@ -611,7 +622,7 @@ export class Conversation {
         words = this.withNotice(words);
       } else {
         // Which sentence is the last one shows only when nothing follows it.
-        const goodbye = this.goodbyeIn(words);
+        const goodbye = goodbyeAt(words, this.beingSaid());
         [words, kept] = [words.slice(0, goodbye), words.slice(goodbye)];
       }
     }
@@ -628,15 +639,9 @@ export class Conversation {
     return Boolean(this.options.notice) && !this.noticed && this.lines.some((line) => line.role === 'other');
   }
 
-  /** Where the goodbye begins in what is still to be said. A sentence that has begun is finished first. */
-  private goodbyeIn(words: string): number {
-    const said = this.speech?.open ? this.speech.line.text.slice(this.speech.opening).trim() : '';
-    let from = 0;
-    if (said && !/[.!?…][“”"»]*$/.test(said)) {
-      const end = /[.!?…]+[“”"»]*(?=\s|$)/.exec(words);
-      from = end ? end.index + end[0].length : words.length;
-    }
-    return from + goodbyeAt(words.slice(from));
+  /** What the voice is in the middle of, without the opening. */
+  private beingSaid(): string {
+    return this.speech?.open ? this.speech.line.text.slice(this.speech.opening).trim() : '';
   }
 
   /** The last words of the call, with the notice before the goodbye. */
@@ -645,7 +650,7 @@ export class Conversation {
     this.noticed = true;
     const notice = this.options.notice!;
     this.news.push(note(`Before the goodbye, the voice added: "${notice}"`));
-    const at = this.goodbyeIn(words);
+    const at = goodbyeAt(words, this.beingSaid());
     const before = words.slice(0, at).trim();
     const goodbye = words.slice(at).trim() || FIXED[this.options.language].goodbye;
     return `${this.gap()}${before ? `${before} ` : ''}${notice} ${goodbye}`;
@@ -659,18 +664,24 @@ export class Conversation {
   /** Everything Claude wrote has been passed on. */
   private finished(reply: Reply): void {
     this.reply = null;
+    // It has been decided: a machine is not told who is calling.
+    this.cancel('firstLook');
+    const answersThem = hasUnanswered(this.turns);
     this.turns.push({ role: 'assistant', text: reply.raw.trim() });
     const keys = reply.marks.find((mark) => mark.kind === 'keys');
     if (keys) this.options.send({ type: 'sendDigits', digits: keys.keys });
-    if (this.has(reply, 'wait')) this.onHold = true;
+    // Neither an announcement nor asking whether anybody is there ends the waiting.
+    this.onHold =
+      this.has(reply, 'wait') || (this.onHold && (this.has(reply, 'silent') || !answersThem));
     if (this.has(reply, 'never')) this.objected = true;
-    if (this.has(reply, 'end', 'never')) {
-      this.closing = 'done';
-      this.phase = 'closing';
-      this.goOn = false;
-      if (this.speech?.over !== false) this.afterGoodbye(false);
+    // Nothing to say to what they said to the goodbye: then that was all.
+    const nothingMore = this.goodbyeSaid && !reply.said && this.has(reply, 'silent');
+    if (this.has(reply, 'end', 'never') || nothingMore) {
+      this.close('done');
+      if (this.speech?.over !== false) this.afterGoodbye(nothingMore || !reply.said);
       return;
     }
+    if (reply.said || this.onHold) this.parting = false;
     if (this.speech?.over !== false) {
       if (this.news.length > 0) this.respond();
       else this.listen();
@@ -681,15 +692,28 @@ export class Conversation {
     this.reply = null;
     const reason = error instanceof Error ? error.message : String(error);
     this.options.log?.(`Claude did not answer on a call: ${reason.slice(0, 300)}`);
+    this.failures += 1;
+    const never = this.has(reply, 'never');
+    if (never) this.objected = true;
     if (reply.said) {
-      // Half a sentence is out. It ends here, and the other side has the word.
-      this.turns.push({ role: 'assistant', text: reply.raw.trim() });
-      if (this.speech?.open) this.say(reply.unsaid, { last: true });
+      // The last word may be half of one, and was not passed on.
+      this.turns.push({ role: 'assistant', text: reply.raw.replace(/\S+$/, '').trim() || '[silent]' });
+    }
+    if (never) {
+      // What they do not want is known; an apology that breaks off is enough of one.
+      this.close('done');
+      this.say(`${reply.unsaid}${this.gap()}${FIXED[this.options.language].goodbye}`, { last: true, firm: true });
       return;
     }
-    this.failures += 1;
     if (error instanceof Declined || this.failures > 1) {
       this.leave(FIXED[this.options.language].trouble, 'technical');
+      return;
+    }
+    if (reply.said) {
+      // Half a sentence is out: Claude finishes it as soon as the voice is there.
+      this.news.push(note(BROKEN_OFF));
+      if (this.speech?.open) this.say(reply.unsaid, { last: true });
+      else if (this.speech?.over !== false) this.respond();
       return;
     }
     const again = this.ask(0, this.timings.againMs);
@@ -776,6 +800,7 @@ export class Conversation {
   private voiceDone(speech: Speech): void {
     if (this.speech !== speech || speech.over || speech.open) return;
     speech.over = true;
+    this.quietSince = Date.now();
     this.cancel('voice');
     if (this.phase === 'closing') this.afterGoodbye(false);
     else if (this.reply) return;
@@ -783,17 +808,32 @@ export class Conversation {
     else this.listen();
   }
 
-  /** They spoke into the middle of it. What was not said any more was not said. */
-  private interrupted(said: string | null): void {
-    const speech = this.speech;
-    if (!speech || speech.over) return;
-    const whole = tidy(speech.line.text);
-    const heard = whole.slice(0, heardUpTo(whole, tidy(speech.played), tidy(said ?? ''))).trim();
+  /** How much of it has been spoken by now: as the line reports it, or else by the clock. */
+  private saidOf(speech: Speech, whole: string): number {
+    // The line reports a sentence when it is over; the clock knows of the one after it.
+    const reported = heardUpTo(whole, tidy(speech.played), '');
+    const spokenFor = Date.now() - speech.since - this.timings.voiceStartMs;
+    const length = Math.floor(spokenFor / this.timings.perCharMs);
+    if (length >= whole.length) return whole.length;
+    return Math.max(reported, length <= 0 ? 0 : whole.lastIndexOf(' ', length) + 1);
+  }
+
+  /** What was not said any more was not said. */
+  private cutTo(speech: Speech, whole: string, heard: string): void {
     speech.open = false;
     speech.over = true;
     this.cancel('voice');
     if (!heard) this.lines = this.lines.filter((line) => line !== speech.line);
     else if (heard.length < whole.length) speech.line.text = `${heard} …`;
+  }
+
+  /** They spoke into the middle of it. */
+  private interrupted(said: string | null): void {
+    const speech = this.speech;
+    if (!speech || speech.over) return;
+    const whole = tidy(speech.line.text);
+    const heard = whole.slice(0, heardUpTo(whole, tidy(speech.played), tidy(said ?? ''))).trim();
+    this.cutTo(speech, whole, heard);
 
     // Who is calling has to be heard to the end; otherwise it is said again.
     if (speech.opening > 0 && heard.length < speech.opening - 2) this.undisclosed = true;
@@ -802,6 +842,8 @@ export class Conversation {
 
     const reply = this.reply;
     this.reply = null;
+    // That much was clear already, even if the apology was not heard.
+    if (reply && this.has(reply, 'never')) this.objected = true;
     reply?.stop.abort();
     this.cancel('slow');
     this.cancel('giveUp');
@@ -809,24 +851,54 @@ export class Conversation {
     const turn = { role: 'assistant' as const, text: words ? `${words} …` : '[silent]' };
     if (!reply && this.turns.at(-1)?.role === 'assistant') this.turns[this.turns.length - 1] = turn;
     else if (reply) this.turns.push(turn);
+    this.quietSince = Date.now();
+    const theirWords = this.news.some((entry) => entry.startsWith('<heard>'));
     this.news.push(note('The other side spoke and you stopped there. The rest was not heard.'));
-    if (this.phase === 'closing' && this.closing === 'done') this.phase = 'talking';
+    if (this.phase === 'closing' && this.closing === 'done' && !this.objected) {
+      this.phase = 'talking';
+      this.parting = false;
+    }
     this.show(true);
-    // Their words follow in a moment. Should they not, the silence is noticed.
+    if (this.phase === 'closing') {
+      this.afterGoodbye(false);
+      return;
+    }
+    // Their words may have been faster than the report about them.
+    if (theirWords) {
+      this.respond();
+      return;
+    }
+    // They follow in a moment. Should they not, it was a cough.
+    this.cutOff = true;
     this.listen();
   }
 
   // MARK: - Silence
 
+  /**
+   * Waits for words. How long is counted from the last ones, not from the last
+   * noise. That may be the beginning of a sentence, and then its words are
+   * waited for — but a television next to the receiver is nobody who answers.
+   */
   private listen(): void {
-    if (this.phase !== 'talking' || this.reply || this.otherTalks) return;
+    if (this.phase !== 'talking' || this.reply) return;
     if (this.speech && !this.speech.over) return;
-    this.after('silence', this.onHold ? this.timings.onHoldMs : this.timings.silenceMs, () =>
-      this.nobodySpeaks(),
-    );
+    const { wordsMs, onHoldMs, silenceMs, sentenceMs } = this.timings;
+    const limit = this.cutOff ? wordsMs : this.onHold ? onHoldMs : silenceMs;
+    const left = limit - (Date.now() - this.quietSince);
+    const atMost = left + sentenceMs;
+    const wait = this.otherTalks ? atMost : Math.max(left, Math.min(limit, wordsMs));
+    this.after('silence', Math.min(wait, atMost), () => this.nobodySpeaks());
   }
 
   private nobodySpeaks(): void {
+    this.quietSince = Date.now();
+    if (this.cutOff) {
+      // Nothing came of it: Claude takes up its sentence again.
+      this.cutOff = false;
+      this.respond();
+      return;
+    }
     this.silences += 1;
     if (this.silences > (this.onHold ? MINUTES_ON_HOLD : SILENCES)) {
       this.leave(FIXED[this.options.language].nobody, 'silence');
@@ -845,10 +917,12 @@ export class Conversation {
 
   // MARK: - The end
 
-  private lastMinute(): void {
-    if (this.phase !== 'talking') return;
-    this.news.push(note('One minute is left, then the line is cut. Come to the end now: confirm what was agreed and say goodbye.'));
-    if (!this.reply && !this.otherTalks && this.speech?.over !== false) this.respond();
+  /** From here on, only what they say to the goodbye can change anything. */
+  private close(reason: EndReason): void {
+    this.phase = 'closing';
+    this.closing = reason;
+    this.goOn = false;
+    this.parting = true;
   }
 
   /**
@@ -867,9 +941,7 @@ export class Conversation {
     this.cancel('grace');
     this.cancel('silence');
     this.cancel('greeting');
-    this.phase = 'closing';
-    this.closing = reason;
-    this.goOn = false;
+    this.close(reason);
     // Silence: there is nobody to tell.
     const owed = reason !== 'silence' && this.owesNotice();
     this.say(owed ? this.withNotice(words) : this.gap() + words, { last: true, firm: true });
@@ -886,7 +958,15 @@ export class Conversation {
       this.respond();
       return;
     }
-    this.after('goodbye', theyDid ? this.timings.goodbyeMs / 4 : this.timings.goodbyeMs, () => this.over());
+    // They may have begun to say something: then they are heard out.
+    if (this.otherTalks) this.hangUpIn(this.timings.sentenceMs);
+    else this.hangUpIn(theyDid ? this.timings.goodbyeMs / 4 : this.timings.goodbyeMs);
+  }
+
+  /** `ms`: how long to listen until then. A noise that does not become words is not waited for without end. */
+  private hangUpIn(ms: number): void {
+    const atMost = this.quietSince + this.timings.sentenceMs - Date.now();
+    this.after('goodbye', Math.min(ms, atMost), () => this.over());
   }
 
   private over(): void {

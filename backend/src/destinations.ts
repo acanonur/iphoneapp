@@ -15,12 +15,18 @@ import { isElsewhereBehindOne } from './countries.js';
 /** Refused although the country is allowed. Longest-known special ranges only. */
 export const DEFAULT_BLOCKED_PREFIXES = [
   // Germany: premium rate, televoting, directory enquiries, service numbers
-  // with a price of their own, online services; police and emergency.
+  // with a price of their own, online services, personal numbers (a minute
+  // costs ten times as much), the prefixes of other phone companies; police
+  // and emergency.
   '+49900',
-  '+49137',
+  '+4913',
   '+49118',
-  '+49180',
+  '+4918',
   '+4919',
+  '+4910',
+  '+4912',
+  '+49700',
+  '+49701',
   '+49110',
   '+49112',
   // Türkiye: premium rate; nothing a person can be reached on starts with 1
@@ -38,6 +44,12 @@ export const DEFAULT_BLOCKED_PREFIXES = [
   '+1900',
   '+1976',
   '+1911',
+  // With the 0 (in America: the 1) that is only dialled inside the country,
+  // it is no number at all — or the same one a second time, past everything
+  // that is known about it: that somebody there does not want to be called,
+  // or that it is one of the numbers above. The app leaves it out by itself.
+  ...['+49', '+90', '+44', '+43', '+41', '+31', '+33', '+32', '+1'].map((code) => `${code}0`),
+  '+11',
 ];
 
 /**

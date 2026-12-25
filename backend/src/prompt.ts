@@ -261,13 +261,23 @@ Before your first words the voice says the opening sentence by itself: that an A
 
 # Marks
 A mark in square brackets is not read out. It tells the phone what to do. Write it first, before the words. Most of what you say needs none.
-[end] What follows is your goodbye; after it the phone is hung up. Every goodbye needs this mark. Example: [end] ${words.end}
+[end] What follows is your goodbye; after it the phone is hung up. Every goodbye needs this mark. If they only return a goodbye you have said already, write [end] alone. Example: [end] ${words.end}
 [wait] They ask you to hold on, look something up, or put you through. Add a short word, or nothing if a recorded voice is speaking or you have answered already. Example: [wait] ${words.wait}
 [silent] Nothing should be said now: a recorded announcement goes on, or they are talking to somebody else.
 [keys 1] A recorded menu wants a key to be pressed. Only the key, no words. Choose the one that leads to somebody who can help with the task.
 [opening] Somebody is on the line who has not heard who is calling: you were put through, or a person follows a recorded voice. The opening sentence is said again before your words.
 [mailbox] A voicemail, an answering machine, a fax, or an announcement that nobody is there now. The phone is hung up at once; no message is left.
-[never] They say that they do not want to be called like this again. What follows is your apology and goodbye, and the number is never called again. Example: [never] ${words.never}`;
+[never] They say that they do not want to be called like this again, or that they object to the use of their data. What follows is your apology and goodbye, and the number is never called again. Example: [never] ${words.never}`;
+}
+
+/**
+ * What a user has written, for a place between two of our tags: it cannot
+ * close the tag it stands in, nor open another one. "</task>" → "(/task)".
+ */
+export function withoutTags(words: string): string {
+  return words
+    .replace(/<([\s/]*(?:task|name|request|heard|line|document)(?:\s[^<>]*)?\/?)>/gi, '($1)')
+    .trim();
 }
 
 /** What is different on every call: for whom, when, what for. */
@@ -281,12 +291,10 @@ export function liveTask(
     about?: string | null;
   },
 ): string {
-  // Whoever writes the task cannot close the tag it stands in.
-  const plain = (words: string) => words.replace(/<\/?(task|name)>/gi, ' ').trim();
   return [
     '# This call',
     `The opening sentence: "${details.opening}"`,
-    `You are calling for: <name>${plain(task.userName?.trim() || 'the client')}</name>`,
+    `You are calling for: <name>${withoutTags(task.userName?.trim() || 'the client')}</name>`,
     `Where the phone rings it is ${details.clock}.`,
     ...(details.about
       ? [
@@ -295,7 +303,7 @@ export function liveTask(
       : []),
     '',
     'What the call is for, in the words of the person you work for:',
-    `<task>\n${plain(task.goal)}\n</task>`,
+    `<task>\n${withoutTags(task.goal)}\n</task>`,
   ].join('\n');
 }
 

@@ -1,5 +1,5 @@
 import { askForJson, type ClaudeSettings } from './claude.js';
-import { LANGUAGE_NAMES } from './prompt.js';
+import { LANGUAGE_NAMES, withoutTags } from './prompt.js';
 import { linesToText } from './transcript.js';
 import type { CallOutcome, Language, SecretaryTask } from './types.js';
 
@@ -9,6 +9,8 @@ export interface CallReport {
   outcome: CallOutcome;
   todo: string | null;
   todoWhen: string | null;
+  /** Whoever was called does not want to be called like this again. */
+  objected: boolean;
 }
 
 /** What the user reads after a call the secretary answered for them. */
@@ -39,8 +41,9 @@ const REPORT_SCHEMA = {
     outcome: { type: 'string', enum: OUTCOMES },
     todo: NULLABLE_STRING,
     todoWhen: NULLABLE_STRING,
+    objected: { type: 'boolean' },
   },
-  required: ['summary', 'outcome', 'todo', 'todoWhen'],
+  required: ['summary', 'outcome', 'todo', 'todoWhen', 'objected'],
   additionalProperties: false,
 };
 
@@ -74,14 +77,22 @@ function transcriptOf(task: SecretaryTask): string {
     : (task.transcript ?? '');
 }
 
+/** How close to the limit a call has to come to have been ended by it. The goodbye comes a little before. */
+const NEAR_THE_LIMIT_S = 20;
+
 /**
  * Writes the report on a call the secretary placed, in the user's language.
  * Returns null on any failure so the caller can fall back gracefully.
+ * `maxMinutes`: how long a call may take here. One that took that long was not
+ * over, and its reader would wonder why it stops in the middle.
  */
 export async function summarizeCall(
   settings: ClaudeSettings,
   task: SecretaryTask,
+  maxMinutes?: number,
 ): Promise<CallReport | null> {
+  const outOfTime =
+    maxMinutes !== undefined && (task.durationSeconds ?? 0) >= maxMinutes * 60 - NEAR_THE_LIMIT_S;
   const language = LANGUAGE_NAMES[task.summaryLanguage];
   const answer = await askForJson(settings, {
     purpose: 'call report',
@@ -94,21 +105,27 @@ export async function summarizeCall(
     ].join(' '),
     prompt: [
       'What the reader asked the secretary to do:',
-      `<request>${task.goal}</request>`,
+      `<request>${withoutTags(task.goal)}</request>`,
       '',
       `The call was held in ${LANGUAGE_NAMES[task.language]}. In the transcript, the AI assistant is the secretary.`,
       `<transcript>\n${transcriptOf(task)}\n</transcript>`,
+      ...(outOfTime
+        ? [
+            `The secretary had to end this call because it had reached the longest a call may last (${maxMinutes} minutes). If something was left open, tell the reader that this is why.`,
+          ]
+        : []),
       '',
       `Write every text field in ${language}. ${READER_ADDRESS}`,
       '- "summary": two to four short sentences telling the reader what happened and what was agreed. Include every concrete detail they will need later: date, time, place, price, reference number, the name of the person spoken to.',
       '- "outcome": how far the request was met — "achieved", "partially_achieved", "not_achieved", "no_answer" (nobody who could help was reached) or "unknown" (the transcript does not tell).',
       '- "todo": the one thing the reader still has to do themselves (bring a document, call back, pay, turn up), as a short phrase; null if nothing is left for them to do.',
       '- "todoWhen": when that is due, as a short date or time the way it was said in the call; null if no time was mentioned.',
+      '- "objected": true only if the person who was called said that they do not want to be called like this again, or that they object to the use of their data. Turning down the request itself is no objection.',
     ].join('\n'),
   });
 
   if (!answer || typeof answer !== 'object') return null;
-  const { summary, outcome, todo, todoWhen } = answer as Record<string, unknown>;
+  const { summary, outcome, todo, todoWhen, objected } = answer as Record<string, unknown>;
   if (typeof summary !== 'string' || !summary.trim()) return null;
   if (typeof outcome !== 'string' || !OUTCOMES.includes(outcome as CallOutcome)) return null;
   return {
@@ -116,6 +133,7 @@ export async function summarizeCall(
     outcome: outcome as CallOutcome,
     todo: optionalText(todo),
     todoWhen: optionalText(todoWhen),
+    objected: objected === true,
   };
 }
 

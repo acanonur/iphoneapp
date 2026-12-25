@@ -5,12 +5,13 @@ import Fastify, {
   type FastifyRequest,
 } from 'fastify';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CallEngine } from './calls.js';
 import type { ClaudeSettings } from './claude.js';
-import { nextWithinHours, withinHours } from './clock.js';
+import { nextWithinHours, withinHours, zonesOf } from './clock.js';
 import { keyRequired, type Config, type HostedConfig } from './config.js';
-import { TaskStore } from './db.js';
+import { TaskStore, isDiskFull, roomAt } from './db.js';
 import { PRACTICE_NUMBER, isPracticeNumber, refusalFor } from './destinations.js';
 import { computerName, lanUrls } from './discovery.js';
 import {
@@ -33,6 +34,8 @@ import { browserLanguage, legalPage, type LegalPage } from './legal.js';
 import { landingPage, pairPage, statusPage, type StatusItem } from './pairing.js';
 import { preparePhone } from './phone-setup.js';
 import {
+  DISK_ALMOST_FULL,
+  NO_ADDRESSES,
   NO_HOSTING_COMPANY,
   NO_PUBLISHER,
   RETELL_RECORDS,
@@ -69,8 +72,6 @@ import {
 
 declare module 'fastify' {
   interface FastifyRequest {
-    /** The request body exactly as received; only kept for webhook routes. */
-    rawBody?: Buffer | null;
     /**
      * Whose request this is, once it has been let in: the phone's own id on a
      * server of one's own, the account its key belongs to on a server for
@@ -86,9 +87,25 @@ export const API_VERSION = 2;
 const E164_PATTERN = '^\\+[1-9][0-9]{6,14}$';
 const LANGUAGE_ENUM = ['de', 'en', 'tr'];
 /** A finished call carries word-level timestamps; allow room for a long one. */
-const WEBHOOK_BODY_LIMIT = 8 * 1024 * 1024;
+const RETELL_BODY_LIMIT = 8 * 1024 * 1024;
 /** Next to the database: the copy that a hosting service's backup finds whole. */
 const COPY_NAME = 'copy-for-backup.db';
+/** Under this name: the calls whose last words Claude has still to be asked about. */
+const LAST_WORDS_SETTING = 'last_words_open';
+
+/** What somebody wants done takes at least this many characters. */
+const SHORTEST_GOAL = 4;
+/** What somebody puts on their list: a line, not a letter. It is kept for long. */
+const LONGEST_REMINDER = 1_000;
+
+/** What a request may bring along. The longest letter there may be takes about half of it. */
+const BODY_LIMIT = 256 * 1024;
+/** Telnyx and Twilio report in a few hundred characters. */
+const REPORT_LIMIT = 64 * 1024;
+/** Somebody who has begun a request has to finish it. */
+const REQUEST_WITHIN_MS = 30_000;
+/** Less room than this on the disk, and the owner is told. */
+const LITTLE_ROOM = 200 * 1024 * 1024;
 
 const CREATE_TASK_SCHEMA = {
   body: {
@@ -99,7 +116,7 @@ const CREATE_TASK_SCHEMA = {
       kind: { type: 'string', enum: TASK_KINDS },
       // The app stops at 2,000 characters as a person counts them; an accent
       // or an emoji can be several of the units counted here.
-      goal: { type: 'string', minLength: 4, maxLength: 4000 },
+      goal: { type: 'string', minLength: SHORTEST_GOAL, maxLength: 4000 },
       phoneNumber: { type: 'string', pattern: E164_PATTERN },
       language: { type: 'string', enum: LANGUAGE_ENUM },
       summaryLanguage: { type: 'string', enum: LANGUAGE_ENUM },
@@ -176,10 +193,14 @@ export interface AppOptions {
   phoneFetch?: typeof fetch;
   /** Overrides how long a conversation on the phone waits for what (used by tests). */
   relayTimings?: Partial<Timings>;
+  /** Overrides when Claude is asked again about somebody's last words (used by tests). */
+  relayAskAgainMs?: number[];
   /** Receives one plain sentence for each thing a person would want to know happened. */
   announce?: (line: string) => void;
   /** When to ask the phone service for a finished call's summary (used by tests). */
   analysisDelaysMs?: number[];
+  /** When to try again to delete a call at the phone service (used by tests). */
+  cleanupAgainMs?: number[];
   /** Replaces the network layer of the Claude client (used by tests). */
   claudeFetch?: typeof fetch;
   /** The time, for limits that run by the day and the month (used by tests). */
@@ -343,6 +364,8 @@ function momentOf(value: string | undefined): string | null {
 
 export function buildApp(config: Config, options: AppOptions = {}): App {
   const fastify = Fastify({
+    bodyLimit: BODY_LIMIT,
+    requestTimeout: REQUEST_WITHIN_MS,
     logger:
       process.env.NODE_ENV === 'test'
         ? false
@@ -393,6 +416,9 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
   });
 
   const store = new TaskStore(config.dbPath);
+  /** Where a server for everybody keeps its copy, or null if there is none. */
+  const copyPath =
+    config.hosted && config.dbPath !== ':memory:' ? join(dirname(config.dbPath), COPY_NAME) : null;
   const documentDelayMs = options.documentDelayMs ?? 1_500;
   const pendingDocumentTimers = new Set<NodeJS.Timeout>();
 
@@ -427,16 +453,31 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     claude,
     webhookSecret,
     ...(options.analysisDelaysMs ? { analysisDelaysMs: options.analysisDelaysMs } : {}),
+    ...(options.cleanupAgainMs ? { cleanupAgainMs: options.cleanupAgainMs } : {}),
     log: {
       info: (message) => fastify.log.info(forLog(message)),
       warn: (message) => fastify.log.warn(forLog(message)),
       error: (message) => fastify.log.error(forLog(message)),
     },
     onProgress: (task) => tellProgress(task),
+    onObjection: (task) => doNotCallAgain(task),
     onCallOver: (task, seconds) => {
       if (!isPracticeCall(task)) allowance?.callEnded(task, seconds);
     },
   });
+  /**
+   * For what happens by itself, at a moment nobody waits for: if it cannot be
+   * done — the disk is full, say — that is no reason for the server to stop.
+   */
+  function quietly(work: () => void): void {
+    try {
+      work();
+    } catch (error) {
+      fastify.log.error({ err: error }, 'something could not be written down');
+    }
+  }
+  /** What becomes of a call. It goes on whether that can be written down or not. */
+  const update: typeof engine.applyUpdate = (...details) => quietly(() => engine.applyUpdate(...details));
   function tellProgress(task: SecretaryTask): void {
     const line = allowance ? sharedProgressLine(task, allowance) : progressLine(task);
     if (line) announce(line);
@@ -495,17 +536,20 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       baseUrl: () => engine.publicBaseUrl,
       eventsUrl,
       maxCallMinutes: config.maxCallMinutes,
-      update: engine.applyUpdate,
+      update,
       onObjection: (task) => doNotCallAgain(task),
+      rememberLastWords: (taskIds) => store.setSetting(LAST_WORDS_SETTING, taskIds.join(',')),
       // Where whoever was called can read who is behind it.
       about: () => (config.hosted ? new URL(config.publicBaseUrl!).host : null),
       log: (message) => fastify.log.warn(forLog(message)),
+      advise: (message) => announce(`! ${forLog(message)}`),
       ...(options.now ? { now: options.now } : {}),
       ...(options.relayTimings ? { timings: options.relayTimings } : {}),
+      ...(options.relayAskAgainMs ? { askAgainMs: options.relayAskAgainMs } : {}),
     });
     provider = relay;
   } else {
-    mock = new MockProvider(engine.applyUpdate, config.mockPace, options.mockTimings);
+    mock = new MockProvider(update, config.mockPace, options.mockTimings);
     provider = mock;
   }
   /**
@@ -516,7 +560,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
   const callRecord: CallRecord =
     relay || (provider.simulated && config.hosted) ? 'written' : 'recorded';
   /** Acts out the calls that are not dialled: all of them while calls are simulated, else practice calls. */
-  const actor = mock ?? new MockProvider(engine.applyUpdate, config.mockPace, options.mockTimings);
+  const actor = mock ?? new MockProvider(update, config.mockPace, options.mockTimings);
   actor.callRecord = callRecord;
   /** Who places this call, and can end it. */
   const carrierOf = (task: SecretaryTask): CallProvider =>
@@ -530,7 +574,12 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     const door = openRelayDoor(fastify.server, relay, (message) => fastify.log.warn(message));
     fastify.addHook('preClose', async () => door.close());
   }
+  // Whoever was on the line when the server stopped may have said last that they
+  // do not want to be called again. The same goes for those nobody got to ask about.
+  const lastWords = new Set((store.getSetting(LAST_WORDS_SETTING) ?? '').split(',').filter(Boolean));
+  for (const task of store.listActiveCalls()) if (!task.simulated) lastWords.add(task.id);
   engine.recoverAfterRestart();
+  relay?.resume([...lastWords].flatMap((id) => store.get(id) ?? []));
 
   /**
    * Real calls: possible once this says so. Null where there is nothing to
@@ -585,7 +634,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
 
   /** Said on the phone, "never again" holds for everybody who uses this server. */
   function doNotCallAgain(task: SecretaryTask): void {
-    if (!task.phoneNumber) return;
+    if (!task.phoneNumber || store.refusesCalls(task.phoneNumber)) return;
     store.refuseCallsTo(task.phoneNumber, options.now?.());
     const number = config.hosted ? maskedNumber(task.phoneNumber) : task.phoneNumber;
     announce(
@@ -600,6 +649,13 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
    * overrule somebody who says "never again" a second time.
    */
   function liftObjections(): void {
+    // The owner's own phone may say "never again" to try that out, too. It
+    // holds until the server is started the next time.
+    for (const number of config.testNumbers) {
+      if (store.allowCallsTo(number)) {
+        announce(`${config.hosted ? maskedNumber(number) : number} is one of the test numbers and may be called again`);
+      }
+    }
     const done = new Set((store.getSetting('may_call_again') ?? '').split(',').filter(Boolean));
     for (const number of config.mayCallAgain) {
       if (done.has(number)) continue;
@@ -622,6 +678,29 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       const shown = config.hosted ? maskedNumber(number) : number;
       announce(
         `${deleted === 1 ? '1 call' : `${deleted} calls`} with ${shown} deleted (FORGET_NUMBERS). ` +
+          'You can take the number out of the settings again.',
+      );
+    }
+  }
+
+  /**
+   * The same for somebody who uses this server and has written to its owner
+   * instead of tapping "Delete all my data" — because they no longer have the
+   * phone, say. Only they can tell which one they are: the app shows them the
+   * number they go by here.
+   */
+  function forgetUsers(): void {
+    for (const short of config.hosted?.forgetUsers ?? []) {
+      const account = store.accountByShortNumber(short);
+      if (!account) {
+        announce(`! FORGET_USERS: no user of this server goes by ${short}`);
+        continue;
+      }
+      const tasks = store.listAllOf(account);
+      for (const task of tasks) engine.forget(task);
+      store.wipe(account);
+      announce(
+        `Everything ${short} had here was deleted (${tasks.length} tasks, name and settings; FORGET_USERS). ` +
           'You can take the number out of the settings again.',
       );
     }
@@ -650,15 +729,33 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       engine.applyUpdate(taskId, unworkedDocumentResult('reports_off'));
       return;
     }
-    const result = await processDocumentTask(claude, task);
-    allowance?.letterWritten(task.deviceId, result !== null);
-    engine.applyUpdate(taskId, result ?? unworkedDocumentResult('report_failed'));
+    let tokens = 0;
+    try {
+      // Can the answer be kept at all? Asked before anybody pays for it.
+      store.update(taskId, {});
+      const answer = await processDocumentTask(claude, task);
+      tokens = answer.tokens;
+      if (answer.result) {
+        allowance?.letterWritten(tokens);
+        engine.applyUpdate(taskId, answer.result);
+        return;
+      }
+    } catch (error) {
+      fastify.log.error({ err: error }, 'a letter or message could not be worked on');
+    }
+    quietly(() => {
+      allowance?.letterFailed(task.deviceId, tokens);
+      // Left waiting, it would be handed to Claude again at every start.
+      engine.applyUpdate(taskId, unworkedDocumentResult('report_failed'));
+    });
   }
 
   function scheduleDocumentTask(taskId: string, delayMs = documentDelayMs): void {
     const timer = setTimeout(() => {
       pendingDocumentTimers.delete(timer);
-      void runDocumentTask(taskId);
+      runDocumentTask(taskId).catch((error: unknown) => {
+        fastify.log.error({ err: error }, 'a letter or message could not be worked on');
+      });
     }, delayMs);
     timer.unref();
     pendingDocumentTimers.add(timer);
@@ -704,7 +801,9 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       if (!key) {
         return reply.code(401).send({ error: 'This server needs an access key', code: 'key_required' });
       }
-      const account = allowance.recognise(key);
+      // Also somebody who has been shut out has the right to have it all deleted.
+      const deletes = request.method === 'DELETE' && route === '/api/me';
+      const account = allowance.recognise(key, { evenIfBlocked: deletes });
       if (isRefusal(account)) return refuse(reply, account);
       request.owner = account.id;
       return;
@@ -831,6 +930,14 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     }
   }
 
+  function hasLittleRoom(): boolean {
+    try {
+      return copyPath !== null && roomAt(dirname(copyPath)) < LITTLE_ROOM;
+    } catch {
+      return false;
+    }
+  }
+
   /** What the owner of a server for everybody has done, and what is still to do. */
   function statusItems(): StatusItem[] {
     const { publisher, hostingCompany, platform } = config.hosted!;
@@ -876,9 +983,16 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       hostingCompany
         ? { what: 'Hosting company', ok: true, say: 'Named on the privacy page.' }
         : { what: 'Hosting company', ok: false, say: NO_HOSTING_COMPANY },
-      ...(platform
-        ? [{ what: 'Data', ok: disk === null, say: disk ?? 'On a lasting disk: it survives a restart.' }]
+      ...(platform || hasLittleRoom()
+        ? [
+            {
+              what: 'Data',
+              ok: disk === null && !hasLittleRoom(),
+              say: disk ?? (hasLittleRoom() ? DISK_ALMOST_FULL : 'On a lasting disk: it survives a restart.'),
+            },
+          ]
         : []),
+      ...(connectionsUnknown ? [{ what: 'Protection against misuse', ok: false, say: NO_ADDRESSES }] : []),
     ];
   }
 
@@ -895,13 +1009,26 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     fastify.get('/pair', async (_request, reply) => page(reply, pairPage()));
   }
 
+  /** Somebody has been here, and it could not be told from where. */
+  let connectionsUnknown = false;
+  /** On a server for everybody: the internet connection somebody uses, for counting. */
+  function connectionBehind(request: FastifyRequest): string | null {
+    if (!config.hosted) return null;
+    const { addressHeader } = config.hosted;
+    const connection = connectionOf(request.headers, request.socket.remoteAddress, addressHeader);
+    if (connection === null && !connectionsUnknown) {
+      connectionsUnknown = true;
+      announce(`! ${NO_ADDRESSES}`);
+    }
+    return connection;
+  }
+
   // MARK: - Letting a phone in (a server for everybody)
 
   if (allowance) {
-    const { addressHeader } = config.hosted!;
-    fastify.post(DEVICES_ROUTE, async (request, reply) => {
-      const connection = connectionOf(request.headers, request.socket.remoteAddress, addressHeader);
-      const admitted = allowance.admit(connection);
+    // There is nothing to say but "me".
+    fastify.post(DEVICES_ROUTE, { bodyLimit: 1024 }, async (request, reply) => {
+      const admitted = allowance.admit(connectionBehind(request));
       if (isRefusal(admitted)) return refuse(reply, admitted);
       announce(`${shortNumber(admitted.account.id)} is a new user (${allowance.totals().users} so far)`);
       return reply.code(201).send({ key: admitted.key });
@@ -935,6 +1062,10 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       /** Whether the phone company can reach this server (needed for live transcripts). */
       reachable: engine.publicBaseUrl !== null,
       allowedCountryPrefixes: config.allowedCountryPrefixes,
+      /** Said before somebody types a request, not after: from when to when phones may ring… */
+      callingHours: provider.simulated ? null : config.callingHours,
+      /** …and where they may not just now. */
+      closedUntil: closedUntil(),
       maxCallMinutes: config.maxCallMinutes,
       // What all users of a shared server do together is not a user's business.
       maxCallsPerDay: allowance ? 0 : config.maxCallsPerDay,
@@ -942,7 +1073,14 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       /** A number that belongs to nobody: a call to it is acted out, not dialled. */
       practiceNumber: PRACTICE_NUMBER,
       /** What this user has had this month, and may have. */
-      ...(allowance ? { usage: allowance.usage(deviceId), keepDays: config.hosted!.keepDays } : {}),
+      ...(allowance
+        ? {
+            usage: allowance.usage(deviceId),
+            keepDays: config.hosted!.keepDays,
+            /** What the owner has to be told by whoever writes to them about their data. */
+            userNumber: shortNumber(deviceId),
+          }
+        : {}),
       /** Tasks, and everything else of this owner, can be deleted from the app. */
       canDelete: true,
       /** Other addresses this server answers on; the app keeps them as fallbacks. */
@@ -1043,6 +1181,19 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     error: 'Calls cannot be placed yet: the phone service is not set up',
   };
 
+  /** Whose requests for a call Claude is reading right now, and how many of each. */
+  const beingChecked = new Map<string, number>();
+  async function whileChecked<T>(owner: string, check: Promise<T>): Promise<T> {
+    beingChecked.set(owner, (beingChecked.get(owner) ?? 0) + 1);
+    try {
+      return await check;
+    } finally {
+      const left = (beingChecked.get(owner) ?? 1) - 1;
+      if (left > 0) beingChecked.set(owner, left);
+      else beingChecked.delete(owner);
+    }
+  }
+
   /**
    * Why a call is not placed on a server for everybody, or null if it may be:
    * whether calls can be placed at all, whether there is one left for this
@@ -1052,20 +1203,17 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
   async function refuseSharedCall(
     owner: string,
     number: string,
+    connection: string | null,
     request: Pick<SecretaryTask, 'goal' | 'userName' | 'language'>,
   ): Promise<Refusal | null> {
     if (!allowance) return null;
-    if (provider.simulated) {
-      const refused = allowance.refuseCall(owner, number);
-      if (!refused) allowance.tries(owner);
-      return refused;
-    }
-    if (!claude || (phone && !phone.ready)) return NOT_READY;
-    const refused = allowance.refuseCall(owner, number);
+    if (!provider.simulated && (!claude || (phone && !phone.ready))) return NOT_READY;
+    const refused = allowance.refuseCall(owner, number, { connection });
     if (refused) return refused;
     // Counted before the check, which costs something too.
-    allowance.tries(owner);
-    const verdict = await screenCall(claude, request);
+    allowance.tries(owner, number, connection);
+    if (provider.simulated || !claude) return null;
+    const verdict = await whileChecked(owner, screenCall(claude, request));
     if (verdict === 'emergency') {
       return { status: 400, code: 'emergency', error: 'This sounds like an emergency' };
     }
@@ -1073,13 +1221,26 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       announce(`${shortNumber(owner)} asked for a call that is not made from here`);
       return { status: 400, code: 'request_not_allowed', error: 'This call is not made' };
     }
-    if (verdict === 'unavailable') {
+    if (verdict === 'unavailable' || verdict === 'away') {
+      if (verdict === 'away') allowance.tryGivenBack(owner, number, connection);
       announce(
         '! A request could not be checked, so its call was not placed. If this keeps happening: check credit and limits at platform.claude.com → Billing.',
       );
       return { status: 503, code: 'check_failed', error: 'The request could not be checked' };
     }
     return null;
+  }
+
+  /** Where no phone may ring at this hour, by the prefix of the numbers there: from when on it may again. */
+  function closedUntil(): Record<string, string> {
+    const hours = config.callingHours;
+    if (!hours || provider.simulated) return {};
+    const now = options.now?.() ?? new Date();
+    return Object.fromEntries(
+      config.allowedCountryPrefixes
+        .filter((prefix) => !withinHours(prefix, hours, now))
+        .map((prefix) => [prefix, nextWithinHours(prefix, hours, now).toISOString()]),
+    );
   }
 
   /** Why this number is not rung for this name, whoever asks, or null if it may be. */
@@ -1117,9 +1278,13 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         error: 'Whoever has this number has asked not to be called by this server again',
       };
     }
+    if (relay?.isAsking(number)) {
+      // They may have asked for just that a moment ago. It is being looked at.
+      return { status: 503, code: 'check_failed', error: 'What was said last at this number is still being looked at' };
+    }
     const now = options.now?.() ?? new Date();
     const hours = config.callingHours;
-    if (hours && !withinHours(number, hours, now)) {
+    if (hours && !config.testNumbers.includes(number) && !withinHours(number, hours, now)) {
       return {
         status: 400,
         code: 'outside_hours',
@@ -1151,7 +1316,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     const deviceId = request.owner;
     const body = request.body;
     const kind = body.kind ?? defaultKind;
-    const goal = body.goal.trim();
+    const goal = kind === 'reminder' ? body.goal.trim().slice(0, LONGEST_REMINDER) : body.goal.trim();
     const userName = cleanText(body.userName);
     const language = body.language ?? 'de';
     /** Only what is written needs a text to go by. */
@@ -1160,8 +1325,14 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     /** Rings nobody, so none of the rules for real calls apply. */
     const practice = kind === 'call' && isPracticeNumber(body.phoneNumber ?? null);
 
+    // Spaces are no request: somebody would be rung about nothing.
+    if (goal.length < SHORTEST_GOAL) {
+      return reply.code(400).send({ error: 'The request is too short', code: 'invalid_request' });
+    }
+
     const full = allowance?.refuseTask(deviceId);
     if (full) return refuse(reply, full);
+    const connection = connectionBehind(request);
 
     if (kind === 'call') {
       const number = body.phoneNumber;
@@ -1176,7 +1347,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         allowance?.practiceStarts(deviceId);
       } else if (allowance) {
         const refused =
-          (await refuseSharedCall(deviceId, number, { goal, userName, language })) ??
+          (await refuseSharedCall(deviceId, number, connection, { goal, userName, language })) ??
           // Checking took a moment, and another request of the same user may
           // have come in meanwhile. From here on nothing can come between
           // this look and the call being written down.
@@ -1196,7 +1367,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         });
       }
     } else if (written) {
-      const refused = allowance?.refuseLetter(deviceId);
+      const refused = allowance?.refuseLetter(deviceId, connection);
       if (refused) return refuse(reply, refused);
     }
 
@@ -1216,7 +1387,9 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       dueAt: kind === 'followup' ? momentOf(body.dueAt) : null,
     });
     store.create(task);
-    if (task.kind === 'call' && !practice) allowance?.callStarts(deviceId, task.phoneNumber!);
+    if (task.kind === 'call' && !practice) allowance?.callStarts(task);
+    // Without Claude nobody will work on it, and nothing has to be paid.
+    if (written && claude) allowance?.letterTaken(deviceId, connection);
 
     // A reminder is just a note the app asked us to keep; it is already done.
     if (kind === 'reminder') {
@@ -1288,6 +1461,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       // end while the request for it is still waiting. What came of it has
       // been recorded; it is not this failure's to overwrite.
       if (now?.providerCallId) return reply.code(201).send(now);
+      if (!practice) allowance?.callNotPlaced(task);
       const updated = store.update(task.id, {
         status: 'failed',
         // Hung up before there was a call: that, not the phone service, is
@@ -1362,20 +1536,34 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     code: 'call_running',
   };
 
+  /** Deleting needs a little room, too. On a full disk, the copy makes way for it. */
+  function makingRoom(work: () => void): void {
+    try {
+      work();
+    } catch (error) {
+      if (!isDiskFull(error) || !copyPath) throw error;
+      rmSync(copyPath, { force: true });
+      work();
+    }
+  }
+
   /** One task: what was asked for, what was said, the report. For good. */
   fastify.delete<{ Params: { id: string } }>('/api/tasks/:id', async (request, reply) => {
     const task = ownTask(request);
     if (!task) return reply.code(404).send({ error: 'Not found', code: 'not_found' });
     if (CallEngine.isActive(task)) return reply.code(409).send(STILL_RUNNING);
     engine.forget(task);
-    store.deleteTask(task.id);
+    makingRoom(() => store.deleteTask(task.id));
     return reply.code(204).send();
   });
 
   /** Everything this owner has here: tasks, conversations, reports, name, settings. */
   fastify.delete('/api/me', async (request, reply) => {
     const owner = request.owner;
-    if (store.countActiveCalls(owner) > 0) return reply.code(409).send(STILL_RUNNING);
+    // Also while Claude is still reading the request for one: it would be placed after this.
+    if (store.countActiveCalls(owner) > 0 || beingChecked.has(owner)) {
+      return reply.code(409).send(STILL_RUNNING);
+    }
     // On a server of one's own, the phone company may answer in the owner's
     // name. That goes first: if it cannot be ended now, nothing has been
     // deleted yet, and it can be tried again.
@@ -1398,7 +1586,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     const tasks = store.listAllOf(owner);
     if (tasks.some((task) => CallEngine.isActive(task))) return reply.code(409).send(STILL_RUNNING);
     for (const task of tasks) engine.forget(task);
-    store.wipe(owner);
+    makingRoom(() => store.wipe(owner, { stays: allowance?.isBlocked(owner) ?? false }));
     announce(
       allowance
         ? `${shortNumber(owner)} deleted everything they had here`
@@ -1463,42 +1651,32 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
   // MARK: - Webhooks from the voice provider
 
   /**
-   * An encapsulated scope: only here is the raw request body kept (the
-   * signature is computed over the exact bytes) and the size limit raised.
+   * An encapsulated scope: only here is a body left as it came, because a
+   * signature is about its exact bytes. Nothing in it is looked at before it
+   * is sure who has sent it.
    */
   void fastify.register(async (scope) => {
-    scope.decorateRequest('rawBody', null);
-    const parseJson = scope.getDefaultJsonParser('error', 'error');
-    scope.addContentTypeParser(
-      'application/json',
-      { parseAs: 'buffer', bodyLimit: WEBHOOK_BODY_LIMIT },
-      (request, body, done) => {
-        const raw = body as Buffer;
-        request.rawBody = raw;
-        parseJson(request, raw.toString('utf8'), done);
-      },
-    );
-
-    /** Why a delivery was turned away, or null if it may come in. */
-    function refusal(request: FastifyRequest, token: string | undefined): string | null {
-      const tokenOk = token !== undefined && safeEqual(token, webhookSecret);
-      if (config.provider === 'retell' && config.retell?.verifySignature) {
-        // Retell signs every delivery with the API key. A secret in the
-        // address, when present, must match as well.
-        if (token !== undefined && !tokenOk) return 'the secret in its address is not this server’s';
-        const signed =
-          request.rawBody != null &&
-          verifyRetellSignature(
-            request.rawBody,
-            config.retell.webhookKey,
-            request.headers['x-retell-signature'],
-          );
-        return signed ? null : wrongSignature('retell');
-      }
-      // No signature to check (the simulator, or checking switched off): the
-      // secret in the address is the only thing standing in the way.
-      return tokenOk ? null : 'the secret in its address is not this server’s';
+    for (const type of ['application/json', 'application/x-www-form-urlencoded']) {
+      scope.addContentTypeParser(type, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
     }
+    const bytesOf = (request: FastifyRequest) =>
+      Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+
+    /** Retell signs what it sends. Then its address may do without the secret, on a server of one's own. */
+    const signatures = config.provider === 'retell' && config.retell?.verifySignature === true;
+
+    // Somebody who does not know the secret in the address is turned away
+    // before anything they send is read: it could be megabytes, again and again.
+    scope.addHook('onRequest', async (request, reply) => {
+      const { token } = request.params as { token?: string };
+      const known =
+        token === undefined
+          ? signatures && typeof request.headers['x-retell-signature'] === 'string'
+          : safeEqual(token, webhookSecret);
+      if (known) return;
+      noteRefusal('the secret in its address is not this server’s');
+      return reply.code(401).send({ error: 'Webhook not authorised' });
+    });
 
     // Said once a minute at most: a refused delivery means live transcripts
     // and answered calls are not arriving, and the owner has to be able to
@@ -1511,89 +1689,105 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       announce(`A message from the phone service was refused: ${reason}.`);
     }
 
-    async function receive(
-      request: FastifyRequest<{ Params: { token?: string }; Body: RetellWebhookBody }>,
-      reply: FastifyReply,
-    ) {
-      const refused = refusal(request, request.params.token);
-      if (refused) {
-        noteRefusal(refused);
+    // What Telnyx and Twilio report: picked up, or over, and why. The secret
+    // in the address keeps strangers out, the signature whoever has come to
+    // know the address.
+    if (line && relay) {
+      const [phoneLine, calls] = [line, relay];
+      scope.post(
+        `/webhooks/${phoneLine.name}/:token`,
+        { bodyLimit: REPORT_LIMIT },
+        async (request, reply) => {
+          const report = phoneLine.read({
+            // As the company was given it: its signature covers the address.
+            url: `${engine.publicBaseUrl ?? ''}${request.raw.url ?? ''}`,
+            headers: request.headers,
+            body: bytesOf(request),
+          });
+          if (report === 'not_authentic') {
+            noteRefusal(wrongSignature(phoneLine.name));
+            return reply.code(401).send({ error: 'Webhook not authorised' });
+          }
+          if (report) calls.event(report.callId, report.taskId, report.event);
+          return reply.code(204).send();
+        },
+      );
+      return;
+    }
+
+    // Retell, and the simulator. A server that calls through somebody else
+    // has no such door: what comes in here is not signed there.
+    const parseJson = scope.getDefaultJsonParser('error', 'error');
+    const readJson = (request: FastifyRequest) =>
+      new Promise<RetellWebhookBody>((resolve, reject) =>
+        parseJson(request, bytesOf(request).toString('utf8'), (error, body) =>
+          error ? reject(error) : resolve(body as RetellWebhookBody),
+        ),
+      );
+
+    async function receive(request: FastifyRequest, reply: FastifyReply) {
+      const signed =
+        !signatures ||
+        verifyRetellSignature(
+          bytesOf(request),
+          config.retell!.webhookKey,
+          request.headers['x-retell-signature'],
+        );
+      if (!signed) {
+        noteRefusal(wrongSignature('retell'));
         return reply.code(401).send({ error: 'Webhook not authorised' });
       }
       // Answer at once: the provider waits ten seconds at most, and the slow
       // part (writing the report) runs in the background.
-      return engine.handleWebhook(request.body);
+      return engine.handleWebhook(await readJson(request));
     }
 
-    scope.post<{ Params: { token?: string }; Body: RetellWebhookBody }>(
-      '/webhooks/retell',
-      receive,
-    );
-    scope.post<{ Params: { token?: string }; Body: RetellWebhookBody }>(
-      '/webhooks/retell/:token',
-      receive,
-    );
-
-    // What Telnyx and Twilio report: picked up, or over, and why.
-    if (!line || !relay) return;
-    const [phoneLine, calls] = [line, relay];
-    scope.addContentTypeParser(
-      'application/x-www-form-urlencoded',
-      { parseAs: 'buffer', bodyLimit: WEBHOOK_BODY_LIMIT },
-      (request, body, done) => {
-        request.rawBody = body as Buffer;
-        done(null, null);
-      },
-    );
-    scope.post<{ Params: { token: string } }>(
-      `/webhooks/${phoneLine.name}/:token`,
-      async (request, reply) => {
-        // The secret in the address keeps strangers out, the signature
-        // whoever has come to know the address.
-        const known = safeEqual(request.params.token, webhookSecret);
-        const report = known
-          ? phoneLine.read({
-              // As the company was given it: its signature covers the address.
-              url: `${engine.publicBaseUrl ?? ''}${request.raw.url ?? ''}`,
-              headers: request.headers,
-              body: request.rawBody ?? Buffer.alloc(0),
-            })
-          : 'not_authentic';
-        if (report === 'not_authentic') {
-          noteRefusal(
-            known ? wrongSignature(phoneLine.name) : 'the secret in its address is not this server’s',
-          );
-          return reply.code(401).send({ error: 'Webhook not authorised' });
-        }
-        if (report) calls.event(report.callId, report.taskId, report.event);
-        return reply.code(204).send();
-      },
-    );
+    const large = { bodyLimit: RETELL_BODY_LIMIT };
+    scope.post('/webhooks/retell/:token', large, receive);
+    if (!config.hosted) scope.post('/webhooks/retell', large, receive);
   });
 
   /** Deletes what has been here long enough: at every start, and a few times a day. */
   function tidyUp(): void {
-    if (!allowance) {
-      store.forgetTheOld();
-      return;
-    }
-    const deleted = allowance.cleanUp();
-    if (deleted > 0) announce(`${deleted} old tasks were deleted (kept for ${config.hosted!.keepDays} days)`);
-    if (config.dbPath === ':memory:') return;
+    quietly(() =>
+      makingRoom(() => {
+        if (!allowance) {
+          store.forgetTheOld();
+          return;
+        }
+        const deleted = allowance.cleanUp();
+        if (deleted > 0) announce(`${deleted} old tasks were deleted (kept for ${config.hosted!.keepDays} days)`);
+      }),
+    );
+    if (!copyPath) return;
     try {
-      store.writeCopy(join(dirname(config.dbPath), COPY_NAME));
+      store.writeCopy(copyPath);
     } catch (error) {
       announce(`! No copy of the data could be written (${describeError(error)}). Is the disk full?`);
     }
+    if (hasLittleRoom()) announce(`! ${DISK_ALMOST_FULL}`);
   }
   const tidying = setInterval(tidyUp, 6 * 3_600_000);
   tidying.unref();
+  const forgetting = setInterval(() => allowance?.forgetYesterday(), 60_000);
+  forgetting.unref();
+
+  /** Whoever allows calls to a country also promises to let its people sleep. */
+  function warnAboutUnknownClocks(): void {
+    if (!service || !config.callingHours) return;
+    const unknown = config.allowedCountryPrefixes.filter((prefix) => zonesOf(prefix).length === 0);
+    if (unknown.length === 0) return;
+    announce(
+      `! This server does not know what time it is in ${unknown.join(', ')}: CALLING_HOURS does not hold there, and somebody may be rung at night.`,
+    );
+  }
 
   // Document tasks whose timer was lost in a restart would stay queued forever.
   fastify.addHook('onReady', async () => {
     // First: what is deleted here must not be in the copy that follows.
-    forgetNumbers();
+    for (const forget of [forgetNumbers, forgetUsers]) quietly(() => makingRoom(forget));
     tidyUp();
+    warnAboutUnknownClocks();
     for (const deviceTask of store.listQueuedDocuments()) {
       scheduleDocumentTask(deviceTask.id, 0);
     }
@@ -1601,6 +1795,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
 
   fastify.addHook('onClose', async () => {
     clearInterval(tidying);
+    clearInterval(forgetting);
     actor.stop();
     engine.stop();
     for (const timer of pendingDocumentTimers) clearTimeout(timer);
