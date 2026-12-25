@@ -1,4 +1,6 @@
+import type { CallingHours } from './clock.js';
 import { DEFAULT_BLOCKED_PREFIXES, asPrefix } from './destinations.js';
+import type { PhoneService } from './phone-state.js';
 import type { Language } from './types.js';
 
 export interface RetellConfig {
@@ -28,6 +30,40 @@ export interface RetellConfig {
   deleteAfterCall: boolean;
 }
 
+/** The voice per language, in the phone service's own names. Without one, a good one is used. */
+export type Voices = Partial<Record<Language, string>>;
+
+export interface TelnyxConfig {
+  apiKey: string;
+  /** Shows which reports really come from Telnyx. */
+  publicKey: string;
+  /** Voice application and number. Empty: found or made by the server (providers/telnyx.ts). */
+  connectionId: string;
+  fromNumber: string;
+  voices: Voices;
+}
+
+export interface TwilioConfig {
+  accountSid: string;
+  /** Opens the account, and shows which reports really come from Twilio. */
+  authToken: string;
+  /** Empty: the number of the account. */
+  fromNumber: string;
+  voices: Voices;
+}
+
+/** Who answers for a server for everybody: printed on its imprint and privacy page. */
+export interface Publisher {
+  name: string;
+  /** Lines separated by commas. */
+  address: string;
+  email: string;
+  /** Further lines for the imprint: "Phone: …", "VAT ID: …". */
+  more: string[];
+  /** Contact of the data protection officer, one line; null: none named. */
+  privacyOfficer: string | null;
+}
+
 /**
  * One server for everybody who uses the app, run by the person who publishes
  * it (HOSTED=true). Users then set up nothing: the app brings the address
@@ -52,6 +88,10 @@ export interface HostedConfig {
   keepDays: number;
   /** Users the owner has shut out, by the short number the log shows for them. */
   blockedUsers: string[];
+  /** Null while name, address or e-mail are missing. */
+  publisher: Publisher | null;
+  /** The hosting company, as the privacy page names it: "Name, place". */
+  hostingCompany: string | null;
   /**
    * The header in which the hosting service says who is asking. Only one the
    * service writes itself is of use: anything else, a caller can make up.
@@ -63,7 +103,7 @@ export interface Config {
   port: number;
   host: string;
   dbPath: string;
-  provider: 'mock' | 'retell';
+  provider: 'mock' | PhoneService;
   /**
    * The access key the app must send. Null means "make one up on first start
    * and keep it in the database" — nobody has to invent a secret.
@@ -83,13 +123,22 @@ export interface Config {
   blockedPrefixes: string[];
   /** Ranges the owner refuses in addition (BLOCKED_NUMBER_PREFIXES). */
   alwaysBlockedPrefixes: string[];
+  /** Numbers that asked not to be called, and have changed their mind (MAY_CALL_AGAIN). */
+  mayCallAgain: string[];
   /** Real outbound calls allowed per rolling 24 hours. 0 switches the cap off. */
   maxCallsPerDay: number;
   /** Hard time limit for one call. */
   maxCallMinutes: number;
+  /** When phones may ring, by the clock of the place that is called. Null: at any time. */
+  callingHours: CallingHours | null;
   retell: RetellConfig | null;
+  telnyx: TelnyxConfig | null;
+  twilio: TwilioConfig | null;
   anthropicApiKey: string | null;
+  /** Writes reports, letters, messages and forms, and checks requests. */
   anthropicModel: string;
+  /** Holds the conversation where the phone service leaves that to this server. */
+  anthropicLiveModel: string;
   /** Speed of the simulated call: 1 is real time, 0.1 is ten times faster. */
   mockPace: number;
   /** Announce the server on the local network so the app can find it. */
@@ -147,6 +196,56 @@ function secret(value: string | undefined): string | null {
   return !trimmed || /^(-+|none|leer|yok)$/i.test(trimmed) ? null : trimmed;
 }
 
+/** "a | b" → ["a", "b"]. */
+function parts(value: string | undefined, separator: string): string[] {
+  return (value ?? '')
+    .split(separator)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** Numbers, or beginnings of numbers, however somebody writes them. */
+function numbers(value: string | undefined): string[] {
+  return parts(value, ',')
+    .map(asPrefix)
+    .filter((number): number is string => number !== null);
+}
+
+function loadPublisher(env: NodeJS.ProcessEnv): Publisher | null {
+  const name = secret(env.PUBLISHER_NAME);
+  const address = secret(env.PUBLISHER_ADDRESS);
+  const email = secret(env.PUBLISHER_EMAIL);
+  // Half an imprint is none: nobody could write to "Berlin".
+  if (!name || !address || !email) return null;
+  return {
+    name,
+    address,
+    email,
+    more: parts(env.PUBLISHER_MORE, '|'),
+    privacyOfficer: secret(env.PRIVACY_OFFICER),
+  };
+}
+
+/**
+ * "8-21": from eight in the morning until nine in the evening. On a server for
+ * everybody that is the rule; at home, whoever has a call placed looks at the
+ * clock themselves.
+ */
+function loadCallingHours(value: string | undefined, hosted: boolean): CallingHours | null {
+  const written = value?.trim().toLowerCase();
+  if (!written) return hosted ? { from: 8, until: 21 } : null;
+  if (['none', 'off', 'always', '-', '0-24'].includes(written)) return null;
+  const match = /^(\d{1,2})(?::00)?\s*[-–]\s*(\d{1,2})(?::00)?$/.exec(written);
+  const from = Number(match?.[1]);
+  const until = Number(match?.[2]);
+  if (!match || from >= until || until > 24) {
+    throw new Error(
+      `CALLING_HOURS=${value} cannot be read. Write two full hours with a dash between them, for example CALLING_HOURS=8-21`,
+    );
+  }
+  return { from, until };
+}
+
 /** The numbers of a shared server, all of them ceilings. */
 function loadHosted(env: NodeJS.ProcessEnv): HostedConfig {
   const whole = (value: string | undefined, fallback: number) =>
@@ -157,18 +256,34 @@ function loadHosted(env: NodeJS.ProcessEnv): HostedConfig {
     minutesPerMonth: whole(env.TOTAL_MINUTES_PER_MONTH, 200),
     lettersPerMonth: whole(env.TOTAL_LETTERS_PER_MONTH, 300),
     newUsersPerDay: whole(env.NEW_USERS_PER_DAY, 200),
-    keepDays: Math.max(1, whole(env.KEEP_DAYS, 90)),
-    blockedUsers: (env.BLOCKED_USERS ?? '')
-      .split(',')
-      .map((entry) => entry.trim().toLowerCase())
+    keepDays: Math.max(1, whole(env.KEEP_DAYS, 30)),
+    blockedUsers: parts(env.BLOCKED_USERS, ',')
+      .map((entry) => entry.toLowerCase())
       .filter((entry) => /^[0-9a-f]{8}$/.test(entry)),
-    // Everything that reaches a service on Render passes Cloudflare first,
-    // which writes the visitor's address into this header itself. The usual
-    // X-Forwarded-For is only added to there, so a caller can start it off
-    // with an address of their choosing.
-    addressHeader:
-      env.CLIENT_ADDRESS_HEADER?.trim().toLowerCase() || (env.RENDER ? 'cf-connecting-ip' : null),
+    publisher: loadPublisher(env),
+    hostingCompany: secret(env.HOSTING_COMPANY),
+    addressHeader: env.CLIENT_ADDRESS_HEADER?.trim().toLowerCase() || knownAddressHeader(env),
   };
+}
+
+/** The header of the hosting services this server knows. */
+function knownAddressHeader(env: NodeJS.ProcessEnv): string | null {
+  // Sliplane replaces whatever a caller writes there by the caller's address.
+  if (env.SLIPLANE_DOMAIN) return 'x-forwarded-for';
+  // Everything that reaches a service on Render passes Cloudflare first,
+  // which writes the visitor's address into this header itself. The usual
+  // X-Forwarded-For is only added to there, so a caller can start it off
+  // with an address of their choosing.
+  if (env.RENDER) return 'cf-connecting-ip';
+  return null;
+}
+
+/** The address a hosting service tells its services, so that nobody has to type it. */
+function hostedAddress(env: NodeJS.ProcessEnv): string | null {
+  if (env.SLIPLANE_DOMAIN?.trim()) {
+    return cleanUrl(`https://${env.SLIPLANE_DOMAIN.trim().replace(/^https?:\/\//, '')}`);
+  }
+  return cleanUrl(env.RENDER_EXTERNAL_URL);
 }
 
 /** A shared server the app can rely on: always at the same, encrypted address. */
@@ -191,21 +306,98 @@ function checkHosted(env: NodeJS.ProcessEnv, publicBaseUrl: string | null): void
   }
 }
 
+const PROVIDERS = ['mock', 'retell', 'telnyx', 'twilio'] as const;
+
+/**
+ * Who places the calls. On a server of one's own that is said in
+ * CALL_PROVIDER. On a shared one, the key alone switches real calls on; the
+ * rest — the voice agent, the number — it finds or makes itself.
+ */
+function chooseProvider(env: NodeJS.ProcessEnv, hosted: boolean): Config['provider'] {
+  const said = secret(env.CALL_PROVIDER)?.toLowerCase();
+  if (said) {
+    const known = PROVIDERS.find((provider) => provider === said);
+    if (!known) {
+      throw new Error(
+        `CALL_PROVIDER=${env.CALL_PROVIDER} is not known. It can be ${PROVIDERS.slice(0, -1).join(', ')} or ${PROVIDERS.at(-1)}.`,
+      );
+    }
+    return known;
+  }
+  if (!hosted) return 'mock';
+  const withKey: PhoneService[] = [];
+  if (secret(env.RETELL_API_KEY)) withKey.push('retell');
+  if (secret(env.TELNYX_API_KEY)) withKey.push('telnyx');
+  if (secret(env.TWILIO_ACCOUNT_SID) && secret(env.TWILIO_AUTH_TOKEN)) withKey.push('twilio');
+  if (withKey.length > 1) {
+    throw new Error(
+      `There are keys for several phone services (${withKey.join(', ')}). Say which one is to place the calls, for example CALL_PROVIDER=${withKey[0]}`,
+    );
+  }
+  return withKey[0] ?? 'mock';
+}
+
+function loadVoices(env: NodeJS.ProcessEnv): Voices {
+  return {
+    de: secret(env.VOICE_DE) ?? undefined,
+    en: secret(env.VOICE_EN) ?? undefined,
+    tr: secret(env.VOICE_TR) ?? undefined,
+  };
+}
+
+/** What the services need whose calls are held by Claude, on this server. */
+function checkRelay(env: NodeJS.ProcessEnv, provider: PhoneService, publicBaseUrl: string | null): void {
+  if (!secret(env.ANTHROPIC_API_KEY)) {
+    throw new Error(
+      `CALL_PROVIDER=${provider} needs ANTHROPIC_API_KEY: with this phone service, it is Claude who talks on the phone.`,
+    );
+  }
+  if (!publicBaseUrl?.startsWith('https://') && !flag(env.TUNNEL, false)) {
+    throw new Error(
+      `CALL_PROVIDER=${provider} needs a server that can be reached from the internet: set PUBLIC_BASE_URL=https://…, or start it with "npm run start:public".`,
+    );
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const hosted = flag(env.HOSTED, false) ? loadHosted(env) : null;
-  const publicBaseUrl =
-    cleanUrl(env.PUBLIC_BASE_URL) ??
-    // Render tells a service its own address, so nobody has to type it.
-    (hosted ? cleanUrl(env.RENDER_EXTERNAL_URL) : null);
+  const publicBaseUrl = cleanUrl(env.PUBLIC_BASE_URL) ?? (hosted ? hostedAddress(env) : null);
   if (hosted) checkHosted(env, publicBaseUrl);
 
-  // On a shared server the key alone switches real calls on; the rest — the
-  // voice agent, the number — it finds or makes itself (see phone-setup.ts).
-  const provider =
-    env.CALL_PROVIDER === 'retell' ||
-    (hosted && env.CALL_PROVIDER !== 'mock' && secret(env.RETELL_API_KEY))
-      ? 'retell'
-      : 'mock';
+  const provider = chooseProvider(env, hosted !== null);
+  // On a shared server, a missing key is said on its status page instead:
+  // whoever set it up looks there, and letters work without calls.
+  if (!hosted && (provider === 'telnyx' || provider === 'twilio')) {
+    checkRelay(env, provider, publicBaseUrl);
+  }
+
+  let telnyx: TelnyxConfig | null = null;
+  if (provider === 'telnyx') {
+    const apiKey = secret(env.TELNYX_API_KEY);
+    if (!apiKey) throw new Error('CALL_PROVIDER=telnyx needs the key of your Telnyx account in TELNYX_API_KEY');
+    telnyx = {
+      apiKey,
+      publicKey: secret(env.TELNYX_PUBLIC_KEY) ?? '',
+      connectionId: secret(env.TELNYX_CONNECTION_ID) ?? '',
+      fromNumber: asPrefix(env.TELNYX_FROM_NUMBER ?? '') ?? '',
+      voices: loadVoices(env),
+    };
+  }
+
+  let twilio: TwilioConfig | null = null;
+  if (provider === 'twilio') {
+    const accountSid = secret(env.TWILIO_ACCOUNT_SID);
+    const authToken = secret(env.TWILIO_AUTH_TOKEN);
+    if (!accountSid || !authToken) {
+      throw new Error('CALL_PROVIDER=twilio needs TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN of your Twilio account');
+    }
+    twilio = {
+      accountSid,
+      authToken,
+      fromNumber: asPrefix(env.TWILIO_FROM_NUMBER ?? '') ?? '',
+      voices: loadVoices(env),
+    };
+  }
 
   let retell: RetellConfig | null = null;
   if (provider === 'retell') {
@@ -256,23 +448,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webhookSecret: env.WEBHOOK_SECRET?.trim() || null,
     publicBaseUrl,
     hosted,
-    allowedCountryPrefixes: (env.ALLOWED_COUNTRY_PREFIXES ?? '+49,+90,+44,+1')
-      .split(',')
-      .map((p) => p.trim())
-      .filter(Boolean),
+    allowedCountryPrefixes: parts(
+      // Real calls of strangers go to Germany only, until whoever pays for
+      // them says otherwise: a minute to a Turkish mobile costs many times as much.
+      env.ALLOWED_COUNTRY_PREFIXES || (hosted && provider !== 'mock' ? '+49' : '+49,+90,+44,+1'),
+      ',',
+    ),
     // The built-in list stays whatever is set: a list copied half would
     // otherwise unblock the emergency numbers without anyone noticing.
     blockedPrefixes: DEFAULT_BLOCKED_PREFIXES,
     // What the owner refuses on top of it — always, whatever else is allowed.
-    alwaysBlockedPrefixes: (env.BLOCKED_NUMBER_PREFIXES ?? '')
-      .split(',')
-      .map(asPrefix)
-      .filter((prefix): prefix is string => prefix !== null),
+    alwaysBlockedPrefixes: numbers(env.BLOCKED_NUMBER_PREFIXES),
+    mayCallAgain: numbers(env.MAY_CALL_AGAIN),
     maxCallsPerDay: Math.floor(positiveNumber(env.MAX_CALLS_PER_DAY, 20)),
     maxCallMinutes: Math.min(120, Math.max(1, positiveNumber(env.MAX_CALL_MINUTES, 10))),
+    callingHours: loadCallingHours(env.CALLING_HOURS, hosted !== null),
     retell,
+    telnyx,
+    twilio,
     anthropicApiKey: secret(env.ANTHROPIC_API_KEY),
     anthropicModel: env.ANTHROPIC_MODEL?.trim() || 'claude-opus-5-5',
+    anthropicLiveModel: env.ANTHROPIC_LIVE_MODEL?.trim() || 'claude-sonnet-5-5',
     mockPace: positiveNumber(env.MOCK_PACE, 1),
     // Nobody looks for a server for everybody on their own Wi-Fi.
     advertise: hosted ? false : flag(env.ADVERTISE, true),
@@ -293,7 +489,7 @@ export function keyRequired(config: Config): boolean {
   if (config.requireKey === 'always') return true;
   if (config.requireKey === 'never') return false;
   return (
-    config.provider === 'retell' ||
+    config.provider !== 'mock' ||
     config.anthropicApiKey !== null ||
     config.publicBaseUrl !== null ||
     config.tunnel

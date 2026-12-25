@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Language, Profile, SecretaryTask, TranscriptLine } from './types.js';
 
@@ -264,6 +264,10 @@ export class TaskStore {
       CREATE TABLE IF NOT EXISTS deleted_calls (
         provider_call_id TEXT PRIMARY KEY,
         deleted_on TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS do_not_call (
+        number TEXT PRIMARY KEY,
+        since TEXT NOT NULL
       );
     `);
     // Added after the table first shipped: an existing database gains the column.
@@ -590,6 +594,48 @@ export class TaskStore {
       .prepare("DELETE FROM counters WHERE account = '' AND length(period) = 10 AND period < ?")
       .run(monthAgo);
     this.db.prepare('DELETE FROM deleted_calls WHERE deleted_on < ?').run(monthAgo);
+  }
+
+  // MARK: People who do not want to be called
+
+  /**
+   * Somebody does not want to be called from here again. Kept: their number
+   * and the day, and not who had them called. Holds for everybody who uses
+   * this server, and is not touched by anything a user deletes.
+   */
+  refuseCallsTo(number: string, now = new Date()): void {
+    if (this.closed) return;
+    this.db
+      .prepare('INSERT OR IGNORE INTO do_not_call (number, since) VALUES (?, ?)')
+      .run(number, dayOf(now));
+  }
+
+  refusesCalls(number: string): boolean {
+    if (this.closed) return false;
+    return this.db.prepare('SELECT 1 AS found FROM do_not_call WHERE number = ?').get(number) !== undefined;
+  }
+
+  /** They have changed their mind. Whether they were on the list at all. */
+  allowCallsTo(number: string): boolean {
+    if (this.closed) return false;
+    return this.db.prepare('DELETE FROM do_not_call WHERE number = ?').run(number).changes > 0;
+  }
+
+  // MARK: A copy
+
+  /**
+   * Writes everything into a second file, complete in itself. The backup of a
+   * hosting service copies the files of a running server as they lie there,
+   * and may catch the database in the middle of a change; it finds this one
+   * whole. There is one copy only: the next one takes its place, and what has
+   * been deleted here is gone from there, too.
+   */
+  writeCopy(path: string): void {
+    if (this.closed) return;
+    const unfinished = `${path}.new`;
+    rmSync(unfinished, { force: true });
+    this.db.prepare('VACUUM INTO ?').run(unfinished);
+    renameSync(unfinished, path);
   }
 
   // MARK: Settings

@@ -6,6 +6,7 @@ import { API_VERSION, buildApp, type App } from './app.js';
 import { loadConfig, type Config } from './config.js';
 import { advertise, lanUrls } from './discovery.js';
 import { pairingLink } from './pairing.js';
+import { serviceName, waitsForSetting } from './phone-state.js';
 import { describeError } from './providers/retell.js';
 import { openTunnel } from './tunnel.js';
 
@@ -49,6 +50,35 @@ async function alreadyRunning(port: number): Promise<boolean> {
 const RULE = '────────────────────────────────────────────────────────';
 
 /**
+ * The phone side sets itself up. Until it is there — no number bought yet,
+ * say — it is looked at again every minute, so nobody has to restart this.
+ */
+function setUpPhone(app: App, say: (line: string) => void, cleanups: Array<() => void>): void {
+  let said = '';
+  let timer: NodeJS.Timeout | null = null;
+  let stopped = false;
+  const look = async () => {
+    const state = await app.setUpPhone();
+    if (stopped || !state) return;
+    if (state.ready) {
+      say(`Real calls are ready. They are placed from ${state.fromNumber}.`);
+      return;
+    }
+    if (state.problem !== 'starting' && state.detail !== said) {
+      say(`! No real calls yet. ${state.detail}`);
+      said = state.detail;
+    }
+    // A new setting restarts the server; everything else may come by itself.
+    if (!waitsForSetting(state.problem)) timer = setTimeout(() => void look(), 60_000);
+  };
+  cleanups.push(() => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  });
+  void look();
+}
+
+/**
  * The start of a server for everybody. Nobody stands next to it: what it says
  * goes to the log page of a hosting service, and is read by its owner — when
  * they set it up, and when something is wrong.
@@ -56,18 +86,26 @@ const RULE = '──────────────────────
 function startForEverybody(app: App, config: Config, cleanups: Array<() => void>): void {
   const hosted = config.hosted!;
   const used = app.allowance!.totals();
-  const real = config.provider === 'retell';
+  const address = new URL(config.publicBaseUrl!).host;
+  const hours = config.callingHours;
   console.log(
     [
       '',
       RULE,
       '  Yaver is running — one server for everybody who uses the app',
       '',
-      `  Address for the app:  ${new URL(config.publicBaseUrl!).host}`,
+      `  Address for the app:  ${address}`,
+      `  Is everything there:  https://${address}/status`,
       '',
-      real
-        ? `  Calls:                real phone calls (Retell), at most ${config.maxCallMinutes} minutes each`
-        : '  Calls:                simulated — no real call is made (no RETELL_API_KEY)',
+      config.provider === 'mock'
+        ? '  Calls:                simulated — no real call is made (there is no key of a phone service)'
+        : `  Calls:                real phone calls (${serviceName(config.provider)}), at most ${config.maxCallMinutes} minutes each`,
+      ...(config.provider === 'mock'
+        ? []
+        : [
+            `  To:                   ${config.allowedCountryPrefixes.join(', ')}` +
+              (hours ? `, between ${hours.from}:00 and ${hours.until}:00 there` : ', at any time of day'),
+          ]),
       config.anthropicApiKey
         ? `  Letters and reports:  written by Claude (${config.anthropicModel})`
         : '  Letters and reports:  off (no ANTHROPIC_API_KEY)',
@@ -81,34 +119,30 @@ function startForEverybody(app: App, config: Config, cleanups: Array<() => void>
       '',
     ].join('\n'),
   );
-  if (process.env.RENDER && !onItsOwnDisk(config.dbPath)) {
+  const folder = dirname(config.dbPath);
+  if (!onItsOwnDisk(config.dbPath)) {
+    const where = process.env.SLIPLANE_DOMAIN
+      ? `In Sliplane, open this service → Volumes → Attach a volume, mount path ${folder}.`
+      : process.env.RENDER
+        ? `In Render, open this service → Disks → Add disk, mount path ${folder}.`
+        : null;
+    if (where) {
+      announceWithoutClock(
+        `! ${folder} is not a lasting disk: everything is lost at the next restart. ${where}`,
+      );
+    }
+  }
+  if (!hosted.publisher) {
     announceWithoutClock(
-      `! ${dirname(config.dbPath)} is not a lasting disk: everything is lost at the next restart. In Render, open this service → Disks → Add disk, mount path ${dirname(config.dbPath)}.`,
+      '! PUBLISHER_NAME, PUBLISHER_ADDRESS and PUBLISHER_EMAIL are missing. The privacy page and the imprint of this server do not say yet who is behind it.',
     );
   }
-
-  // The phone side sets itself up. Until it is there — no number bought yet,
-  // say — it is looked at again every minute, so nobody has to restart this.
-  let said = '';
-  let timer: NodeJS.Timeout | null = null;
-  let stopped = false;
-  const look = async () => {
-    const state = await app.setUpPhone();
-    if (stopped || !state) return;
-    if (state.ready) {
-      announceWithoutClock(`Real calls are ready. They are placed from ${state.fromNumber}.`);
-      return;
-    }
-    if (state.detail !== said) announceWithoutClock(`! No real calls yet. ${state.detail}`);
-    said = state.detail;
-    // Waits for a new setting, and a new setting restarts the server.
-    if (state.problem !== 'no_checker') timer = setTimeout(() => void look(), 60_000);
-  };
-  cleanups.push(() => {
-    stopped = true;
-    if (timer) clearTimeout(timer);
-  });
-  void look();
+  if (!hosted.hostingCompany) {
+    announceWithoutClock(
+      '! HOSTING_COMPANY is missing. The privacy page has to name the company this server runs at, for example HOSTING_COMPANY=Sliplane GmbH, Berlin',
+    );
+  }
+  setUpPhone(app, announceWithoutClock, cleanups);
 }
 
 /** Whether the data is on a disk of its own, rather than inside the container. */
@@ -202,6 +236,9 @@ async function main(config: Config): Promise<void> {
     );
   });
 
+  // Telnyx and Twilio: the number is found, and what is missing there is made.
+  if (app.phoneState()) setUpPhone(app, announce, cleanups);
+
   const local = lanUrls(config.port);
   const best = publicUrl ?? local[0] ?? `http://localhost:${config.port}`;
   const code = await qr(pairingLink(best, app.accessKey));
@@ -212,9 +249,9 @@ async function main(config: Config): Promise<void> {
     RULE,
     '  Yaver server is running',
     '',
-    config.provider === 'retell'
-      ? '  Calls:  REAL phone calls (Retell)'
-      : '  Calls:  simulated — no real phone call is made',
+    config.provider === 'mock'
+      ? '  Calls:  simulated — no real phone call is made'
+      : `  Calls:  REAL phone calls (${serviceName(config.provider)})`,
     config.anthropicApiKey
       ? `  Reports: written by Claude (${config.anthropicModel})`
       : '  Reports: basic (no Anthropic key set)',

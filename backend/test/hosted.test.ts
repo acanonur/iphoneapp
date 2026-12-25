@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp, type App, type AppOptions } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
@@ -23,7 +26,16 @@ import {
 
 /** One server for everybody (HOSTED=true): strangers share it, and its owner pays. */
 
-const HOSTED_ENV = { HOSTED: 'true', PUBLIC_BASE_URL: 'https://yaver.example.com' };
+const HOSTED_ENV = {
+  HOSTED: 'true',
+  PUBLIC_BASE_URL: 'https://yaver.example.com',
+  PUBLISHER_NAME: 'Erika Muster',
+  PUBLISHER_ADDRESS: 'Musterweg 1, 12345 Berlin',
+  PUBLISHER_EMAIL: 'post@yaver.example.com',
+  HOSTING_COMPANY: 'Beispiel GmbH, Berlin',
+  // These tests run at any time of day.
+  CALLING_HOURS: 'none',
+};
 const DAY = 86_400_000;
 
 let app: App | null = null;
@@ -272,7 +284,7 @@ describe('strangers on one server', () => {
       addresses: ['https://yaver.example.com'],
       callsToday: 0,
       maxCallsPerDay: 0,
-      keepDays: 90,
+      keepDays: 30,
       canDelete: true,
       usage: { calls: { used: 0, limit: 10 }, letters: { used: 0, limit: 20 } },
     });
@@ -928,5 +940,130 @@ describe('deleting', () => {
     expect(isRefusal(allowance.recognise(gone.key))).toBe(true);
     expect(allowance.recognise(back.key)).toMatchObject({ id: back.account.id });
     store.close();
+  });
+});
+
+// MARK: - The people who are called
+
+describe('whoever is called from a shared server', () => {
+  const NIGHT = new Date('2026-12-25T21:30:00Z');
+
+  /** Everything set up for real calls. */
+  async function readyServer(options: Parameters<typeof realServer>[0] = {}) {
+    const built = await realServer(options);
+    await built.app.setUpPhone();
+    return built;
+  }
+
+  it('is not rung at night — by their own clock', async () => {
+    let now = NIGHT;
+    const { app: built, retell, claude } = await readyServer({
+      env: { CALLING_HOURS: '', ALLOWED_COUNTRY_PREFIXES: '+49,+1' },
+      now: () => now,
+    });
+    const phone = await newPhone(built);
+    const refused = await phone.call();
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ code: 'outside_hours', resetsAt: '2026-12-26T07:00:00.000Z' });
+    // Nothing was used up by it, and nobody was asked about it.
+    expect((await phone.usage()).calls.used).toBe(0);
+    expect(claude.requests).toHaveLength(0);
+    // Half past four in the afternoon in New York, half past one in Los Angeles.
+    expect((await phone.call({ phoneNumber: '+12125550123' })).statusCode).toBe(201);
+    now = new Date('2026-12-26T07:00:00Z');
+    expect((await (await newPhone(built)).call()).statusCode).toBe(201);
+    expect(retell.asked('/v2/create-phone-call')).toHaveLength(2);
+  });
+
+  it('can be "called" at any time while calls are simulated', async () => {
+    const { app: built } = hosted({ CALLING_HOURS: '' }, { now: () => NIGHT });
+    built.store.refuseCallsTo(callBody.phoneNumber);
+    expect((await (await newPhone(built)).call()).statusCode).toBe(201);
+  });
+
+  it('is not called again by anybody, until they change their mind', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'yaver-'));
+    try {
+      const env = { DB_PATH: join(folder, 'calls.db') };
+      let built = (await readyServer({ env })).app;
+      built.store.refuseCallsTo(callBody.phoneNumber);
+      const refusal = async () => (await (await newPhone(built)).call()).json().code;
+      expect(await refusal()).toBe('number_not_allowed');
+      // Whoever had the number called leaves; the objection stays.
+      const phone = await newPhone(built);
+      expect((await phone.send('DELETE', '/api/me')).statusCode).toBe(204);
+      expect(await refusal()).toBe('number_not_allowed');
+
+      const lifted = { ...env, MAY_CALL_AGAIN: '+49 30 12345678' };
+      await built.fastify.close();
+      let next = await readyServer({ env: lifted });
+      built = next.app;
+      expect(next.said.join('\n')).toContain('may be called again');
+      expect(next.said.join('\n')).not.toContain(callBody.phoneNumber);
+      expect((await (await newPhone(built)).call()).statusCode).toBe(201);
+      // They say it a second time. The setting is still there, and does not overrule them.
+      built.store.refuseCallsTo(callBody.phoneNumber);
+      await built.fastify.close();
+      next = await readyServer({ env: lifted });
+      built = next.app;
+      expect(await refusal()).toBe('number_not_allowed');
+      await built.fastify.close();
+      // Taken out and written in again, it counts again.
+      built = (await readyServer({ env })).app;
+      expect(await refusal()).toBe('number_not_allowed');
+      await built.fastify.close();
+      built = (await readyServer({ env: lifted })).app;
+      expect((await (await newPhone(built)).call()).statusCode).toBe(201);
+    } finally {
+      await app?.fastify.close();
+      app = null;
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('can always find out who is behind it: otherwise there are no real calls', async () => {
+    const { app: built, retell } = await readyServer({ env: { PUBLISHER_ADDRESS: '' } });
+    expect(built.phoneState()).toMatchObject({ ready: false, problem: 'no_publisher' });
+    const phone = await newPhone(built);
+    expect((await phone.call()).json().code).toBe('not_ready');
+    expect(retell.requests).toHaveLength(0);
+    // Letters go to nobody but the user.
+    expect((await phone.letter()).statusCode).toBe(201);
+  });
+
+  it('is told the truth about what becomes of the conversation', async () => {
+    const record = async (built: App) => (await built.fastify.inject({ url: '/health' })).json().callRecord;
+    // Retell always makes a recording; a simulated call speaks as the relays do.
+    expect(await record((await realServer()).app)).toBe('recorded');
+    await app!.fastify.close();
+    const { app: simulated } = hosted();
+    expect(await record(simulated)).toBe('written');
+    const session = await (await newPhone(simulated)).send('GET', '/api/session');
+    expect(session.json().callRecord).toBe('written');
+    // Nobody on the way keeps any of it.
+    expect(session.headers['cache-control']).toBe('no-store');
+    await simulated.fastify.close();
+    app = buildApp(testConfig());
+    expect(await record(app)).toBe('recorded');
+  });
+});
+
+describe('the copy for the backup', () => {
+  it('lies next to the data on a shared server, and nowhere else', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'yaver-'));
+    try {
+      const copy = join(folder, 'copy-for-backup.db');
+      app = buildApp(testConfig({ DB_PATH: join(folder, 'calls.db') }));
+      await app.fastify.ready();
+      expect(existsSync(copy)).toBe(false);
+      await app.fastify.close();
+      const { app: built } = hosted({ DB_PATH: join(folder, 'calls.db') });
+      await built.fastify.ready();
+      expect(existsSync(copy)).toBe(true);
+    } finally {
+      await app?.fastify.close();
+      app = null;
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

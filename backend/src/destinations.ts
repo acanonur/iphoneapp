@@ -1,3 +1,5 @@
+import { isElsewhereBehindOne } from './countries.js';
+
 /**
  * Which numbers the server is willing to dial.
  *
@@ -12,11 +14,12 @@
 
 /** Refused although the country is allowed. Longest-known special ranges only. */
 export const DEFAULT_BLOCKED_PREFIXES = [
-  // Germany: premium rate, televoting, directory enquiries, online-service
-  // numbers; police and emergency.
+  // Germany: premium rate, televoting, directory enquiries, service numbers
+  // with a price of their own, online services; police and emergency.
   '+49900',
   '+49137',
   '+49118',
+  '+49180',
   '+4919',
   '+49110',
   '+49112',
@@ -36,16 +39,6 @@ export const DEFAULT_BLOCKED_PREFIXES = [
   '+1976',
   '+1911',
 ];
-
-/**
- * Area codes that start with "+1" but are not the US mainland or Canada: the
- * Caribbean, Bermuda and the Pacific territories.
- */
-const NANP_ELSEWHERE = new Set([
-  '242', '246', '264', '268', '284', '340', '345', '441', '473', '649', '658', '664', '670',
-  '671', '684', '721', '758', '767', '784', '787', '809', '829', '849', '868', '869', '876',
-  '939',
-]);
 
 export type Refusal = 'country' | 'special';
 
@@ -72,9 +65,7 @@ export function refusalFor(
   const builtIn = blockedPrefixes
     .filter((prefix) => number.startsWith(prefix))
     .sort((left, right) => right.length - left.length)[0];
-  const blocked =
-    builtIn ??
-    (number.startsWith('+1') && NANP_ELSEWHERE.has(number.slice(2, 5)) ? number.slice(0, 5) : null);
+  const blocked = builtIn ?? (isElsewhereBehindOne(number) ? number.slice(0, 5) : null);
   if (!blocked) return null;
   const deliberate = allowedPrefixes.some(
     (prefix) => prefix.length >= blocked.length && number.startsWith(prefix),

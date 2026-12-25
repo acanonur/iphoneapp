@@ -12,6 +12,7 @@ import {
   type RetellProvider,
   type RetellWebhookBody,
 } from './providers/retell.js';
+import type { RelayCalls } from './relay/calls.js';
 import {
   answeredFallbackSummary,
   fallbackSummary,
@@ -83,6 +84,7 @@ export class CallEngine {
   private readonly claude: ClaudeSettings | null;
   private readonly webhookSecret: string;
   private retell: RetellProvider | null = null;
+  private relay: RelayCalls | null = null;
 
   private readonly finalizing = new Set<string>();
   private readonly answeredAt = new Map<string, number>();
@@ -140,6 +142,11 @@ export class CallEngine {
     this.retell = provider;
   }
 
+  /** Calls whose conversation runs through this server (see relay/calls.ts). */
+  useRelay(calls: RelayCalls): void {
+    this.relay = calls;
+  }
+
   // MARK: - State changes
 
   /**
@@ -149,8 +156,18 @@ export class CallEngine {
   applyUpdate = (
     taskId: string,
     patch: Partial<SecretaryTask>,
-    /** How long the line was open, where the provider said so: a mailbox costs money, too. */
-    { lineOpenSeconds }: { lineOpenSeconds?: number } = {},
+    {
+      lineOpenSeconds,
+      ownRecord = false,
+    }: {
+      /** How long the line was open, where the provider said so: a mailbox costs money, too. */
+      lineOpenSeconds?: number;
+      /**
+       * The conversation was held here, so this is what was said — also when
+       * it has become shorter: whoever is interrupted did not say the rest.
+       */
+      ownRecord?: boolean;
+    } = {},
   ): void => {
     const current = this.store.get(taskId);
     if (!current) return;
@@ -166,7 +183,7 @@ export class CallEngine {
 
     if (effective.lines) {
       const tidy = tidyLines(effective.lines);
-      if (spokenLength(tidy) < spokenLength(current.lines)) {
+      if (!ownRecord && spokenLength(tidy) < spokenLength(current.lines)) {
         delete effective.lines;
       } else {
         effective.lines = tidy;
@@ -205,7 +222,8 @@ export class CallEngine {
       this.onCallOver?.(updated, lineOpenSeconds ?? updated.durationSeconds ?? openFor);
     }
     if (updated.status !== current.status) this.onProgress?.(updated);
-    if (!wasTerminal && updated.status === 'completed' && updated.kind === 'call') {
+    // The report of a call that ends with the server is written at the next start.
+    if (!wasTerminal && updated.status === 'completed' && updated.kind === 'call' && !this.stopped) {
       void this.finalizeCall(updated.id);
     }
   };
@@ -575,7 +593,10 @@ export class CallEngine {
     // Closing the task now would throw that away (a finished task takes no
     // more lines). So only the intent is recorded here; the ending itself
     // comes from the provider, asked for right away and a few times more.
-    if (!task.simulated && this.retell) {
+    // (A conversation that was held here is complete as it is; only a call
+    // that is still being placed has to be waited for.)
+    const waits = this.relay ? !task.providerCallId : this.retell !== null;
+    if (!task.simulated && waits) {
       this.store.update(taskId, { errorCode: 'cancelled', error: 'Ended by the user' });
       if (task.providerCallId) {
         this.settleCancelled(taskId, 0);
@@ -818,8 +839,9 @@ export class CallEngine {
    * - a simulated call has lost its script and will never finish on its own;
    * - a real call that was still being placed has no call at the provider to
    *   ask about — it would stay "dialing" for ever;
-   * - a call that ended while its report was being written would never get one.
-   * Real calls that were under way are picked up again by the poller.
+   * - a call that ended while its report was being written would never get one;
+   * - a call whose conversation was held here has nobody to talk to any more.
+   * Calls that are held at the provider are picked up again by the poller.
    */
   recoverAfterRestart(): void {
     for (const task of this.store.listActiveCalls()) {
@@ -844,6 +866,13 @@ export class CallEngine {
             error: 'The server restarted while the call was being placed',
           });
         }
+      } else if (this.relay) {
+        this.relay.abandon(task.providerCallId);
+        this.applyUpdate(task.id, {
+          status: otherPartySpoke(task.lines) ? 'completed' : 'failed',
+          errorCode: task.errorCode ?? 'technical',
+          error: task.error ?? 'The server restarted during the call',
+        });
       }
     }
     for (const task of this.store.listUnreportedCalls()) {

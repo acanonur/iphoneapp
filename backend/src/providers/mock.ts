@@ -8,7 +8,7 @@ import type {
   TaskUpdateHandler,
   TranscriptLine,
 } from '../types.js';
-import { disclosureLine, greetingLine } from '../prompt.js';
+import { disclosureLine, greetingLine, type CallRecord } from '../prompt.js';
 
 /** How long each stage of a simulated call takes, in milliseconds of real time. */
 export interface MockTimings {
@@ -49,8 +49,8 @@ const O = (text: string): TranscriptLine => ({ role: 'other', text });
  * conversation is a fixed one — what the user wrote is an instruction to the
  * secretary, not something to be read out to the practice.
  */
-function outboundScript(task: SecretaryTask): TranscriptLine[] {
-  const opening = disclosureLine(task.language, task.userName);
+function outboundScript(task: SecretaryTask, record: CallRecord): TranscriptLine[] {
+  const opening = disclosureLine(task.language, task.userName, record);
   switch (task.language) {
     case 'de':
       return [
@@ -110,8 +110,12 @@ const OUTBOUND_REPORT: Record<Language, ScriptedReport> = {
 };
 
 /** A call the secretary answers: an office rings to move an appointment. */
-function inboundScript(language: Language, ownerName: string | null): TranscriptLine[] {
-  const greeting = greetingLine(language, ownerName);
+function inboundScript(
+  language: Language,
+  ownerName: string | null,
+  record: CallRecord,
+): TranscriptLine[] {
+  const greeting = greetingLine(language, ownerName, record);
   switch (language) {
     case 'de':
       return [
@@ -182,6 +186,8 @@ const INBOUND_REPORT: Record<Language, ScriptedReport> = {
 export class MockProvider implements CallProvider {
   readonly name = 'mock';
   readonly simulated = true;
+  /** What the first sentence says about the record of a real call from this server. */
+  callRecord: CallRecord = 'recorded';
   private readonly onUpdate: TaskUpdateHandler;
   private readonly timings: MockTimings;
   /** Pending timers per task, so one call can be hung up without touching the rest. */
@@ -265,7 +271,7 @@ export class MockProvider implements CallProvider {
     this.play(
       task.id,
       this.timings.answerMs,
-      outboundScript(task),
+      outboundScript(task, this.callRecord),
       OUTBOUND_REPORT[task.summaryLanguage],
     );
     return { providerCallId: `mock_${randomUUID()}` };
@@ -279,7 +285,7 @@ export class MockProvider implements CallProvider {
     this.play(
       task.id,
       0,
-      inboundScript(callerLanguage, task.userName),
+      inboundScript(callerLanguage, task.userName, this.callRecord),
       INBOUND_REPORT[task.summaryLanguage],
     );
   }

@@ -20,8 +20,13 @@ const SAME_NUMBER_PER_USER = 3;
 const SAME_NUMBER_IN_ALL = 8;
 /** Tries per user and day, whether anybody picks up or not. */
 const TRIES_PER_DAY = 10;
-/** Tries of everybody together. Each is read by Claude before a call is placed, and that costs, too. */
-const TRIES_IN_ALL_PER_DAY = 500;
+/**
+ * Tries of everybody together. Each is read by Claude before a call is
+ * placed, and that costs, too: so there are only some more than calls.
+ */
+const TRIES_PER_CALL = 5;
+const TRIES_AT_LEAST = 50;
+const TRIES_WITHOUT_LIMIT = 500;
 /** What one user can keep here. A person never gets there; a program could fill the disk. */
 const TASKS_PER_USER = 300;
 /** New keys given to one internet connection in 24 hours. Families share one, and so do offices. */
@@ -289,7 +294,10 @@ export class Allowance {
         resetsAt: this.tomorrow(),
       };
     }
-    if (!triesCounted && this.store.counter(EVERYBODY, today, 'tries') >= TRIES_IN_ALL_PER_DAY) {
+    const { maxCallsPerDay } = this.config;
+    const triesInAll =
+      maxCallsPerDay > 0 ? Math.max(TRIES_AT_LEAST, maxCallsPerDay * TRIES_PER_CALL) : TRIES_WITHOUT_LIMIT;
+    if (!triesCounted && this.store.counter(EVERYBODY, today, 'tries') >= triesInAll) {
       return {
         status: 429,
         code: 'service_limit',

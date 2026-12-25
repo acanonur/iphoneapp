@@ -1,5 +1,5 @@
 /**
- * The phone side: the two voice agents this backend uses at Retell — the one
+ * The phone side at Retell: the two voice agents this backend uses — the one
  * that places calls and the one that answers them — and how they are made.
  *
  * On a server of one's own a person does this once, with
@@ -17,6 +17,7 @@ import {
   disclosureLine,
   greetingLine,
 } from './prompt.js';
+import { chooseNumber, phoneProblem, type NotReady } from './phone-state.js';
 import { ANSWERED_CALLS_KEPT_DAYS, WEBHOOK_EVENTS, describeError } from './providers/retell.js';
 
 const END_CALL_TOOL: Retell.LlmCreateParams.EndCallTool = {
@@ -137,37 +138,6 @@ export async function upsertAgent(
 
 // MARK: - A server that sets itself up
 
-/** What stands between this server and its first real call. */
-export type PhoneProblem =
-  | 'starting' // not looked at yet
-  | 'no_checker' // no report writer, so nobody could check a stranger's request
-  | 'key_refused'
-  | 'no_number'
-  | 'several_numbers'
-  | 'number_not_there' // the configured one is not in the account
-  | 'unreachable';
-
-export type PhoneState =
-  | { ready: true; agentId: string; fromNumber: string }
-  | { ready: false; problem: PhoneProblem; detail: string };
-
-/** For whoever runs the server: what is missing, and what to do about it. */
-export function phoneProblem(problem: PhoneProblem, detail = ''): PhoneState {
-  const sentence: Record<PhoneProblem, string> = {
-    starting: 'The phone service is being set up.',
-    no_checker:
-      'ANTHROPIC_API_KEY is missing. On a server for everybody each request is read before a real call is placed, so that nobody can use your number to threaten or deceive people — and that needs Claude.',
-    key_refused:
-      'Retell does not accept the key in RETELL_API_KEY. Copy it again: dashboard.retellai.com → Settings → API Keys.',
-    no_number:
-      'There is no phone number in your Retell account yet. Buy one, or connect your own: dashboard.retellai.com → Phone Numbers. This server notices it by itself.',
-    several_numbers: `There are several phone numbers in your Retell account. Choose the one to call from and set it as RETELL_FROM_NUMBER: ${detail}`,
-    number_not_there: `The number in RETELL_FROM_NUMBER is not in your Retell account. The numbers there: ${detail || 'none'}`,
-    unreachable: `Retell could not be asked (${detail}). This server tries again by itself.`,
-  };
-  return { ready: false, problem, detail: sentence[problem] };
-}
-
 const AGENT_SETTING = 'retell_agent_id';
 const AGENT_VERSION_SETTING = 'retell_agent_version';
 const NUMBER_SETTING = 'retell_from_number';
@@ -178,23 +148,6 @@ export function agentVersion(voiceId: string | undefined): string {
     .update(JSON.stringify([OUTBOUND_LLM, OUTBOUND_AGENT, voiceId ?? null]))
     .digest('hex')
     .slice(0, 16);
-}
-
-async function chooseNumber(
-  client: Retell,
-  wanted: string,
-  before: string | undefined,
-): Promise<string | PhoneState> {
-  const numbers = (await client.phoneNumber.list({ limit: 100 })).items.map(
-    (entry) => entry.phone_number,
-  );
-  if (wanted) {
-    return numbers.includes(wanted) ? wanted : phoneProblem('number_not_there', numbers.join(', '));
-  }
-  // A second number, bought for something else, does not stop the calls.
-  if (before && numbers.includes(before)) return before;
-  if (numbers.length > 1) return phoneProblem('several_numbers', numbers.join(', '));
-  return numbers[0] ?? phoneProblem('no_number');
 }
 
 /** The agent an earlier start made, should its number have been lost with the disk. */
@@ -224,7 +177,7 @@ export async function preparePhone(
   cfg: RetellConfig,
   store: TaskStore,
   options: { fetch?: typeof fetch; voiceId?: string; say?: (line: string) => void } = {},
-): Promise<PhoneState> {
+): Promise<{ ready: true; agentId: string; fromNumber: string } | NotReady> {
   const client = new Retell({
     apiKey: cfg.apiKey,
     timeout: 20_000,
@@ -233,7 +186,10 @@ export async function preparePhone(
   });
   const say = options.say ?? (() => {});
   try {
-    const number = await chooseNumber(client, cfg.fromNumber, store.getSetting(NUMBER_SETTING));
+    const numbers = (await client.phoneNumber.list({ limit: 100 })).items.map(
+      (entry) => entry.phone_number,
+    );
+    const number = chooseNumber('retell', numbers, cfg.fromNumber, store.getSetting(NUMBER_SETTING));
     if (typeof number !== 'string') return number;
     store.setSetting(NUMBER_SETTING, number);
     // An agent the owner made and named is used as it is.
@@ -258,7 +214,7 @@ export async function preparePhone(
     store.setSetting(AGENT_VERSION_SETTING, version);
     return { ready: true, agentId, fromNumber: number };
   } catch (error) {
-    if (error instanceof Retell.AuthenticationError) return phoneProblem('key_refused');
-    return phoneProblem('unreachable', describeError(error));
+    if (error instanceof Retell.AuthenticationError) return phoneProblem('retell', 'key_refused');
+    return phoneProblem('retell', 'unreachable', describeError(error));
   }
 }

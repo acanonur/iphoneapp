@@ -5,8 +5,10 @@ import Fastify, {
   type FastifyRequest,
 } from 'fastify';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import { CallEngine } from './calls.js';
 import type { ClaudeSettings } from './claude.js';
+import { nextWithinHours, withinHours } from './clock.js';
 import { keyRequired, type Config } from './config.js';
 import { TaskStore } from './db.js';
 import { refusalFor } from './destinations.js';
@@ -27,10 +29,26 @@ import {
   type Refusal,
 } from './hosted.js';
 import { hostedPage, landingPage, pairPage } from './pairing.js';
-import { phoneProblem, preparePhone, type PhoneState } from './phone-setup.js';
-import { buildInboundVariables } from './prompt.js';
+import { preparePhone } from './phone-setup.js';
+import {
+  ownerAdvice,
+  phoneProblem,
+  serviceName,
+  waitsForSetting,
+  wrongSignature,
+  type PhoneProblem,
+  type PhoneService,
+  type PhoneState,
+} from './phone-state.js';
+import { buildInboundVariables, type CallRecord } from './prompt.js';
 import { MockProvider, type MockTimings } from './providers/mock.js';
 import { RetellProvider, describeError, type RetellWebhookBody } from './providers/retell.js';
+import { TelnyxLine, prepareTelnyx } from './providers/telnyx.js';
+import { TwilioLine, prepareTwilio } from './providers/twilio.js';
+import { RELAY_PATH, RelayCalls } from './relay/calls.js';
+import type { Timings } from './relay/conversation.js';
+import { NotPlaced } from './relay/line.js';
+import { openRelayDoor } from './relay/socket.js';
 import { verifyRetellSignature } from './retell-signature.js';
 import { screenCall } from './screening.js';
 import { newTask } from './tasks.js';
@@ -64,6 +82,8 @@ const E164_PATTERN = '^\\+[1-9][0-9]{6,14}$';
 const LANGUAGE_ENUM = ['de', 'en', 'tr'];
 /** A finished call carries word-level timestamps; allow room for a long one. */
 const WEBHOOK_BODY_LIMIT = 8 * 1024 * 1024;
+/** Next to the database: the copy that a hosting service's backup finds whole. */
+const COPY_NAME = 'copy-for-backup.db';
 
 const CREATE_TASK_SCHEMA = {
   body: {
@@ -145,6 +165,10 @@ export interface AppOptions {
   documentDelayMs?: number;
   /** Replaces the network layer of the Retell client (used by tests). */
   retellFetch?: typeof fetch;
+  /** The same for Telnyx and Twilio (used by tests). */
+  phoneFetch?: typeof fetch;
+  /** Overrides how long a conversation on the phone waits for what (used by tests). */
+  relayTimings?: Partial<Timings>;
   /** Receives one plain sentence for each thing a person would want to know happened. */
   announce?: (line: string) => void;
   /** When to ask the phone service for a finished call's summary (used by tests). */
@@ -256,15 +280,9 @@ function sharedProgressLine(task: SecretaryTask, allowance: Allowance): string |
   }
 }
 
-/** Trouble only the owner of the server can end, in words that say how. */
-const OWNER_ADVICE: Partial<Record<string, string>> = {
-  provider_account:
-    'Retell refused a call because of the account: check credit, payment and limits at dashboard.retellai.com → Billing.',
-  blocked:
-    'A call was refused on the way: the number you call from may not be allowed to call that country (dashboard.retellai.com → Phone Numbers).',
-  report_failed:
-    'Claude did not deliver a letter or message. If this keeps happening: check credit and limits at platform.claude.com → Billing.',
-};
+/** Trouble with Claude only the owner of the server can end, in words that say how. */
+const LETTERS_ADVICE =
+  'Claude did not deliver a letter or message. If this keeps happening: check credit and limits at platform.claude.com → Billing.';
 
 export interface App {
   fastify: FastifyInstance;
@@ -281,9 +299,9 @@ export interface App {
    * and tells the phone company where this server is now.
    */
   refreshCallAnswering(): Promise<void>;
-  /** On a server for everybody: whether real calls can be placed, and if not, why. */
+  /** Whether real calls can be placed, and if not, why — on a server that sets this up itself. */
   phoneState(): PhoneState | null;
-  /** Finds the number and sets up the voice agent, on a server that does this itself. */
+  /** Finds the number and makes what a call needs at the phone service. */
   setUpPhone(): Promise<PhoneState | null>;
   allowance: Allowance | null;
 }
@@ -294,9 +312,9 @@ function safeEqual(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/** Keeps the webhook secret out of the request log. */
+/** Keeps the secrets in the phone service's addresses out of the request log. */
 function redactUrl(url: string): string {
-  return url.replace(/(\/webhooks\/retell\/)[^/?#]+/, '$1[secret]');
+  return url.replace(/(\/(?:webhooks\/[a-z]+|relay)\/)[^/?#]+/, '$1[secret]');
 }
 
 function cleanText(value: string | null | undefined): string | null {
@@ -401,18 +419,38 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
   function tellProgress(task: SecretaryTask): void {
     const line = allowance ? sharedProgressLine(task, allowance) : progressLine(task);
     if (line) announce(line);
-    const advice = config.hosted && task.status === 'failed' && OWNER_ADVICE[task.errorCode ?? ''];
+    adviseOwner(task);
+  }
+  /** Where to look, when only the owner of the server can end the trouble. */
+  function adviseOwner(task: SecretaryTask): void {
+    // The first version, a server at home with Retell, shows Retell's words.
+    if (task.status !== 'failed' || (!config.hosted && !relay)) return;
+    const advice =
+      task.errorCode === 'report_failed'
+        ? LETTERS_ADVICE
+        : service && task.kind === 'call' && ownerAdvice(service, task.errorCode);
     if (advice) announce(`! ${advice}`);
   }
   /** Phones that have been let in since the server started. */
   const greeted = new Set<string>();
 
+  /** The company that places real calls. Null while calls are simulated. */
+  const service: PhoneService | null = config.provider === 'mock' ? null : config.provider;
+  /** The address the phone company reports to. Only it, and this server, know the secret in it. */
+  const eventsUrl = () =>
+    engine.publicBaseUrl && service
+      ? `${engine.publicBaseUrl}/webhooks/${service}/${webhookSecret}`
+      : null;
+
   let retell: RetellProvider | null = null;
   let mock: MockProvider | null = null;
+  /** Telnyx or Twilio: they hold the line, and the conversation takes place here. */
+  let line: TelnyxLine | TwilioLine | null = null;
+  let relay: RelayCalls | null = null;
   let provider: CallProvider;
   if (options.provider) {
     provider = options.provider;
-  } else if (config.provider === 'retell' && config.retell) {
+  } else if (config.retell) {
     retell = new RetellProvider(config.retell, {
       webhookUrl: () => engine.webhookUrl(),
       maxCallMinutes: config.maxCallMinutes,
@@ -420,21 +458,132 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       log: (message) => fastify.log.warn(forLog(message)),
     });
     provider = retell;
+  } else if (config.telnyx || config.twilio) {
+    const network = options.phoneFetch ? { fetch: options.phoneFetch } : {};
+    line = config.telnyx
+      ? new TelnyxLine(config.telnyx, network)
+      : new TwilioLine(config.twilio!, network);
+    relay = new RelayCalls({
+      line,
+      claude: {
+        // Without a key no call is placed at all (`phone`, below).
+        apiKey: config.anthropicApiKey ?? '',
+        model: config.anthropicLiveModel,
+        ...(options.claudeFetch ? { fetch: options.claudeFetch } : {}),
+      },
+      baseUrl: () => engine.publicBaseUrl,
+      eventsUrl,
+      maxCallMinutes: config.maxCallMinutes,
+      update: engine.applyUpdate,
+      onObjection: (task) => doNotCallAgain(task),
+      // Where whoever was called can read who is behind it.
+      about: () => (config.hosted ? new URL(config.publicBaseUrl!).host : null),
+      log: (message) => fastify.log.warn(forLog(message)),
+      ...(options.now ? { now: options.now } : {}),
+      ...(options.relayTimings ? { timings: options.relayTimings } : {}),
+    });
+    provider = relay;
   } else {
     mock = new MockProvider(engine.applyUpdate, config.mockPace, options.mockTimings);
     provider = mock;
   }
+  /**
+   * What a call leaves behind, which whoever is called is told in its first
+   * sentence: a recording (Retell always makes one), or only its text. A
+   * simulated call speaks as a real one would.
+   */
+  const callRecord: CallRecord =
+    relay || (provider.simulated && config.hosted) ? 'written' : 'recorded';
+  if (mock) mock.callRecord = callRecord;
   if (retell) {
     engine.useRetell(retell);
     engine.startPolling();
   }
+  if (relay) {
+    engine.useRelay(relay);
+    const door = openRelayDoor(fastify.server, relay, (message) => fastify.log.warn(message));
+    fastify.addHook('preClose', async () => door.close());
+  }
   engine.recoverAfterRestart();
 
-  /** Real calls on a shared server: possible once this says so. Null: nothing to set up. */
+  /**
+   * Real calls: possible once this says so. Null where there is nothing to
+   * set up — calls are simulated, or a person has set up Retell by hand.
+   */
   let phone: PhoneState | null = null;
-  if (config.hosted && retell) {
-    phone = phoneProblem(claude ? 'starting' : 'no_checker');
+  if (service && (relay || (retell && config.hosted))) {
+    phone = phoneProblem(service, missingSetting() ?? 'starting');
   }
+
+  /** Goes through the account at the phone company. Null while that is not possible yet. */
+  async function lookAtPhone(): Promise<PhoneState | null> {
+    const network = options.phoneFetch ? { fetch: options.phoneFetch } : {};
+    if (retell && config.retell) {
+      const found = await preparePhone(config.retell, store, {
+        ...(options.retellFetch ? { fetch: options.retellFetch } : {}),
+        ...(config.retell.voiceId ? { voiceId: config.retell.voiceId } : {}),
+        say: announce,
+      });
+      if (found.ready) retell.use(found);
+      return found;
+    }
+    if (line instanceof TelnyxLine) {
+      const reports = eventsUrl();
+      // A tunnel that has not been opened yet: there is no address to give them.
+      if (!reports) return null;
+      const found = await prepareTelnyx(config.telnyx!, store, {
+        ...network,
+        eventsUrl: reports,
+        allowedCountryPrefixes: config.allowedCountryPrefixes,
+        say: announce,
+      });
+      if (found.ready) line.use(found);
+      return found;
+    }
+    if (line instanceof TwilioLine) {
+      const found = await prepareTwilio(config.twilio!, store, network);
+      if (found.ready) line.use(found);
+      return found;
+    }
+    return null;
+  }
+
+  /** What a server for everybody has to have before it may call anybody. */
+  function missingSetting(): PhoneProblem | null {
+    if (!claude) return 'no_checker';
+    if (config.hosted && !config.hosted.publisher) return 'no_publisher';
+    return null;
+  }
+
+  // MARK: - People who do not want to be called
+
+  /** Said on the phone, "never again" holds for everybody who uses this server. */
+  function doNotCallAgain(task: SecretaryTask): void {
+    if (!task.phoneNumber) return;
+    store.refuseCallsTo(task.phoneNumber, options.now?.());
+    const number = config.hosted ? maskedNumber(task.phoneNumber) : task.phoneNumber;
+    announce(
+      `${number} does not want to be called again. This server no longer calls that number. ` +
+        'Should they change their mind: write the number into MAY_CALL_AGAIN.',
+    );
+  }
+
+  /**
+   * Numbers the owner has written into MAY_CALL_AGAIN are taken off the list —
+   * once each. The setting is likely to stay where it is, and must not
+   * overrule somebody who says "never again" a second time.
+   */
+  function liftObjections(): void {
+    const done = new Set((store.getSetting('may_call_again') ?? '').split(',').filter(Boolean));
+    for (const number of config.mayCallAgain) {
+      if (done.has(number)) continue;
+      if (store.allowCallsTo(number)) {
+        announce(`${config.hosted ? maskedNumber(number) : number} may be called again`);
+      }
+    }
+    store.setSetting('may_call_again', config.mayCallAgain.join(','));
+  }
+  liftObjections();
 
   // MARK: - Documents
 
@@ -591,6 +740,8 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       // `register`: every phone gets a key of its own from this server.
       auth: allowance ? 'register' : accessKey ? 'key' : 'none',
       reports: claude ? 'claude' : 'basic',
+      /** Whether real calls are recorded, or only written down: the app says so before the first one. */
+      callRecord,
       ...(proof ? { proof } : {}),
     };
   });
@@ -640,6 +791,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       provider: provider.name,
       simulated: provider.simulated,
       reports: claude ? 'claude' : 'basic',
+      callRecord,
       /** One server for everybody: the app speaks of "Yaver", not of "your server". */
       hosted: allowance !== null,
       /** Whether real calls can be placed right now (a shared server sets itself up). */
@@ -751,6 +903,12 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
 
   // MARK: - Tasks
 
+  const NOT_READY: Refusal = {
+    status: 503,
+    code: 'not_ready',
+    error: 'Calls cannot be placed yet: the phone service is not set up',
+  };
+
   /**
    * Why a call is not placed on a server for everybody, or null if it may be:
    * whether calls can be placed at all, whether there is one left for this
@@ -768,9 +926,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       if (!refused) allowance.tries(owner);
       return refused;
     }
-    if (!claude || (phone && !phone.ready)) {
-      return { status: 503, code: 'not_ready', error: 'Calls cannot be placed yet' };
-    }
+    if (!claude || (phone && !phone.ready)) return NOT_READY;
     const refused = allowance.refuseCall(owner, number);
     if (refused) return refused;
     // Counted before the check, which costs something too.
@@ -840,6 +996,23 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
           code: 'number_not_allowed',
         });
       }
+      if (!provider.simulated) {
+        if (store.refusesCalls(number)) {
+          return reply.code(400).send({
+            error: 'Whoever has this number has asked not to be called by this server again',
+            code: 'number_not_allowed',
+          });
+        }
+        const now = options.now?.() ?? new Date();
+        const hours = config.callingHours;
+        if (hours && !withinHours(number, hours, now)) {
+          return reply.code(400).send({
+            error: `Calls are placed between ${hours.from}:00 and ${hours.until}:00, by the clock of the place that is called`,
+            code: 'outside_hours',
+            resetsAt: nextWithinHours(number, hours, now).toISOString(),
+          });
+        }
+      }
       // A real call says at once on whose behalf the AI is calling. Nobody
       // should be rung by an AI for "a client" they cannot name.
       if (!provider.simulated && !userName) {
@@ -856,6 +1029,8 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
           // this look and the call being written down.
           allowance.refuseCall(deviceId, number, { triesCounted: true });
         if (refused) return refuse(reply, refused);
+      } else if (phone && !phone.ready) {
+        return refuse(reply, NOT_READY);
       } else if (
         !provider.simulated &&
         config.maxCallsPerDay > 0 &&
@@ -923,9 +1098,15 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       }
       return reply.code(201).send(updated);
     } catch (error) {
-      request.log.error({ err: error }, 'provider startCall failed');
-      if (allowance) {
-        announce(`! Retell did not place a call: ${withoutNumbers(describeError(error))}`);
+      // A number that does not exist is told to whoever typed it, and is no
+      // trouble of the server's.
+      const why = error instanceof NotPlaced ? error.code : 'provider_error';
+      if (why !== 'invalid_number') {
+        request.log.error({ err: error }, 'provider startCall failed');
+        if (allowance) {
+          const who = service ? serviceName(service) : 'The phone service';
+          announce(`! ${who} did not place a call: ${withoutNumbers(describeError(error))}`);
+        }
       }
       // The request failed — but did the call? An event may have named it
       // while the request was still waiting: then it exists, whatever became
@@ -956,9 +1137,13 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         status: 'failed',
         // Hung up before there was a call: that, not the phone service, is
         // why there is none.
-        errorCode: hungUp ? 'cancelled' : 'provider_error',
+        errorCode: hungUp ? 'cancelled' : why,
         error: hungUp ? 'Ended by the user' : forUser(error),
       });
+      if (updated && !hungUp) {
+        if (allowance && why !== 'invalid_number') adviseOwner(updated);
+        else tellProgress(updated);
+      }
       return reply.code(502).send(updated);
     }
   }
@@ -1153,10 +1338,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
             config.retell.webhookKey,
             request.headers['x-retell-signature'],
           );
-        return signed
-          ? null
-          : 'its signature does not match RETELL_API_KEY. Retell signs with the key marked for webhooks ' +
-              '(dashboard → Settings → API Keys): use that one as RETELL_API_KEY, or put it in RETELL_WEBHOOK_KEY';
+        return signed ? null : wrongSignature('retell');
       }
       // No signature to check (the simulator, or checking switched off): the
       // secret in the address is the only thing standing in the way.
@@ -1196,6 +1378,42 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       '/webhooks/retell/:token',
       receive,
     );
+
+    // What Telnyx and Twilio report: picked up, or over, and why.
+    if (!line || !relay) return;
+    const [phoneLine, calls] = [line, relay];
+    scope.addContentTypeParser(
+      'application/x-www-form-urlencoded',
+      { parseAs: 'buffer', bodyLimit: WEBHOOK_BODY_LIMIT },
+      (request, body, done) => {
+        request.rawBody = body as Buffer;
+        done(null, null);
+      },
+    );
+    scope.post<{ Params: { token: string } }>(
+      `/webhooks/${phoneLine.name}/:token`,
+      async (request, reply) => {
+        // The secret in the address keeps strangers out, the signature
+        // whoever has come to know the address.
+        const known = safeEqual(request.params.token, webhookSecret);
+        const report = known
+          ? phoneLine.read({
+              // As the company was given it: its signature covers the address.
+              url: `${engine.publicBaseUrl ?? ''}${request.raw.url ?? ''}`,
+              headers: request.headers,
+              body: request.rawBody ?? Buffer.alloc(0),
+            })
+          : 'not_authentic';
+        if (report === 'not_authentic') {
+          noteRefusal(
+            known ? wrongSignature(phoneLine.name) : 'the secret in its address is not this server’s',
+          );
+          return reply.code(401).send({ error: 'Webhook not authorised' });
+        }
+        if (report) calls.event(report.callId, report.taskId, report.event);
+        return reply.code(204).send();
+      },
+    );
   });
 
   /** Deletes what has been here long enough: at every start, and a few times a day. */
@@ -1206,6 +1424,12 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     }
     const deleted = allowance.cleanUp();
     if (deleted > 0) announce(`${deleted} old tasks were deleted (kept for ${config.hosted!.keepDays} days)`);
+    if (config.dbPath === ':memory:') return;
+    try {
+      store.writeCopy(join(dirname(config.dbPath), COPY_NAME));
+    } catch (error) {
+      announce(`! No copy of the data could be written (${describeError(error)}). Is the disk full?`);
+    }
   }
   const tidying = setInterval(tidyUp, 6 * 3_600_000);
   tidying.unref();
@@ -1224,7 +1448,13 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     engine.stop();
     for (const timer of pendingDocumentTimers) clearTimeout(timer);
     pendingDocumentTimers.clear();
+    await relay?.shutDown();
     store.close();
+  });
+
+  // Conversations and letters are nobody's to keep on the way.
+  fastify.addHook('onSend', async (request, reply) => {
+    if (request.routeOptions.url?.startsWith('/api/')) reply.header('cache-control', 'no-store');
   });
 
   return {
@@ -1236,15 +1466,10 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     allowance,
     phoneState: () => phone,
     async setUpPhone() {
-      if (!config.hosted || !config.retell || !retell || !claude) return phone;
-      const found = await preparePhone(config.retell, store, {
-        ...(options.retellFetch ? { fetch: options.retellFetch } : {}),
-        ...(config.retell.voiceId ? { voiceId: config.retell.voiceId } : {}),
-        say: announce,
-      });
-      if (found.ready) retell.use(found);
+      if (!phone || (!phone.ready && waitsForSetting(phone.problem))) return phone;
+      const found = await lookAtPhone();
       // Once it has worked, one failed look changes nothing.
-      if (found.ready || !phone?.ready) phone = found;
+      if (found?.ready || (found && !phone.ready)) phone = found;
       return phone;
     },
     setPublicBaseUrl(url) {

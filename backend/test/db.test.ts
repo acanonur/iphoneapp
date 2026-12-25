@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -223,5 +223,47 @@ describe('TaskStore', () => {
     expect(again.getProfile('a')?.answerCallsReal).toBe(true);
     again.saveProfile({ ...base, answerCalls: false, answerCallsReal: true });
     expect(again.getProfile('a')?.answerCallsReal).toBe(false);
+  });
+
+  it('remembers who does not want to be called, whoever leaves', () => {
+    const path = tempDbPath();
+    const store = new TaskStore(path);
+    const number = '+493012345678';
+    expect(store.refusesCalls(number)).toBe(false);
+    store.refuseCallsTo(number, new Date('2026-12-25T12:00:00Z'));
+    store.refuseCallsTo(number, new Date('2026-12-26T12:00:00Z'));
+    store.create({ ...task, kind: 'call', phoneNumber: number });
+    store.wipe('d1');
+    store.close();
+
+    const again = new TaskStore(path);
+    expect(again.refusesCalls(number)).toBe(true);
+    expect(again.refusesCalls('+4930123456789')).toBe(false);
+    expect(again.allowCallsTo(number)).toBe(true);
+    expect(again.allowCallsTo(number)).toBe(false);
+    expect(again.refusesCalls(number)).toBe(false);
+    again.close();
+  });
+
+  it('writes a copy that is complete, and holds nothing that has been deleted', () => {
+    const path = tempDbPath();
+    const copy = `${path}.copy`;
+    const store = new TaskStore(path);
+    store.create(task);
+    store.writeCopy(copy);
+    const read = () => {
+      const database = new DatabaseSync(copy, { readOnly: true });
+      const goals = database.prepare('SELECT goal FROM tasks').all() as Array<{ goal: string }>;
+      database.close();
+      return goals.map(({ goal }) => goal);
+    };
+    expect(read()).toEqual([task.goal]);
+    store.deleteTask('t1');
+    store.writeCopy(copy);
+    expect(read()).toEqual([]);
+    // Not in between the pages of the file either.
+    expect(readFileSync(copy).includes('Finanzamt')).toBe(false);
+    expect(existsSync(`${copy}.new`)).toBe(false);
+    store.close();
   });
 });
