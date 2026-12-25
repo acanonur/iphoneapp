@@ -195,6 +195,7 @@ export interface AppOptions {
   relayTimings?: Partial<Timings>;
   /** Overrides when Claude is asked again about somebody's last words (used by tests). */
   relayAskAgainMs?: number[];
+  relayReasonAtMostMs?: number;
   /** Receives one plain sentence for each thing a person would want to know happened. */
   announce?: (line: string) => void;
   /** When to ask the phone service for a finished call's summary (used by tests). */
@@ -460,7 +461,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       error: (message) => fastify.log.error(forLog(message)),
     },
     onProgress: (task) => tellProgress(task),
-    onObjection: (task) => doNotCallAgain(task),
+    onObjection: (task) => quietly(() => doNotCallAgain(task)),
     onCallOver: (task, seconds) => {
       if (!isPracticeCall(task)) allowance?.callEnded(task, seconds);
     },
@@ -537,7 +538,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       eventsUrl,
       maxCallMinutes: config.maxCallMinutes,
       update,
-      onObjection: (task) => doNotCallAgain(task),
+      onObjection: (task) => quietly(() => doNotCallAgain(task)),
       rememberLastWords: (taskIds) => store.setSetting(LAST_WORDS_SETTING, taskIds.join(',')),
       // Where whoever was called can read who is behind it.
       about: () => (config.hosted ? new URL(config.publicBaseUrl!).host : null),
@@ -546,6 +547,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       ...(options.now ? { now: options.now } : {}),
       ...(options.relayTimings ? { timings: options.relayTimings } : {}),
       ...(options.relayAskAgainMs ? { askAgainMs: options.relayAskAgainMs } : {}),
+      ...(options.relayReasonAtMostMs ? { reasonAtMostMs: options.relayReasonAtMostMs } : {}),
     });
     provider = relay;
   } else {

@@ -40,11 +40,46 @@ describe('machines in front of people', () => {
     expect(line.voice()).toBe(`${OPENING} ${WHY}`);
   });
 
+  it('tells the person, too, when the menu has heard it already', async () => {
+    // Claude takes its time to say that it is a menu, and a key it wants.
+    const line = telephone([{ after: 1_800, text: '[keys 1]' }, WHY]);
+    await line.wait(400);
+    await line.says('Praxis Müller. Für Termine drücken Sie die Eins.');
+    await line.voiceTurn();
+    expect(line.voice()).toBe(OPENING);
+    const since = line.seconds();
+    await line.wait(5_000);
+    await line.says('Anmeldung, Schmidt, guten Tag.');
+    await line.voiceTurn();
+    expect(line.voice(since)).toBe(`${OPENING} ${WHY}`);
+  });
+
+  it.each([20, 45, 65])('waits while it rings for %d seconds behind the menu', async (seconds) => {
+    const line = telephone(['[keys 1]', ...Array<string>(Math.floor(seconds / 11)).fill('[silent]'), WHY]);
+    await line.says('Für Termine drücken Sie die Eins.');
+    await line.wait(seconds * 1_000);
+    expect(line.voice()).toBe('');
+    expect(line.claude.told(-1)).toContain('It may be ringing');
+    await line.says('Anmeldung, Schmidt, guten Tag.');
+    await line.voiceTurn();
+    expect(line.voice()).toBe(`${OPENING} ${WHY}`);
+  });
+
   it('gives up when nobody comes after the menu', async () => {
     const line = telephone(['[keys 1]']);
     await line.says('Für Termine drücken Sie die Eins.');
-    expect(await line.untilOver()).toBeLessThan(60);
+    expect(await line.untilOver()).toBeLessThan(120);
     expect(line.end).toMatchObject({ reason: 'silence' });
+  });
+
+  it.each(['[silent].', '[wait] …', '[keys 1].'])('takes no full stop for a word: %s', async (answer) => {
+    const line = telephone([answer, WHY]);
+    await line.says('Willkommen in der Praxis Müller. Bitte warten Sie.');
+    await line.wait(5_000);
+    expect(line.voice()).toBe('');
+    await line.says('Schmidt, guten Tag.');
+    await line.voiceTurn();
+    expect(line.voice()).toBe(`${OPENING} ${WHY}`);
   });
 
   it('says the opening once when Claude takes its time to ask for it', async () => {
@@ -67,9 +102,46 @@ describe('machines in front of people', () => {
   });
 
   it.each([
-    ['a television', 4_000, 1_000, 105],
-    ['a fax', 3_000, 3_000, 105],
-    ['a tone that does not stop', 60_000, 100, 105],
+    [1_500, 1_000],
+    [2_000, 400],
+    [10_000, 500],
+  ])('speaks although a radio is on where somebody has picked up: %d ms of sound, %d ms of silence', async (sound, pause) => {
+    const silent = telephone([WHY]);
+    while (!silent.voice() && silent.seconds() < 60) {
+      await silent.noise(sound);
+      await silent.wait(pause);
+    }
+    expect(silent.voice()).toContain('Hier spricht ein KI-Assistent');
+    // As long as a sentence may take, and what is being said when it is over.
+    expect(silent.heard[0]!.at).toBeLessThan(17);
+
+    const polite = telephone([WHY]);
+    await polite.says('Praxis Müller, guten Tag.');
+    const since = polite.seconds();
+    while (!polite.voice() && polite.seconds() < 60) {
+      await polite.noise(sound);
+      await polite.wait(pause);
+    }
+    expect(polite.heard.find((heard) => heard.who === 'voice')!.at - since).toBeLessThan(7);
+  });
+
+  it('waits for somebody who can be heard looking something up', async () => {
+    const line = await greeted(['[silent]', '[silent]', '[silent]', '[silent]', '[silent]', '[silent]', '[silent]', 'Das passt.']);
+    await line.says('Da muss ich einmal nachsehen.');
+    for (let since = line.seconds(); line.seconds() - since < 75; ) {
+      await line.noise(700);
+      await line.wait(6_000);
+    }
+    expect(line.claude.told(-1)).toContain('But there are sounds');
+    await line.says('Dienstag um zehn wäre frei.');
+    await line.voiceTurn();
+    expect(line.voice()).toMatch(/Das passt\.$/);
+  });
+
+  it.each([
+    ['a television', 4_000, 1_000, 210],
+    ['a fax', 3_000, 3_000, 170],
+    ['a tone that does not stop', 60_000, 100, 210],
   ])('does not take %s for somebody who answers', async (_what, sound, pause, atMost) => {
     const line = await greeted([]);
     const since = line.seconds();
@@ -112,6 +184,32 @@ describe('somebody speaks into the voice', () => {
     await line.wait(2_300);
     line.hear({ type: 'interrupt', said: 'Einen kleinen' });
     expect((await line.untilOver()) - line.seconds()).toBeLessThan(10);
+  });
+
+  it('says its own goodbye once more when it was lost in a cough', async () => {
+    const trouble = 'ich habe gerade ein technisches Problem und muss das Gespräch leider beenden. Auf Wiederhören!';
+    const notice = 'Widersprechen können Sie unter yaver.example.com.';
+    const line = await greeted([new Error('overloaded'), new Error('overloaded')], { notice });
+    await line.says('Dienstag um zehn wäre frei.');
+    while (!line.voice().includes('Einen kleinen Moment')) await line.wait(50);
+    await line.wait(1_000);
+    const since = line.seconds();
+    await line.noise(300);
+    await line.untilOver();
+    expect(line.voice(since)).toBe(`Es tut mir leid, ${trouble.replace('Auf Wied', `${notice} Auf Wied`)}`);
+    expect(line.end).toMatchObject({ reason: 'technical' });
+
+    // The time limit comes while Claude's sentence is being said.
+    const long = 'Dienstag um zehn passt sehr gut, und Herr Yılmaz bringt seine Karte und die Überweisung mit. '.repeat(3);
+    const late = await greeted([long, 'Gut.'], { maxSeconds: 40 });
+    while (late.seconds() < 20) await late.wait(100);
+    await late.says('Dienstag um zehn wäre frei.');
+    while (late.seconds() < 27) await late.wait(100);
+    const cough = late.seconds();
+    await late.noise(300);
+    await late.untilOver();
+    expect(late.voice(cough)).toBe('Leider muss ich das Gespräch jetzt beenden. Vielen Dank für Ihre Zeit. Auf Wiederhören!');
+    expect(late.end).toMatchObject({ reason: 'time' });
   });
 
   it('shows only what was spoken when they hang up', async () => {
@@ -252,6 +350,29 @@ describe('Claude has trouble', () => {
     expect(line.voice()).toMatch(/Bitte entschuldigen Sie Auf Wiederhören!$/);
   });
 
+  it('knows it at once, whatever becomes of the call', async () => {
+    const told: number[] = [];
+    const line = await greeted(['[never] Bitte entschuldigen Sie die Störung. Auf Wiederhören!'], {
+      onObjection: () => told.push(line.seconds()),
+    });
+    await line.says('Rufen Sie hier nie wieder an!');
+    await line.wait(1_000);
+    expect(told).toHaveLength(1);
+    await line.untilOver();
+    expect(told).toHaveLength(1);
+    expect(line.end!.at - told[0]!).toBeGreaterThan(2);
+  });
+
+  it('says goodbye when Claude broke off while saying it', async () => {
+    const notice = 'Widersprechen können Sie unter yaver.example.com.';
+    const line = await greeted([{ text: '[end] Dann bis Dienstag um zehn. Vielen Dank, auf', breaks: true }], { notice });
+    await line.says('Dienstag um zehn wäre frei.');
+    await line.voiceTurn();
+    await line.untilOver();
+    expect(line.voice()).toMatch(new RegExp(`Dann bis Dienstag um zehn\\. ${notice} Auf Wiederhören!$`));
+    expect(line.end).toMatchObject({ reason: 'done' });
+  });
+
   it('knows it, too, when they hang up into the apology', async () => {
     const line = await greeted(['[never] Bitte entschuldigen Sie die Störung. Auf Wiederhören!']);
     await line.says('Rufen Sie hier nie wieder an!');
@@ -317,6 +438,9 @@ describe('what a goodbye is', () => {
     'Bis zum nächsten Mal!',
     'Bis nächste Woche, tschau.',
     'İyi günler.',
+    'İyi günler efendim.',
+    'Geçmiş olsun, iyi günler.',
+    'Gute Besserung!',
     'Rica ederim, iyi çalışmalar!',
     'Tamamdır, teşekkür ederiz, görüşürüz.',
     'IYI GUNLER',
@@ -331,6 +455,7 @@ describe('what a goodbye is', () => {
     'Danke, und',
     'Gut, dann noch eine Frage',
     'Tschüss?',
+    'Efendim',
     'Pardon, salı günü doluymuş.',
     'Bekler misiniz, bir bakayım.',
     'Bir dakikanızı rica edeceğim.',

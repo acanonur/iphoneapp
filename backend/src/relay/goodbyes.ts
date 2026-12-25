@@ -20,6 +20,13 @@ export function sentenceEnd(words: string): number {
   return -1;
 }
 
+/** The same words up to the end of their last sentence: what breaks off after it is left out. */
+export function wholeSentences(words: string): string {
+  let end = 0;
+  for (let next = sentenceEnd(words); next !== -1; next = sentenceEnd(words.slice(end))) end += next;
+  return words.slice(0, end).trim();
+}
+
 /** Whether what has been said so far breaks off in the middle of a sentence. */
 function isUnfinished(said: string): boolean {
   return said !== '' && (!/[.!?…][“”"»]*$/.test(said) || TITLE.test(said));
@@ -63,7 +70,7 @@ const PARTING_WORDS = new Set(
   wordsOf(`
     auf wiederhören wiedersehen wiederschauen tschüss tschö tschau ciao servus ade adieu
     danke dankeschön vielen herzlichen besten dank ihnen auch ebenfalls ebenso gleichfalls
-    gern gerne geschehen bitte bitteschön keine ursache nichts zu danken
+    gern gerne geschehen bitte bitteschön keine ursache nichts zu danken gute besserung
     ja gut okay ok alles klar in ordnung prima super wunderbar perfekt genau
     einen eine ein noch schönen schönes schöne guten gute angenehmen erfolgreichen
     tag abend nacht vormittag nachmittag woche wochenende feierabend feiertage und dann also
@@ -71,7 +78,7 @@ const PARTING_WORDS = new Set(
     iyi günler akşamlar geceler çalışmalar haftalar hafta sonları hayırlı işler
     görüşürüz görüşmek üzere hoşça kalın hoşçakalın kendinize bakın güle
     teşekkür teşekkürler ederim ederiz çok sağ olun sağolun rica estağfurullah
-    tamam tamamdır peki olur oldu evet tabii size sizlere de da ben biz kolay gelsin
+    tamam tamamdır peki olur oldu evet tabii size sizlere de da ben biz kolay gelsin geçmiş olsun
 
     goodbye bye now thank thanks you very much so welcome re have a an nice good great lovely wonderful
     day evening night weekend one afternoon too the same to and yes yeah okay alright all right sure perfect fine
@@ -99,5 +106,7 @@ export function isFarewell(words: string): boolean {
   const said = plain(words).replace(UNTIL_THEN, ' danke ').trim();
   if (GOES_ON.test(said)) return false;
   const each = said.match(/\p{L}+|\d+/gu) ?? [];
-  return each.length <= 14 && each.every((word) => PARTING_WORDS.has(word));
+  // "İyi günler efendim" is one. "Efendim" alone is somebody who has not understood.
+  const polite = each.length > 1 ? each.filter((word) => word !== 'efendim') : each;
+  return each.length <= 14 && polite.every((word) => PARTING_WORDS.has(word));
 }

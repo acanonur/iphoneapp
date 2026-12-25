@@ -107,7 +107,7 @@ export function telephone(answers: Scripted[], options: LineOptions = {}) {
     if (frame.type !== 'text') return;
     const firm = frame.interruptible === false;
     pending += frame.token;
-    for (const [sentence] of pending.matchAll(/[^.!?]*[.!?]+(\s+|$)/g)) {
+    for (let sentence; (sentence = /^.*?[.!?]+(\s+|$)/s.exec(pending)?.[0]); ) {
       queue.push({ text: sentence, firm, last: false });
       pending = pending.slice(sentence.length);
     }

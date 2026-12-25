@@ -41,7 +41,7 @@ const RING_AT_MOST_MS = (RING_SECONDS + 20) * 1000;
 /** Answered: the connection has to be there by then. */
 const CONNECT_AT_MOST_MS = 15_000;
 /** The line is down: how long to wait for the company to say why. */
-const REASON_AT_MOST_MS = 2_000;
+const REASON_AT_MOST_MS = 4_000;
 /** A connection that ends this soon after the company reported an error on it broke. */
 const BROKEN_WITHIN_MS = 3_000;
 /** After its end, a call is still known for a while: late messages are no surprise. */
@@ -65,6 +65,8 @@ interface LiveCall {
   cutOff: boolean;
   /** The user has hung up, perhaps before there was a call. */
   cancelled: boolean;
+  /** Their last words have been looked at, or are being looked at. */
+  heardOut: boolean;
   /** The task has been closed; nothing about it changes any more. */
   closed: boolean;
   timer: NodeJS.Timeout | null;
@@ -98,6 +100,7 @@ export interface RelayCallsOptions {
   timings?: Partial<Timings>;
   hangUpDelaysMs?: number[];
   askAgainMs?: number[];
+  reasonAtMostMs?: number;
 }
 
 /** The path under which the phone company opens its connection. */
@@ -150,6 +153,7 @@ export class RelayCalls implements CallProvider {
       troubleAt: null,
       cutOff: false,
       cancelled: false,
+      heardOut: false,
       closed: false,
       timer: null,
     };
@@ -376,6 +380,7 @@ export class RelayCalls implements CallProvider {
         if (!call.closed) this.options.update(task.id, { lines }, { ownRecord: true });
       },
       onOver: (end) => this.saidGoodbye(call, end),
+      onObjection: () => this.options.onObjection?.(task),
       log: this.options.log,
       ...(this.options.timings ? { timings: this.options.timings } : {}),
     });
@@ -424,12 +429,11 @@ export class RelayCalls implements CallProvider {
     }
     // Nothing more can be said or heard. Why the line is down comes in a
     // moment, as an event; the call is ended in any case.
-    call.conversation.stop();
+    this.hearOut(call);
     call.cutOff = true;
     if (call.troubleAt !== null && Date.now() - call.troubleAt > BROKEN_WITHIN_MS) call.troubleAt = null;
     if (call.callId) void this.hangUp(call.callId);
-    this.watch(call, REASON_AT_MOST_MS, () => {
-      this.hearOut(call);
+    this.watch(call, this.options.reasonAtMostMs ?? REASON_AT_MOST_MS, () => {
       this.close(call, this.broke(call) ? 'technical' : null, 'The connection ended');
     });
   }
@@ -437,10 +441,11 @@ export class RelayCalls implements CallProvider {
   /** The last thing they said may have been that they do not want to be called again. */
   private hearOut(call: LiveCall): void {
     const { conversation, task } = call;
-    if (!conversation) return;
+    if (!conversation || call.heardOut) return;
+    call.heardOut = true;
     conversation.stop();
-    if (conversation.hasObjected) this.options.onObjection?.(task);
-    else if (conversation.hasLastWords) {
+    // Where it is clear already, it has been kept already.
+    if (!conversation.hasObjected && conversation.hasLastWords) {
       this.lastWords.judge(task, (signal) => conversation.objectedAtLast(signal));
     }
   }

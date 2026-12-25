@@ -88,6 +88,7 @@ async function server(
       phoneFetch: company.fetch,
       claudeFetch: claude.fetch,
       relayTimings: FAST,
+      relayReasonAtMostMs: 400,
       announce: (line) => said.push(line),
       ...options,
     },
