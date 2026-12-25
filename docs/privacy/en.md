@@ -1,22 +1,24 @@
 # Yaver — Privacy Policy
 
-**Effective date:** 18 November 2026<br>
+**Effective date:** 25 December 2026<br>
 Also in: [Deutsch](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/de.md) · [Türkçe](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/tr.md)
+
+**Is this the right policy?** It is for Yaver with a server of your own: you started the server yourself and connected the app to it. If your app was ready at once and never asked for a server, it works with the server that is there for everybody. That one has a policy of its own: in the app, **Settings → About → Privacy policy**.
 
 > **In short**
 >
-> - The developer of Yaver runs no server for you and receives none of the data you put into the app. No Yaver account, no advertising, no analytics, no tracking.
+> - With a server of your own, the developer of Yaver receives none of the data you put into the app. No Yaver account, no advertising, no analytics, no tracking.
 > - What you ask Yaver to do goes only to your Yaver server, which you run yourself (on your computer or at a hosting service). Your tasks, transcripts and reports are kept there.
-> - Until you connect your own accounts, your server only simulates calls, and nothing goes to an AI service. With your own account at Retell AI, an AI phone service, your server makes real calls through Retell. With your own Anthropic key, Anthropic's Claude, an AI, writes your reports and works on your letters, messages and forms. Both process the data outside the EU, mainly in the USA. Before your data goes to them for the first time, the app asks your permission. There is one exception, explained below.
-> - Retell records every real call. Everyone Yaver calls, or who calls you, hears at the start that they are talking to an AI and that the call is recorded. Your server then has Retell delete the call, and the written transcript stays on your server ([details](#retell-ai-real-phone-calls)).
+> - Until you connect your own accounts, your server only simulates calls, and nothing goes to an AI service. With your own account at Retell AI, an AI phone service, your server makes real calls through Retell. With your own Anthropic key, Anthropic's Claude, an AI, writes your reports and works on your letters, messages and forms. Both process the data outside the EU, mainly in the USA. (Telnyx or Twilio can take the place of Retell: [what is different then](#telnyx-or-twilio-in-place-of-retell-ai).) Before your data goes to them for the first time, the app asks your permission. There is one exception, explained below.
+> - Retell records every real call it holds. Everyone Yaver calls, or who calls you, hears at the start that they are talking to an AI and that the call is recorded. Your server then has Retell delete the call, and the written transcript stays on your server ([details](#retell-ai-real-phone-calls)).
 > - The live translator and the translations of call transcripts run on your iPhone, and so does reading the text off a photo of a letter. Speech recognition does too, if your iPhone can recognise the language itself. If it cannot, iOS sends the audio to Apple.
-> - To delete your data: switch off **Answer my calls**, delete your server's `data` folder, then delete the app ([how](#how-long-data-is-kept-and-how-to-delete-it)). Questions: [caanonurr@gmail.com](mailto:caanonurr@gmail.com).
+> - To delete your data: in the app, **Settings → Your data → Delete all my data** ([details](#how-long-data-is-kept-and-how-to-delete-it)). Questions: [caanonurr@gmail.com](mailto:caanonurr@gmail.com).
 
 ## Who is responsible
 
 **The developer of Yaver**, the person named as the seller on Yaver's App Store page. Email: [caanonurr@gmail.com](mailto:caanonurr@gmail.com)
 
-The developer runs no server for users and gets no personal data from the app. The developer gets only:
+From an app that works with your own server, the developer gets no personal data. The developer gets only:
 
 - the emails you send;
 - crash reports and statistics from Apple, if you allow this in your iPhone's settings;
@@ -24,7 +26,7 @@ The developer runs no server for users and gets no personal data from the app. T
 
 The developer is responsible for these only (the "controller").
 
-For Apple's app review, the developer runs a demo server that only simulates calls. Only Apple's reviewers get its address and key. It sends nothing to any AI service, and it is not meant for users.
+If Apple's app review needs a server to try the app with, the developer runs a demo server that only simulates calls. Only Apple's reviewers get its address and key. It sends nothing to any AI service, and it is not meant for users.
 
 Everything else is under your control: your iPhone, your Yaver server and the accounts you connect to it.
 
@@ -52,9 +54,11 @@ The app sends the following only to your Yaver server:
 - each task you create: what Yaver should do, the number to call, the languages, your name, the text read from a letter or form, a reminder date;
 - with every request, the device ID, and the access key if your server asks for it.
 
-Your server keeps all of this in one database file, together with each call's transcript, report and to-dos, and the callers' numbers. Nothing in it is deleted automatically ([how to delete it](#how-long-data-is-kept-and-how-to-delete-it)).
+Your server keeps all of this in one database file, together with each call's transcript, report and to-dos, and the callers' numbers. Nothing in it is deleted by itself: you decide ([how to delete it](#how-long-data-is-kept-and-how-to-delete-it)).
 
 Your server stores no call audio, only the text. Retell AI does record real calls: see [Retell AI](#retell-ai-real-phone-calls).
+
+If somebody says during a call made through Telnyx or Twilio that they do not want to be called again, your server keeps their number and the day, so that it does not call them again.
 
 Your server's window (at a hosting service: its log) shows a line for each event, with the phone number for calls, and your name when you switch answering on. It also shows the access key: do not show it to anyone. With the setting `LOG_REQUESTS=true`, it also shows the IP address of each request.
 
@@ -72,7 +76,7 @@ It does not ask in one case:
 
 - If you add an Anthropic key to your server while **Answer my calls** is already on, Claude writes the notes on answered calls from then on, without a question. You set this up yourself on your server. If you do not want it, switch **Answer my calls** off before you add the key. The app asks the next time you switch it on.
 
-**To take back your permission:** Settings → About → **Withdraw permission** (the button is there once you have allowed a service). If your server makes real calls, the app then also switches **Answer my calls** off. For that, your server must be reachable. If it is not, the app shows an error and answering stays on: switch **Answer my calls** off as soon as your server can be reached. Calls answered until then are still fetched and reported on, and a call that has already started runs to the end. The app asks again before the next task that needs a service. Taking back your permission does not delete what was already sent ([how to delete](#how-long-data-is-kept-and-how-to-delete-it)).
+**To take back your permission:** Settings → Your data → **Withdraw permission** (the button is there once you have allowed a service). If your server makes real calls, the app then also switches **Answer my calls** off. For that, your server must be reachable. If it is not, the app shows an error and answering stays on: switch **Answer my calls** off as soon as your server can be reached. Calls answered until then are still fetched and reported on, and a call that has already started runs to the end. The app asks again before the next task that needs a service. Taking back your permission does not delete what was already sent ([how to delete](#how-long-data-is-kept-and-how-to-delete-it)).
 
 #### Retell AI: real phone calls
 
@@ -87,6 +91,17 @@ Retell AI, Inc., a company in the USA, makes and answers the real phone calls fo
   - Retell says that deleting removes "the call and its associated data", and that it keeps some basic details about the call.
 - **Where the data goes, and AI training:** Retell says it stores and processes data mainly in the USA. For data from the EU, it names safeguards such as the EU Standard Contractual Clauses (contract terms the EU approved for sending data abroad); a copy can be requested at support@retellai.com. It offers its customers, that is you, a data processing agreement. Retell's terms allow it to use call data to improve its services and AI models, after removing what identifies people and combining the data with other data. Yaver cannot be sure that this does not happen; check Retell's terms (linked below).
 - [Retell's privacy policy](https://www.retellai.com/legal/privacy-policy) · [terms](https://www.retellai.com/legal/terms-of-service)
+
+#### Telnyx or Twilio: in place of Retell AI
+
+Instead of Retell, your server can make its calls through Telnyx or Twilio, both from the USA, if you put the keys of your own account there into its settings. Then this is different:
+
+- **What goes there:** the number to call, your phone number there, and everything that is said. The company turns speech into text for your server, and what Yaver says into speech. For this it uses further companies: at present, Telnyx uses Deepgram, Google and Microsoft, and Twilio uses Deepgram and ElevenLabs.
+- **Claude decides what Yaver says.** So your request, your name and the text of the conversation go to Anthropic while the call is going on. Without your own Anthropic key, there are no such calls.
+- **No recording:** your server has nothing recorded, and the opening sentence says that the conversation is written down, not that it is recorded. Telnyx's terms allow it to take samples of calls and check them for fraud and misuse.
+- **How long:** each company keeps the numbers, the time and the duration of a call for its bill, under its own rules.
+- **Answer my calls** does not work with them.
+- [Telnyx's privacy policy](https://telnyx.com/privacy-policy) · [Twilio's privacy policy](https://www.twilio.com/en-us/legal/privacy)
 
 #### Anthropic's Claude: reports, letters, messages and forms
 
@@ -121,7 +136,7 @@ If you run your server at a hosting service instead of on your own computer, you
 
 ### Third parties
 
-The app itself shares your data with no third party. It contains no analytics, advertising or other third-party code, and the developer has no partner or related company that gets user data. Retell AI, Anthropic, Cloudflare or a hosting service get data only from your own server, only in the cases described above, and only because you set them up there. Apple gets data only through iOS, and GitHub only sees your visits to its pages, as described above. The emails you write to the developer are kept with the developer's email provider, Google ([see below](#how-long-data-is-kept-and-how-to-delete-it)). Each of these companies protects the data under its own terms, linked on this page. Where the developer knows that those terms allow more than this policy describes, this page says so, for example Retell's use of de-identified call data.
+The app itself shares your data with no third party. It contains no analytics, advertising or other third-party code, and the developer has no partner or related company that gets user data. Retell AI, Telnyx, Twilio, Anthropic, Cloudflare or a hosting service get data only from your own server, only in the cases described above, and only because you set them up there. Apple gets data only through iOS, and GitHub only sees your visits to its pages, as described above. The emails you write to the developer are kept with the developer's email provider, Google ([see below](#how-long-data-is-kept-and-how-to-delete-it)). Each of these companies protects the data under its own terms, linked on this page. Where the developer knows that those terms allow more than this policy describes, this page says so, for example Retell's use of de-identified call data.
 
 ## Permissions on your iPhone
 
@@ -146,7 +161,7 @@ About the other person, Yaver processes:
 - their voice: Retell processes it during the call and records it until your server has the call deleted (see [Retell AI](#retell-ai-real-phone-calls));
 - what they say: kept as a transcript on your server, and sent to Anthropic if your server has Claude write the reports.
 
-If they want to know what is stored about them, or want it deleted, they should ask you. You are the person named in the call, and you run the Yaver server that keeps the transcript. The developer of Yaver has none of their data. Yaver cannot delete a single call on your server, only everything at once ([how](#how-long-data-is-kept-and-how-to-delete-it)). At Retell, you can delete a single call in your Retell account.
+If they want to know what is stored about them, or want it deleted, they should ask you. You are the person named in the call, and you run the Yaver server that keeps the transcript. The developer of Yaver has none of their data. You can delete a single call in the app: open it, scroll down and tap **Delete this task** ([more](#how-long-data-is-kept-and-how-to-delete-it)). At Retell, you can delete a single call in your Retell account.
 
 ## Your own responsibility
 
@@ -164,11 +179,12 @@ If you use Yaver for work, a business, freelance work, an association, or for ot
 ## How long data is kept, and how to delete it
 
 - **On your iPhone:** until you delete the app (touch and hold the Yaver icon → Remove App → Delete App), and in your iPhone's backups (iCloud or computer) until those are deleted. iOS may keep the access key and the device ID in the Keychain even after you delete the app. If you install Yaver again, it uses them again; without your own server, they are of no use. Translation languages you downloaded stay on the iPhone; you can remove them in Settings → Apps → Translate → Downloaded Languages. Before you delete the app, switch **Answer my calls** off: deleting the app does not stop your server or Retell from answering your calls.
-- **On your server:** until you delete it yourself. The app has no delete button, and Yaver cannot delete single calls. To delete everything:
-  1. In the app, switch **Answer my calls** off, so that Retell stops answering.
-  2. Stop your server: close its window (or press Ctrl-C in it). At a hosting service, stop it there.
-  3. In the Yaver project folder (the one with **Start Yaver.command**), open the folder `backend` and delete the folder `data` inside it. At a hosting service, delete the storage (volume) attached to your server instead.
-  4. All tasks, transcripts and reports are now gone, and so is the access key your server made. When you start your server again, it starts empty. If it shows a new code, scan it with the iPhone's Camera to connect the app again.
+- **On your server:** until you delete it.
+  - **One call, letter or reminder:** open it in the app, scroll down, **Delete this task**.
+  - **Everything:** in the app, **Settings → Your data → Delete all my data**. This deletes your name and all your tasks, conversations and reports, on the server and in the app. If Yaver answers your calls, that ends too, and your name and your note are taken out of the settings for it at Retell. The server must be running for this.
+  - **Every call with one number**, because somebody asks you to: write `FORGET_NUMBERS=` and the number into the server's settings (the file `.env` in the folder `backend`) and start the server again.
+  - **What remains:** for 31 days, the number that the phone service gave a deleted call, so that it is not fetched again; and the numbers of people who do not want to be called.
+  - **The server itself, with its access key:** stop it (close its window, or stop it at the hosting service). In the Yaver project folder (the one with **Start Yaver.command**), open the folder `backend` and delete the folder `data` inside it. At a hosting service, delete the storage (volume) attached to your server.
 - **At Retell:** your server has each call deleted right after it ends, and with the standard set-up Retell deletes calls by itself after one or seven days ([details](#retell-ai-real-phone-calls)). In your Retell account you can also delete calls yourself, and your name, greeting and note (see above).
 - **At Anthropic:** Anthropic deletes the data on its own schedule, normally within 30 days ([details](#anthropics-claude-reports-letters-messages-and-forms)).
 - **Emails to the developer:** kept only as long as needed to answer you, then deleted within 12 months, unless the law requires keeping them longer. You can ask for them to be deleted sooner. This includes problem reports you send after tapping **Report a problem with this result**. Send only what is needed: no passwords or access keys, and other people's details only if the problem cannot be understood without them. The developer uses Gmail, so Google also stores and processes the emails, and may do so in the USA. Google says it is certified under the EU-U.S. Data Privacy Framework, which the EU recognises as giving adequate protection ([Google's privacy policy](https://policies.google.com/privacy)).
@@ -185,7 +201,7 @@ The app has no advertising, no analytics, no tracking and no third-party SDKs (s
 | Emails to the developer | Art. 6(1)(f) GDPR: the developer's legitimate interest in answering you. If your question is about using the app: Art. 6(1)(b) GDPR, to provide the app to you. |
 | Crash reports and statistics from Apple, also from TestFlight | Apple gives them to the developer only in a form that does not identify you (TestFlight: see [Apple](#apple-speech-recognition-translation-crash-reports)). Where they still count as personal data: Art. 6(1)(f) GDPR, the developer's legitimate interest in finding and fixing errors. Whether Apple shares them is your choice in iOS. |
 
-The developer does not process the data on your iPhone and your server, or what your server sends to Retell, Anthropic, Cloudflare or a hosting service. So the developer needs no legal basis for it: you decide about it ([see Your own responsibility](#your-own-responsibility)). The permission the app asks for before data goes to an AI service is Apple's rule and a safeguard for you. It is not consent from the people you call.
+The developer does not process the data on your iPhone and your server, or what your server sends to Retell, Telnyx, Twilio, Anthropic, Cloudflare or a hosting service. So the developer needs no legal basis for it: you decide about it ([see Your own responsibility](#your-own-responsibility)). The permission the app asks for before data goes to an AI service is Apple's rule and a safeguard for you. It is not consent from the people you call.
 
 You do not have to provide any data. Without a server, only the live translator works. Without a permission, only the feature that needs it does not work. Without your name, Yaver places no real calls. Without your email, the developer cannot answer you.
 
@@ -203,7 +219,7 @@ Write to [caanonurr@gmail.com](mailto:caanonurr@gmail.com).
 
 **Your right to object.** You can object at any time to the developer using your emails or crash reports on the basis of its legitimate interest (Art. 21 GDPR). Write to [caanonurr@gmail.com](mailto:caanonurr@gmail.com).
 
-**Everything else is in your hands.** The developer has no access to your iPhone, your server or your accounts at Retell, Anthropic, Cloudflare or a hosting service, so it cannot show, correct or delete anything there. You do that yourself ([how](#how-long-data-is-kept-and-how-to-delete-it)), or you ask those companies; their privacy policies are linked above. To stop Apple's crash reports: on your iPhone, Settings → Privacy & Security → Analytics & Improvements → Share With App Developers. To take back the app's permission for AI services: in Yaver, Settings → About → Withdraw permission.
+**Everything else is in your hands.** The developer has no access to your iPhone, your server or your accounts at Retell, Telnyx, Twilio, Anthropic, Cloudflare or a hosting service, so it cannot show, correct or delete anything there. You do that yourself ([how](#how-long-data-is-kept-and-how-to-delete-it)), or you ask those companies; their privacy policies are linked above. To stop Apple's crash reports: on your iPhone, Settings → Privacy & Security → Analytics & Improvements → Share With App Developers. To take back the app's permission for AI services: in Yaver, Settings → Your data → Withdraw permission.
 
 **Complaints.** You can complain to a data protection authority, in particular in the EU country where you live or work, or where you think the law was broken (Art. 77 GDPR): [authorities in Germany](https://www.bfdi.bund.de/DE/Service/Anschriften/Laender/Laender-node.html) · [authorities in all EU and EEA countries](https://www.edpb.europa.eu/about-edpb/our-members_en).
 

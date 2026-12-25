@@ -453,6 +453,22 @@ export class TaskStore {
     return rows.length;
   }
 
+  /**
+   * Deletes every call with a number, whoever had it placed: somebody who was
+   * called has asked for it. Nothing that is still going on.
+   */
+  deleteCallsWith(number: string): number {
+    if (this.closed) return 0;
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM tasks
+         WHERE phone_number = ? AND status NOT IN ('queued', 'dialing', 'in_progress')`,
+      )
+      .all(number) as unknown as { id: string }[];
+    for (const row of rows) this.deleteTask(row.id);
+    return rows.length;
+  }
+
   countTasks(deviceId: string): number {
     return this.countWhere('1 = 1', deviceId);
   }

@@ -1,22 +1,24 @@
 # Yaver – Datenschutzerklärung
 
-**Gültig ab:** 18. November 2026<br>
+**Gültig ab:** 25. Dezember 2026<br>
 Diese Datenschutzerklärung gibt es mit demselben Inhalt auch auf Englisch und Türkisch: [English](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/en.md) · [Türkçe](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/tr.md)
+
+**Ist das die richtige Erklärung?** Sie gilt für Yaver mit einem eigenen Server: Sie haben den Server selbst gestartet und die App damit verbunden. War Ihre App sofort einsatzbereit und hat nie nach einem Server gefragt, arbeitet sie mit dem Server, der für alle da ist. Für ihn gibt es eine eigene Erklärung: in der App unter **Einstellungen → Über Yaver → Datenschutzerklärung**.
 
 > **Das Wichtigste in Kürze**
 >
-> - Der Entwickler von Yaver betreibt keinen Server für Sie und erhält keine der Daten, die Sie in die App eingeben. Es gibt kein Yaver-Konto, keine Werbung, keine Nutzungsanalyse und kein Tracking.
+> - Mit einem eigenen Server erhält der Entwickler von Yaver keine der Daten, die Sie in die App eingeben. Es gibt kein Yaver-Konto, keine Werbung, keine Nutzungsanalyse und kein Tracking.
 > - Was Sie Yaver auftragen, geht nur an Ihren Yaver-Server, den Sie selbst betreiben (auf Ihrem Computer oder bei einem Hosting-Anbieter). Dort werden Ihre Aufgaben, Mitschriften und Berichte gespeichert.
-> - Solange Sie keine eigenen Konten verbinden, simuliert Ihr Server Anrufe nur, und nichts geht an einen KI-Dienst. Mit Ihrem eigenen Konto bei Retell AI, einem KI-Telefondienst, tätigt Ihr Server über Retell echte Anrufe. Mit Ihrem eigenen API-Schlüssel von Anthropic schreibt Claude, die KI von Anthropic, Ihre Berichte und bearbeitet Ihre Briefe, Nachrichten und Formulare. Beide verarbeiten die Daten außerhalb der EU, vor allem in den USA. Bevor Ihre Daten zum ersten Mal an einen dieser Dienste gehen, bittet die App Sie um Erlaubnis. Es gibt eine Ausnahme; sie wird weiter unten erklärt.
+> - Solange Sie keine eigenen Konten verbinden, simuliert Ihr Server Anrufe nur, und nichts geht an einen KI-Dienst. Mit Ihrem eigenen Konto bei Retell AI, einem KI-Telefondienst, tätigt Ihr Server über Retell echte Anrufe. Mit Ihrem eigenen API-Schlüssel von Anthropic schreibt Claude, die KI von Anthropic, Ihre Berichte und bearbeitet Ihre Briefe, Nachrichten und Formulare. Beide verarbeiten die Daten außerhalb der EU, vor allem in den USA. (An die Stelle von Retell können Telnyx oder Twilio treten: [was dann anders ist](#telnyx-oder-twilio-anstelle-von-retell-ai).) Bevor Ihre Daten zum ersten Mal an einen dieser Dienste gehen, bittet die App Sie um Erlaubnis. Es gibt eine Ausnahme; sie wird weiter unten erklärt.
 > - Retell zeichnet jeden echten Anruf auf. Wer von Yaver angerufen wird oder Sie anruft, hört gleich zu Beginn, dass am anderen Ende eine KI spricht und dass das Gespräch aufgezeichnet wird. Danach lässt Ihr Server den Anruf bei Retell löschen; die schriftliche Mitschrift bleibt auf Ihrem Server ([Details](#retell-ai-echte-anrufe)).
 > - Der Live-Übersetzer und die Übersetzungen der Mitschriften Ihrer Anrufe laufen auf Ihrem iPhone, ebenso das Erkennen des Textes auf dem Foto eines Briefs. Auch die Spracherkennung läuft dort, wenn Ihr iPhone die Sprache selbst erkennen kann. Kann es das nicht, sendet iOS den Ton an Apple.
-> - So löschen Sie Ihre Daten: Schalten Sie **Anrufe für mich annehmen** aus, löschen Sie den Ordner `data` Ihres Servers und löschen Sie dann die App ([so geht’s](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)). Fragen: [caanonurr@gmail.com](mailto:caanonurr@gmail.com).
+> - So löschen Sie Ihre Daten: in der App unter **Einstellungen → Ihre Daten → Alle meine Daten löschen** ([Einzelheiten](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)). Fragen: [caanonurr@gmail.com](mailto:caanonurr@gmail.com).
 
 ## Wer ist verantwortlich?
 
 **Der Entwickler von Yaver** – die Person, die auf der App-Store-Seite von Yaver als Anbieter genannt ist. E-Mail: [caanonurr@gmail.com](mailto:caanonurr@gmail.com)
 
-Der Entwickler betreibt keinen Server für Nutzer und erhält von der App keine personenbezogenen Daten. Er erhält nur:
+Von einer App, die mit Ihrem eigenen Server arbeitet, erhält der Entwickler keine personenbezogenen Daten. Er erhält nur:
 
 - die E-Mails, die Sie ihm schicken;
 - Absturzberichte und Statistiken von Apple, wenn Sie das in den Einstellungen Ihres iPhone erlauben;
@@ -24,7 +26,7 @@ Der Entwickler betreibt keinen Server für Nutzer und erhält von der App keine 
 
 Nur für diese Daten ist der Entwickler verantwortlich (der „Verantwortliche“ im Sinne der Datenschutz-Grundverordnung, DSGVO).
 
-Für die App-Prüfung durch Apple betreibt der Entwickler einen Demo-Server, der Anrufe nur simuliert. Seine Adresse und seinen Zugangsschlüssel erhalten nur die Prüfer von Apple. Dieser Server sendet nichts an KI-Dienste und ist nicht für Nutzer gedacht.
+Braucht Apple für die App-Prüfung einen Server zum Ausprobieren, betreibt der Entwickler dafür einen Demo-Server, der Anrufe nur simuliert. Seine Adresse und seinen Zugangsschlüssel erhalten nur die Prüfer von Apple. Dieser Server sendet nichts an KI-Dienste und ist nicht für Nutzer gedacht.
 
 Alles andere liegt bei Ihnen: Ihr iPhone, Ihr Yaver-Server und die Konten, die Sie mit ihm verbinden.
 
@@ -52,9 +54,11 @@ Folgendes sendet die App nur an Ihren Yaver-Server:
 - jede Aufgabe, die Sie anlegen: was Yaver tun soll, die anzurufende Nummer, die Sprachen, Ihren Namen, den aus einem Brief oder Formular gelesenen Text und ein Erinnerungsdatum;
 - bei jeder Anfrage die Geräte-ID und, wenn Ihr Server ihn verlangt, den Zugangsschlüssel.
 
-Ihr Server speichert all das in einer Datenbankdatei, zusammen mit der Mitschrift, dem Bericht und den offenen Punkten jedes Anrufs sowie den Nummern der Anrufer. Nichts davon wird automatisch gelöscht ([so löschen Sie es](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)).
+Ihr Server speichert all das in einer Datenbankdatei, zusammen mit der Mitschrift, dem Bericht und den offenen Punkten jedes Anrufs sowie den Nummern der Anrufer. Nichts davon wird von selbst gelöscht: Das entscheiden Sie ([so löschen Sie es](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)).
 
 Ihr Server speichert keine Tonaufnahmen der Anrufe, nur den Text. Retell AI zeichnet echte Anrufe dagegen auf: siehe [Retell AI](#retell-ai-echte-anrufe).
+
+Sagt jemand in einem Anruf über Telnyx oder Twilio, dass er nicht wieder angerufen werden möchte, merkt sich Ihr Server seine Nummer und den Tag, damit er dort nicht noch einmal anruft.
 
 Das Fenster Ihres Servers (bei einem Hosting-Anbieter: sein Log) zeigt zu jedem Ereignis eine Zeile – bei Anrufen mit der Telefonnummer und, wenn Sie das Annehmen von Anrufen einschalten, mit Ihrem Namen. Es zeigt auch den Zugangsschlüssel: Zeigen Sie ihn niemandem. Mit der Einstellung `LOG_REQUESTS=true` zeigt es außerdem die IP-Adresse jeder Anfrage.
 
@@ -72,7 +76,7 @@ In einem Fall fragt sie nicht:
 
 - Wenn Sie Ihrem Server einen API-Schlüssel von Anthropic hinzufügen, während **Anrufe für mich annehmen** schon eingeschaltet ist, schreibt Claude ab dann die Notizen zu angenommenen Anrufen, ohne dass die App fragt. Das richten Sie selbst auf Ihrem Server ein. Wenn Sie das nicht möchten, schalten Sie **Anrufe für mich annehmen** aus, bevor Sie den Schlüssel hinzufügen. Die App fragt dann, wenn Sie das Annehmen das nächste Mal einschalten.
 
-**So widerrufen Sie Ihre Erlaubnis:** Einstellungen → Über Yaver → **Erlaubnis widerrufen** (die Schaltfläche erscheint dort, sobald Sie einen Dienst erlaubt haben). Ist Ihr Server für echte Anrufe eingerichtet, schaltet die App dabei auch **Anrufe für mich annehmen** aus. Dafür muss Ihr Server erreichbar sein. Ist er nicht erreichbar, zeigt die App einen Fehler, und das Annehmen bleibt eingeschaltet: Schalten Sie **Anrufe für mich annehmen** aus, sobald Ihr Server wieder erreichbar ist. Bis dahin angenommene Anrufe werden trotzdem noch abgerufen, und es werden Berichte dazu erstellt; ein bereits begonnener Anruf läuft bis zum Ende. Vor der nächsten Aufgabe, die einen Dienst braucht, fragt die App erneut. Der Widerruf löscht nicht, was bereits gesendet wurde ([so löschen Sie es](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)).
+**So widerrufen Sie Ihre Erlaubnis:** Einstellungen → Ihre Daten → **Erlaubnis widerrufen** (die Schaltfläche erscheint dort, sobald Sie einen Dienst erlaubt haben). Ist Ihr Server für echte Anrufe eingerichtet, schaltet die App dabei auch **Anrufe für mich annehmen** aus. Dafür muss Ihr Server erreichbar sein. Ist er nicht erreichbar, zeigt die App einen Fehler, und das Annehmen bleibt eingeschaltet: Schalten Sie **Anrufe für mich annehmen** aus, sobald Ihr Server wieder erreichbar ist. Bis dahin angenommene Anrufe werden trotzdem noch abgerufen, und es werden Berichte dazu erstellt; ein bereits begonnener Anruf läuft bis zum Ende. Vor der nächsten Aufgabe, die einen Dienst braucht, fragt die App erneut. Der Widerruf löscht nicht, was bereits gesendet wurde ([so löschen Sie es](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)).
 
 #### Retell AI: echte Anrufe
 
@@ -87,6 +91,17 @@ Retell AI, Inc., ein Unternehmen in den USA, tätigt die echten Anrufe für Ihre
   - Retell gibt an, dass das Löschen „den Anruf und die zugehörigen Daten“ entfernt und dass Retell einige grundlegende Angaben zum Anruf behält.
 - **Verarbeitungsort und KI-Training:** Nach eigenen Angaben speichert und verarbeitet Retell Daten vor allem in den USA. Für Daten aus der EU nennt Retell Garantien wie die EU-Standardvertragsklauseln (von der EU-Kommission beschlossene Vertragsklauseln für die Übermittlung von Daten in Drittländer); eine Kopie können Sie unter support@retellai.com anfordern. Seinen Kunden – also Ihnen – bietet Retell einen Auftragsverarbeitungsvertrag an. Nach seinen Bedingungen darf Retell Anrufdaten nutzen, um seine Dienste und KI-Modelle zu verbessern – nachdem Merkmale entfernt wurden, die Personen erkennbar machen, und die Daten mit anderen Daten zusammengefasst wurden. Yaver kann nicht ausschließen, dass das geschieht; prüfen Sie die Bedingungen von Retell (unten verlinkt).
 - [Datenschutzerklärung von Retell](https://www.retellai.com/legal/privacy-policy) · [Nutzungsbedingungen](https://www.retellai.com/legal/terms-of-service)
+
+#### Telnyx oder Twilio: anstelle von Retell AI
+
+Statt über Retell kann Ihr Server auch über Telnyx oder Twilio telefonieren, beide aus den USA, wenn Sie die Schlüssel Ihres eigenen Kontos dort in seine Einstellungen eintragen. Dann ist Folgendes anders:
+
+- **Was dorthin geht:** die Nummer, die angerufen wird, Ihre Telefonnummer dort und alles, was gesagt wird. Das Unternehmen wandelt für Ihren Server Sprache in Text um und das, was Yaver sagt, in Sprache. Dafür nutzt es weitere Unternehmen: zurzeit Telnyx die Dienste von Deepgram, Google und Microsoft, Twilio die von Deepgram und ElevenLabs.
+- **Claude entscheidet, was Yaver sagt.** Deshalb gehen Ihr Anliegen, Ihr Name und der Text des Gesprächs schon während des Anrufs an Anthropic. Ohne Ihren eigenen Schlüssel von Anthropic gibt es diese Anrufe nicht.
+- **Keine Aufnahme:** Ihr Server lässt nichts aufzeichnen, und der erste Satz sagt, dass das Gespräch mitgeschrieben wird, nicht, dass es aufgezeichnet wird. Nach seinen Bedingungen darf Telnyx Stichproben von Anrufen nehmen und auf Betrug und Missbrauch prüfen.
+- **Wie lange:** Beide speichern Nummern, Zeitpunkt und Dauer eines Anrufs für ihre Abrechnung, nach ihren eigenen Regeln.
+- **Anrufe für mich annehmen** funktioniert damit nicht.
+- [Datenschutzerklärung von Telnyx](https://telnyx.com/privacy-policy) · [Datenschutzerklärung von Twilio](https://www.twilio.com/en-us/legal/privacy)
 
 #### Claude von Anthropic: Berichte, Briefe, Nachrichten und Formulare
 
@@ -121,7 +136,7 @@ Die Schaltfläche „… zurückrufen“ öffnet die Telefon-App des iPhone mit 
 
 ### Weitergabe an Dritte
 
-Die App selbst gibt Ihre Daten an keine Dritten weiter. Sie enthält keinen Analyse-, Werbe- oder sonstigen Code von Drittanbietern, und der Entwickler hat keine Partner oder verbundenen Unternehmen, die Nutzerdaten erhalten. Retell AI, Anthropic, Cloudflare oder ein Hosting-Anbieter erhalten Daten nur von Ihrem eigenen Server, nur in den oben beschriebenen Fällen und nur, weil Sie sie dort eingerichtet haben. Apple erhält Daten nur über iOS, und GitHub sieht nur Ihre Besuche auf seinen Seiten, wie oben beschrieben. Die E-Mails, die Sie dem Entwickler schreiben, liegen bei seinem E-Mail-Anbieter Google ([siehe unten](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)). Jedes dieser Unternehmen schützt die Daten nach seinen eigenen Bedingungen, die auf dieser Seite verlinkt sind. Wo der Entwickler weiß, dass diese Bedingungen mehr erlauben, als diese Erklärung beschreibt, steht das hier – zum Beispiel, dass Retell Anrufdaten nutzen darf, aus denen Merkmale entfernt wurden, die Personen erkennbar machen.
+Die App selbst gibt Ihre Daten an keine Dritten weiter. Sie enthält keinen Analyse-, Werbe- oder sonstigen Code von Drittanbietern, und der Entwickler hat keine Partner oder verbundenen Unternehmen, die Nutzerdaten erhalten. Retell AI, Telnyx, Twilio, Anthropic, Cloudflare oder ein Hosting-Anbieter erhalten Daten nur von Ihrem eigenen Server, nur in den oben beschriebenen Fällen und nur, weil Sie sie dort eingerichtet haben. Apple erhält Daten nur über iOS, und GitHub sieht nur Ihre Besuche auf seinen Seiten, wie oben beschrieben. Die E-Mails, die Sie dem Entwickler schreiben, liegen bei seinem E-Mail-Anbieter Google ([siehe unten](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)). Jedes dieser Unternehmen schützt die Daten nach seinen eigenen Bedingungen, die auf dieser Seite verlinkt sind. Wo der Entwickler weiß, dass diese Bedingungen mehr erlauben, als diese Erklärung beschreibt, steht das hier – zum Beispiel, dass Retell Anrufdaten nutzen darf, aus denen Merkmale entfernt wurden, die Personen erkennbar machen.
 
 ## Berechtigungen auf Ihrem iPhone
 
@@ -146,7 +161,7 @@ Zu Beginn jedes echten Anrufs sagt die KI, dass sie ein KI-Assistent ist, der f�
 - ihre Stimme: Retell verarbeitet sie während des Anrufs und zeichnet sie auf; die Aufnahme bleibt bei Retell, bis Ihr Server den Anruf löschen lässt (siehe [Retell AI](#retell-ai-echte-anrufe));
 - was sie sagt: Das wird als Mitschrift auf Ihrem Server gespeichert und an Anthropic gesendet, wenn Ihr Server die Berichte von Claude schreiben lässt.
 
-Möchte diese Person wissen, was über sie gespeichert ist, oder möchte sie, dass es gelöscht wird, sollte sie sich an Sie wenden: Sie sind die Person, die im Anruf genannt wird, und Sie betreiben den Yaver-Server, der die Mitschrift speichert. Der Entwickler von Yaver hat keine Daten dieser Person. Yaver kann auf Ihrem Server keinen einzelnen Anruf löschen, nur alles auf einmal ([so geht’s](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)). Bei Retell können Sie einen einzelnen Anruf in Ihrem Retell-Konto löschen.
+Möchte diese Person wissen, was über sie gespeichert ist, oder möchte sie, dass es gelöscht wird, sollte sie sich an Sie wenden: Sie sind die Person, die im Anruf genannt wird, und Sie betreiben den Yaver-Server, der die Mitschrift speichert. Der Entwickler von Yaver hat keine Daten dieser Person. Einen einzelnen Anruf löschen Sie in der App: Öffnen Sie ihn, blättern Sie nach unten und tippen Sie auf **Diese Aufgabe löschen** ([mehr dazu](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)). Bei Retell können Sie einen einzelnen Anruf in Ihrem Retell-Konto löschen.
 
 ## Ihre eigene Verantwortung
 
@@ -164,11 +179,12 @@ Nutzen Sie Yaver beruflich, für ein Unternehmen, eine freiberufliche Tätigkeit
 ## Wie lange Daten bleiben und wie Sie sie löschen
 
 - **Auf Ihrem iPhone:** bis Sie die App löschen (Yaver-Symbol gedrückt halten → App entfernen → App löschen), und in den Backups Ihres iPhone (in iCloud oder auf dem Computer), bis diese gelöscht werden. iOS kann den Zugangsschlüssel und die Geräte-ID auch nach dem Löschen der App im Schlüsselbund behalten. Installieren Sie Yaver erneut, verwendet die App sie wieder; ohne Ihren eigenen Server nützen sie nichts. Sprachen, die Sie für die Übersetzung geladen haben, bleiben auf dem iPhone; Sie können sie unter Einstellungen → Apps → Übersetzen → Geladene Sprachen entfernen. Schalten Sie **Anrufe für mich annehmen** aus, bevor Sie die App löschen: Das Löschen der App hindert weder Ihren Server noch Retell daran, Ihre Anrufe anzunehmen.
-- **Auf Ihrem Server:** bis Sie sie selbst löschen. Die App hat keine Schaltfläche zum Löschen, und Yaver kann keine einzelnen Anrufe löschen. So löschen Sie alles:
-  1. Schalten Sie in der App **Anrufe für mich annehmen** aus, damit Retell keine Anrufe mehr annimmt.
-  2. Beenden Sie Ihren Server: Schließen Sie sein Fenster (oder drücken Sie darin Ctrl-C). Bei einem Hosting-Anbieter beenden Sie ihn dort.
-  3. Öffnen Sie im Yaver-Projektordner (dem Ordner mit **Start Yaver.command**) den Ordner `backend` und löschen Sie darin den Ordner `data`. Bei einem Hosting-Anbieter löschen Sie stattdessen den Speicher (das „Volume“), der mit Ihrem Server verbunden ist.
-  4. Damit sind alle Aufgaben, Mitschriften und Berichte gelöscht, ebenso der Zugangsschlüssel, den Ihr Server erzeugt hat. Wenn Sie Ihren Server wieder starten, ist er leer. Zeigt er einen neuen Code, scannen Sie ihn mit der Kamera des iPhone, um die App wieder zu verbinden.
+- **Auf Ihrem Server:** bis Sie sie löschen.
+  - **Ein Anruf, ein Brief oder eine Erinnerung:** in der App öffnen, nach unten blättern, **Diese Aufgabe löschen**.
+  - **Alles:** in der App unter **Einstellungen → Ihre Daten → Alle meine Daten löschen**. Damit werden Ihr Name und alle Ihre Aufgaben, Gespräche und Berichte gelöscht, auf dem Server und in der App. Nimmt Yaver Ihre Anrufe an, endet auch das, und Ihr Name und Ihr Hinweis für Anrufer werden aus den Einstellungen dafür bei Retell entfernt. Der Server muss dafür laufen.
+  - **Alle Anrufe mit einer bestimmten Nummer**, weil jemand Sie darum bittet: Schreiben Sie `FORGET_NUMBERS=` und die Nummer in die Einstellungen des Servers (die Datei `.env` im Ordner `backend`) und starten Sie ihn neu.
+  - **Was bleibt:** 31 Tage lang die Nummer, die der Telefondienst einem gelöschten Anruf gegeben hat, damit er nicht noch einmal abgerufen wird; außerdem die Nummern von Menschen, die nicht angerufen werden möchten.
+  - **Der Server selbst mit seinem Zugangsschlüssel:** Beenden Sie ihn (schließen Sie sein Fenster oder beenden Sie ihn beim Hosting-Anbieter). Öffnen Sie im Yaver-Projektordner (dem Ordner mit **Start Yaver.command**) den Ordner `backend` und löschen Sie darin den Ordner `data`. Bei einem Hosting-Anbieter löschen Sie den Speicher (das „Volume“), der mit Ihrem Server verbunden ist.
 - **Bei Retell:** Ihr Server lässt jeden Anruf gleich nach dessen Ende löschen, und mit der Standardeinrichtung löscht Retell Anrufe nach einem oder nach sieben Tagen auch selbst ([Details](#retell-ai-echte-anrufe)). In Ihrem Retell-Konto können Sie außerdem selbst Anrufe löschen, ebenso Ihren Namen, die Begrüßung und Ihren Hinweis für Anrufer (siehe oben).
 - **Bei Anthropic:** Anthropic löscht die Daten nach eigenen Fristen, normalerweise innerhalb von 30 Tagen ([Details](#claude-von-anthropic-berichte-briefe-nachrichten-und-formulare)).
 - **E-Mails an den Entwickler:** Die E-Mails werden nur so lange aufbewahrt, wie es für die Antwort nötig ist, und danach innerhalb von 12 Monaten gelöscht, sofern das Gesetz keine längere Aufbewahrung verlangt. Sie können verlangen, dass sie früher gelöscht werden. Das gilt auch für Problemmeldungen, die Sie senden, nachdem Sie auf **Ein Problem mit diesem Ergebnis melden** getippt haben. Senden Sie nur, was nötig ist: keine Passwörter oder Zugangsschlüssel – und Angaben über andere Personen nur, wenn das Problem ohne sie nicht zu verstehen ist. Der Entwickler nutzt Gmail; deshalb speichert und verarbeitet auch Google die E-Mails, möglicherweise in den USA. Google gibt an, nach dem Datenschutzrahmen EU-USA zertifiziert zu sein, für den die EU-Kommission ein angemessenes Schutzniveau festgestellt hat ([Datenschutzerklärung von Google](https://policies.google.com/privacy?hl=de)).
@@ -185,7 +201,7 @@ Die App enthält keine Werbung, keine Nutzungsanalyse, kein Tracking und keine S
 | E-Mails an den Entwickler | Art. 6 Abs. 1 lit. f DSGVO: das berechtigte Interesse des Entwicklers, Ihnen zu antworten. Geht es in Ihrer Frage um die Nutzung der App: Art. 6 Abs. 1 lit. b DSGVO, um Ihnen die App bereitzustellen. |
 | Absturzberichte und Statistiken von Apple, auch aus TestFlight | Apple stellt sie dem Entwickler nur in einer Form bereit, in der Sie nicht persönlich erkennbar sind (TestFlight: siehe [Apple](#apple-spracherkennung-übersetzung-absturzberichte)). Soweit es dennoch personenbezogene Daten sind: Art. 6 Abs. 1 lit. f DSGVO, das berechtigte Interesse des Entwicklers, Fehler zu finden und zu beheben. Ob Apple sie weitergibt, entscheiden Sie in iOS. |
 
-Die Daten auf Ihrem iPhone und auf Ihrem Server sowie das, was Ihr Server an Retell, Anthropic, Cloudflare oder einen Hosting-Anbieter sendet, verarbeitet der Entwickler nicht. Er braucht dafür deshalb keine Rechtsgrundlage – darüber entscheiden Sie ([siehe „Ihre eigene Verantwortung“](#ihre-eigene-verantwortung)). Die Erlaubnis, die die App einholt, bevor Daten an einen KI-Dienst gehen, ist eine Vorgabe von Apple und ein Schutz für Sie. Diese Erlaubnis ist keine Einwilligung der Personen, mit denen Yaver für Sie telefoniert.
+Die Daten auf Ihrem iPhone und auf Ihrem Server sowie das, was Ihr Server an Retell, Telnyx, Twilio, Anthropic, Cloudflare oder einen Hosting-Anbieter sendet, verarbeitet der Entwickler nicht. Er braucht dafür deshalb keine Rechtsgrundlage – darüber entscheiden Sie ([siehe „Ihre eigene Verantwortung“](#ihre-eigene-verantwortung)). Die Erlaubnis, die die App einholt, bevor Daten an einen KI-Dienst gehen, ist eine Vorgabe von Apple und ein Schutz für Sie. Diese Erlaubnis ist keine Einwilligung der Personen, mit denen Yaver für Sie telefoniert.
 
 Sie sind nicht verpflichtet, Daten anzugeben. Ohne Server funktioniert nur der Live-Übersetzer. Ohne eine Berechtigung funktioniert nur die Funktion nicht, die sie braucht. Ohne Ihren Namen tätigt Yaver keine echten Anrufe. Ohne Ihre E-Mail-Adresse kann der Entwickler Ihnen nicht antworten.
 
@@ -203,7 +219,7 @@ Schreiben Sie dazu an [caanonurr@gmail.com](mailto:caanonurr@gmail.com).
 
 **Ihr Widerspruchsrecht.** Sie können jederzeit widersprechen, wenn der Entwickler Ihre E-Mails oder Absturzberichte auf Grundlage seines berechtigten Interesses verarbeitet (Art. 21 DSGVO). Schreiben Sie dazu an [caanonurr@gmail.com](mailto:caanonurr@gmail.com).
 
-**Alles andere liegt in Ihrer Hand.** Der Entwickler hat keinen Zugriff auf Ihr iPhone, Ihren Server oder Ihre Konten bei Retell, Anthropic, Cloudflare oder einem Hosting-Anbieter. Er kann dort also nichts anzeigen, berichtigen oder löschen. Das tun Sie selbst ([so geht’s](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)), oder Sie wenden sich an diese Unternehmen; ihre Datenschutzerklärungen sind oben verlinkt. Wenn Apple keine Absturzberichte mehr an den Entwickler weitergeben soll: Schalten Sie auf Ihrem iPhone unter Einstellungen → Datenschutz & Sicherheit → Analyse & Verbesserungen die Option „Mit App-Entwicklern teilen“ aus. So widerrufen Sie Ihre Erlaubnis für KI-Dienste: in Yaver unter Einstellungen → Über Yaver → Erlaubnis widerrufen.
+**Alles andere liegt in Ihrer Hand.** Der Entwickler hat keinen Zugriff auf Ihr iPhone, Ihren Server oder Ihre Konten bei Retell, Telnyx, Twilio, Anthropic, Cloudflare oder einem Hosting-Anbieter. Er kann dort also nichts anzeigen, berichtigen oder löschen. Das tun Sie selbst ([so geht’s](#wie-lange-daten-bleiben-und-wie-sie-sie-löschen)), oder Sie wenden sich an diese Unternehmen; ihre Datenschutzerklärungen sind oben verlinkt. Wenn Apple keine Absturzberichte mehr an den Entwickler weitergeben soll: Schalten Sie auf Ihrem iPhone unter Einstellungen → Datenschutz & Sicherheit → Analyse & Verbesserungen die Option „Mit App-Entwicklern teilen“ aus. So widerrufen Sie Ihre Erlaubnis für KI-Dienste: in Yaver unter Einstellungen → Ihre Daten → Erlaubnis widerrufen.
 
 **Beschwerderecht.** Sie können sich bei einer Datenschutz-Aufsichtsbehörde beschweren, insbesondere in dem EU-Mitgliedstaat, in dem Sie leben oder arbeiten oder in dem Ihrer Ansicht nach gegen das Datenschutzrecht verstoßen wurde (Art. 77 DSGVO): [Aufsichtsbehörden in Deutschland](https://www.bfdi.bund.de/DE/Service/Anschriften/Laender/Laender-node.html) · [Aufsichtsbehörden in allen Ländern der EU und des EWR](https://www.edpb.europa.eu/about-edpb/our-members_en).
 

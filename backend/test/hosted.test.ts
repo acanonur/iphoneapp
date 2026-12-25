@@ -1166,6 +1166,39 @@ describe('whoever is called from a shared server', () => {
     }
   });
 
+  it('can have everything about the calls to them deleted, whoever had them placed', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'yaver-'));
+    try {
+      const env = { DB_PATH: join(folder, 'calls.db') };
+      let built = (await readyServer({ env })).app;
+      const file = (owner: string, phoneNumber: string) => {
+        const task = newTask({ deviceId: owner, kind: 'call', goal: callBody.goal, phoneNumber });
+        built.store.create({ ...task, status: 'completed' });
+        return task.id;
+      };
+      const gone = [file('one', '+493012345678'), file('two', '+493012345678')];
+      const other = file('one', '+4930123456789');
+      await built.fastify.close();
+
+      const next = await readyServer({ env: { ...env, FORGET_NUMBERS: '+49 30 12345678' } });
+      built = next.app;
+      await built.fastify.ready();
+      for (const id of gone) expect(built.store.get(id)).toBeUndefined();
+      expect(built.store.get(other)).toBeDefined();
+      expect(next.said.join('\n')).toContain('2 calls with');
+      expect(next.said.join('\n')).not.toContain('+493012345678');
+      // Not in the copy for the backup either.
+      const copy = new TaskStore(join(folder, 'copy-for-backup.db'));
+      expect(copy.get(gone[0]!)).toBeUndefined();
+      expect(copy.get(other)).toBeDefined();
+      copy.close();
+    } finally {
+      await app?.fastify.close();
+      app = null;
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it('can always find out who is behind it: otherwise there are no real calls', async () => {
     const { app: built, retell } = await readyServer({ env: { PUBLISHER_ADDRESS: '' } });
     expect(built.phoneState()).toMatchObject({ ready: false, problem: 'no_publisher' });

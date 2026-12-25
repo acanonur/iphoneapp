@@ -27,8 +27,10 @@ enum Links {
         return server.baseURL.appending(path: "imprint/\(L10n.language.rawValue)")
     }
 
-    static var help: URL {
-        URL(string: "\(pages)/support.md")!
+    /// Somebody who runs the server too needs help with that, above all.
+    @MainActor
+    static func help(for server: ServerStore) -> URL {
+        URL(string: "\(pages)/\(server.isForEverybody ? "support" : "support-own-server").md")!
     }
 
     /// The part of the help page that says how to report a wrong or harmful

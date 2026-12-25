@@ -662,7 +662,7 @@ struct SettingsView: View {
                 if let imprint = Links.imprint(for: server) {
                     aboutLink(L("Imprint"), imprint)
                 }
-                aboutLink(L("Help and contact"), Links.help)
+                aboutLink(L("Help and contact"), Links.help(for: server))
             }
             .padding(.top, 12)
         }

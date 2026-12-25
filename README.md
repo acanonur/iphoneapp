@@ -19,7 +19,7 @@ and handles the conversation. While the call is going on you see every sentence 
 screen — **with its translation into your language underneath** — and afterwards a short
 report: what was agreed, and what you still have to do.
 
-> *"Call my dentist at +49 30 1234567 and book a check-up for next week, mornings
+> *"Call my dentist at +49 30 23125107 and book a check-up for next week, mornings
 > preferred."* → three minutes later: *"Randevunuz salı 10.30'da alındı. Sigorta
 > kartınızı getirmeniz gerekiyor."*
 
@@ -40,9 +40,24 @@ The whole app is in **English, German and Turkish** and follows the iPhone's lan
 <img src="docs/brand/yaver-icon.png" alt="The Yaver app icon: a white Y with a square full stop on red" width="120">
 </p>
 
+## Two ways to run it
+
+The call itself does not happen on the iPhone: iOS lets no app listen or speak in phone
+calls, FaceTime calls or WhatsApp calls ([what is possible, and what is
+not](docs/phone-whatsapp-facetime.md)). It happens on a server. There are two ways to have
+one:
+
+| | One server for everybody | A server of your own |
+|---|---|---|
+| For | people who get the app from the App Store or from you | trying things out, or keeping everything at home |
+| Who sets it up | you, once, for all of them | whoever uses the app |
+| What the people with the app do | nothing: the app connects by itself | scan a code or be on the same Wi-Fi |
+| Limits | per person and for all together, so that the bill cannot run away | per day |
+| Guide | **[docs/server-for-everybody.md](docs/server-for-everybody.md)** | below |
+
 ## Try it in ten minutes — no accounts, no keys
 
-Out of the box the server only *simulates* calls: you can place a call, have one answered
+This is the second way, on your Mac. Out of the box the server only *simulates* calls: you can place a call, have one answered
 and use the translator, and no real phone call is made. (Letters, messages and forms need
 an AI key — [see below](#reports-written-by-claude).) You need a Mac with Xcode, and
 [Node.js](https://nodejs.org) 22.13 or newer (the "LTS" download is right).
@@ -128,11 +143,13 @@ To use the app away from home, the server needs an address on the internet — s
 
 ## Real phone calls
 
-Real calls go through [Retell AI](https://retellai.com), a telephone service with AI
-voices. It costs money per minute and needs a phone number, so it is switched on
-deliberately. **Ask Retell first:** since October 2026 its rules allow an assistant that
-makes calls for private people only with Retell's written approval
-([details](docs/real-calls.md)). The short version:
+Real calls go through a phone service: [Retell AI](https://retellai.com), whose own AI does
+the talking and which can also answer your calls, or [Telnyx](https://telnyx.com) or
+[Twilio](https://www.twilio.com), where Claude does the talking on your server. Each costs
+money per minute and needs a phone number, so real calls are switched on deliberately. **Ask
+first:** since October 2026 Retell's rules allow an assistant that makes calls for private
+people only with written approval, and the other two have conditions as well
+([details](docs/real-calls.md)). The short version for Retell:
 
 ```bash
 cd backend
@@ -142,7 +159,8 @@ npm start                   # stop a server that is still running first (Ctrl-C 
 
 **[docs/real-calls.md](docs/real-calls.md)** walks through it step by step: the account,
 the phone number (the part that needs a decision), answering your calls, a public address,
-the first test call, and what each safety switch does.
+the first test call, what each safety switch does, and what is different with Telnyx and
+Twilio.
 
 ## Reports written by Claude
 
@@ -168,25 +186,33 @@ different model.
 ## Publishing on the App Store
 
 **[docs/app-store.md](docs/app-store.md)** goes through it step by step: trying the
-app on your own iPhone with a paid developer account, TestFlight, the demo server
-Apple's reviewers need, and every field in App Store Connect — with the texts for the
-store page in English, German and Turkish. The privacy policy is in
-[docs/privacy/](docs/privacy/) (English, German, Turkish), the help page in
-[docs/support.md](docs/support.md), and the build machine makes the App Store
-screenshots in both sizes Apple asks for.
+app on your own iPhone with a paid developer account, TestFlight, and every field in App
+Store Connect — with the texts for the store page in English, German and Turkish. It
+describes the app with [one server for everybody](docs/server-for-everybody.md);
+[docs/app-store-own-server.md](docs/app-store-own-server.md) has what is different if
+every user runs a server of their own. The build machine makes the App Store screenshots in
+both sizes Apple asks for.
+
+| | One server for everybody | A server of your own |
+|---|---|---|
+| Privacy policy (English, German, Turkish) | the server's own page `/privacy`, with your name and address from its settings | [docs/privacy/](docs/privacy/) |
+| Help page | [docs/support.md](docs/support.md) | [docs/support-own-server.md](docs/support-own-server.md) |
+
+The app opens the ones that fit the server it is connected to.
 
 ## How it works
 
-An iPhone app cannot place and steer a phone call by itself, so the app is a thin client
-and the call happens on a server:
+An iPhone app cannot listen or speak in a phone call, so the app is a thin client and the
+call happens on a server:
 
 ```
 iPhone app (SwiftUI)            Server (Node · Fastify)             The phone call
 ┌────────────────────┐  HTTP   ┌────────────────────────┐  phone   ┌─────────────────┐
-│ brief + number     │ ──────▶ │ starts the call        │ ───────▶ │ AI voice agent  │
-│                    │         │ (Retell AI)            │          │ speaks DE/TR/EN │
-│ the conversation,  │ ◀────── │ ◀─ each sentence as    │ ◀─────── │ with the other  │
-│ line by line       │  asks   │    it is said          │          │ side            │
+│ brief + number     │ ──────▶ │ starts the call        │ ───────▶ │ AI voice        │
+│                    │         │ (through a phone       │          │ speaks DE/TR/EN │
+│ the conversation,  │ ◀────── │  service)              │ ◀─────── │ with the other  │
+│ line by line       │  asks   │ ◀─ each sentence as it │          │ side            │
+│                    │         │    is said             │          │                 │
 │ + translation      │  every  │ Claude writes the      │          └─────────────────┘
 │   (on the iPhone)  │  second │ report                 │
 └────────────────────┘         └────────────────────────┘
@@ -195,8 +221,19 @@ iPhone app (SwiftUI)            Server (Node · Fastify)             The phone c
 - **Finding the server.** The server announces itself on the local network (Bonjour,
   `_yaver._tcp`); the app listens for it, remembers every address the server has been
   seen at, and looks again when it stops answering.
+- **One server for everybody.** An app that was built with the address of such a server
+  (`YAVER_SERVER`, set by double-clicking `Connect App to Server.command`) registers
+  itself there and gets a key of its own; nobody types anything. The server keeps each
+  person's tasks apart, counts what they use, reads every request before a call is placed,
+  keeps to calling hours and to a list of people who do not want to be called, and deletes
+  finished tasks after 30 days.
+- **Who does the talking.** With Retell, its voice agent does, with the instructions this
+  server sends along. With Telnyx or Twilio, the phone service only turns speech into text
+  and text into speech over a WebSocket; `backend/src/relay/` holds the conversation with
+  Claude: when to wait, when to let itself be interrupted, when to hang up.
 - **Live transcript.** A task carries `lines` — who said what — which grow during the
-  call. The simulator feeds them in one by one; with Retell they arrive through its
+  call. The simulator feeds them in one by one; with Telnyx and Twilio the server holds the
+  conversation itself; with Retell they arrive through its
   `transcript_updated` events. If Retell cannot reach the server (no public address), the
   server reads the call's record from Retell instead: calls still work, the transcript
   then arrives at the end.
@@ -211,8 +248,8 @@ iPhone app (SwiftUI)            Server (Node · Fastify)             The phone c
 - **Translator.** Apple's Speech framework hears, Translation translates, and the system
   voice reads aloud — all on the device, offline once the languages are downloaded.
 - **Access.** As soon as real calls, a paid model or a public address are involved, the
-  app has to present an access key. The server makes one up on first start; it travels
-  to the app inside the QR code.
+  app has to present an access key. A server of your own makes one up on first start; it
+  travels to the app inside the QR code. A server for everybody gives each app its own.
 
 ### Server API
 
@@ -224,35 +261,45 @@ iPhone app (SwiftUI)            Server (Node · Fastify)             The phone c
 | `POST` | `/api/tasks` | Start a task: `call`, `letter`, `message`, `form`, `followup`, `reminder` |
 | `GET` | `/api/tasks`, `/api/tasks/:id` | The ledger; one task with its `lines`, `summary`, `todo` |
 | `POST` | `/api/tasks/:id/cancel` | Hang up a call that is under way |
+| `DELETE` | `/api/tasks/:id` | Delete one finished task |
+| `DELETE` | `/api/me` | Delete everything this app has on the server |
 | `POST` | `/api/dev/incoming` | Simulator only: play an incoming call |
-| `POST` | `/webhooks/retell/:secret` | Events from Retell (signature checked) |
-| `GET` | `/`, `/pair` | Pages for a phone's browser: "the server is running", and pairing |
+| `POST` | `/webhooks/retell/:secret`, `/webhooks/telnyx/:secret`, `/webhooks/twilio/:secret` | Events from the phone service (signature checked) |
+| WebSocket | `/relay/:secret` | The conversation itself, with Telnyx and Twilio |
+| `GET` | `/`, `/pair` | Own server: pages for a phone's browser, "the server is running" and pairing |
+| `POST` | `/api/devices` | Server for everybody: an app registers and gets its key |
+| `GET` | `/status` | Server for everybody: is everything there that it needs? |
+| `GET` | `/`, `/privacy`, `/imprint`, `/called` | Server for everybody: what this is, the privacy policy, who is behind it, and help for people who were called |
 
 Every `/api` request carries `X-Device-Id`, and `Authorization: Bearer <key>` when the
 server asks for a key.
 
 ## Rules that are built in — do not remove
 
-- **It says it is an AI, and that the call is recorded.** The first sentence of every
-  call — placed or answered — is the disclosure, spoken by the platform itself, word for
-  word (EU AI Act, Article 50): *"Hello! This is an AI assistant calling on behalf of
-  Deniz Kaya. This call is being recorded."* The second half is there because the phone
-  service records the call, and recording someone without telling them is a crime in
-  Germany (§ 201 StGB) and Türkiye (TCK Art. 133). Whoever stays on the line has heard it.
-- **The recording is deleted.** The app keeps a written transcript. The recording the
-  phone service makes is deleted there right after the call — within two minutes of its
-  end while your server runs — and by the service itself after one day at the latest
-  (seven for an answered call your server has not fetched yet).
+- **It says it is an AI, and that the call is recorded or written down.** The first
+  sentence of every call — placed or answered — is the disclosure, fixed by the server and
+  not left to the AI (EU AI Act, Article 50): *"Hello! This is an AI assistant calling on
+  behalf of Deniz Kaya. This call is being recorded."* With Telnyx and Twilio, where nothing
+  is recorded, it says instead that the conversation is written down. The second half is
+  there because recording someone without telling them is a crime in Germany (§ 201 StGB)
+  and Türkiye (TCK Art. 133). Whoever stays on the line has heard it.
+- **The recording is deleted.** The app keeps a written transcript. The recording Retell
+  makes is deleted there right after the call — within two minutes of its end while your
+  server runs — and by Retell itself after one day at the latest (seven for an answered
+  call your server has not fetched yet). Telnyx and Twilio are not told to record at all.
 - **Calls only when you ask.** One request, one call, to a number you typed; only to the
   countries the server allows (`ALLOWED_COUNTRY_PREFIXES`), and no more than
-  `MAX_CALLS_PER_DAY`.
+  `MAX_CALLS_PER_DAY`. A server for everybody also has each request read before a call (no
+  threats, no deception, no selling, no emergencies) and calls only between 8 and 21 o'clock.
+- **Whoever does not want to be called is not called again.** Somebody who says so to Yaver
+  on the phone (Telnyx, Twilio) goes on a list that holds for everybody who uses the server.
 - **Only text leaves the phone.** A photographed letter is read on the device; the
   photograph stays there. The translator's text never leaves the phone, and neither does
   its audio wherever the iPhone recognises the language itself (otherwise iOS sends the
   audio to Apple to recognise it, and the translator says so).
 - **It asks before an AI service gets anything.** Before the first real call (Retell AI)
   or the first report or letter written by Claude, the app says what goes where and asks
-  for permission; Settings → About can take it back (App Review Guideline 5.1.2(i)).
+  for permission; Settings → Your data can take it back (App Review Guideline 5.1.2(i)).
 - **It never calls for "a client".** A real call needs the owner's name, which the AI says
   at the start; the server refuses a real call without one.
 
@@ -261,10 +308,13 @@ server asks for a key.
 ```
 Start Yaver.command   double-click: starts the server
 Update Yaver.command  double-click: newest version, server packages, Xcode project
+Connect App to Server.command   double-click: tells the app its server for everybody
 backend/              the server: src/, test/, scripts/ (retell-setup, claude-setup)
+  src/providers/      simulator, Retell, Telnyx, Twilio
+  src/relay/          the phone conversation itself, held with Claude
 ios/                  the iPhone app
   AISecretary/        Swift sources (the target keeps the project's first name)
-    Server/           where the server is: saved address, discovery, access key
+    Server/           where the server is: saved address, discovery, registration, access key
     Translation/      live on-device translation of transcripts and speech
     Translator/       the conversation translator
     Views/            the screens
@@ -272,7 +322,8 @@ ios/                  the iPhone app
     de.lproj tr.lproj en.lproj   the interface in three languages
   scripts/            check-strings.py (nothing ships untranslated), screenshots.sh,
                       selftest.sh (the app run against a real server)
-docs/                 real-calls.md, ai-secretary-design.md, brand/
+docs/                 server-for-everybody.md, real-calls.md, phone-whatsapp-facetime.md,
+                      app-store.md, support.md, privacy/, ai-secretary-design.md, brand/
 ```
 
 ## Working on it
@@ -290,8 +341,8 @@ data yourself, add the launch argument `-yaverStage report` (or `home`, `call`,
 
 The same run also *uses* the app: it starts the server, launches the app in the simulator
 with nobody touching it, and the app has to find the server on the network, place a call
-and follow it line by line, hang up, take an answered call, and get past a server that
-asks for its key ([`ios/scripts/selftest.sh`](ios/scripts/selftest.sh),
+and follow it line by line, hang up, take an answered call, get past a server that asks
+for its key, and connect by itself to a server for everybody ([`ios/scripts/selftest.sh`](ios/scripts/selftest.sh),
 [`SelfTest.swift`](ios/AISecretary/Support/SelfTest.swift)). What that cannot check is
 what the simulator does not have: Apple's on-device translation and speech recognition,
 the iPhone's permission prompts, and a real phone line.

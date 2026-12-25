@@ -127,6 +127,8 @@ export interface Config {
   alwaysBlockedPrefixes: string[];
   /** Numbers that asked not to be called, and have changed their mind (MAY_CALL_AGAIN). */
   mayCallAgain: string[];
+  /** Numbers whose calls are deleted at every start (FORGET_NUMBERS). */
+  forgetNumbers: string[];
   /** Real outbound calls allowed per rolling 24 hours. 0 switches the cap off. */
   maxCallsPerDay: number;
   /** Hard time limit for one call. */
@@ -463,6 +465,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // What the owner refuses on top of it — always, whatever else is allowed.
     alwaysBlockedPrefixes: numbers(env.BLOCKED_NUMBER_PREFIXES),
     mayCallAgain: numbers(env.MAY_CALL_AGAIN),
+    forgetNumbers: numbers(env.FORGET_NUMBERS),
     maxCallsPerDay: Math.floor(positiveNumber(env.MAX_CALLS_PER_DAY, 20)),
     maxCallMinutes: Math.min(120, Math.max(1, positiveNumber(env.MAX_CALL_MINUTES, 10))),
     callingHours: loadCallingHours(env.CALLING_HOURS, hosted !== null),

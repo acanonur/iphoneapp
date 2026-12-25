@@ -4,33 +4,41 @@
 
 ## English
 
-**Yaver** is an iPhone app: an AI secretary that makes and answers phone calls for you in German, Turkish and English, shows you the conversation live with a translation, reads your letters, and translates conversations face to face.
+**Yaver** is an iPhone app: an AI secretary that makes phone calls for you in German, Turkish and English, shows you the conversation live with a translation, explains letters, writes messages, and translates conversations face to face. There is no account and nothing to set up.
 
-**Yaver needs a Yaver server.** The app works through a small server that you run yourself, on your computer or at a hosting service. At first, the server only simulates calls: no accounts, no costs. How to start one on a Mac: follow [Try it in ten minutes](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/README.md#try-it-in-ten-minutes--no-accounts-no-keys). It says how to get the project folder and Node.js 22.13 or newer. Then you need only step 1, *Start the server* (or double-click **Start Yaver.command** in the project folder), and step 3, *Connect the app to the server*. Skip step 2: it builds the app with Xcode, and Yaver from the App Store does not need it.
+### Common questions
 
-### The three most common problems
+**How do I begin?**
+Tap **Brief Yaver**, then **Try a practice call** and **Start the practice call**. Nobody's phone rings, and you see how a call goes. For a real call, write what you need, enter the number and tap **Place the call**.
 
-**1. The app cannot find the server.**
+**Yaver does not call my number.**
 
-- Check that the server is running on your computer. Its window must stay open, and the computer must be awake.
-- Put the iPhone and the computer on the same Wi-Fi: not a guest network, no mobile data, no VPN.
-- On the iPhone, open **Settings → Privacy & Security → Local Network** and switch **Yaver** on.
-- In Yaver, tap **Find automatically**. You find it on Yaver's home screen while the server cannot be reached, and in Settings (the icon with three sliders at the top right) under **Server**. Or point the iPhone's Camera at the QR code in the server's window, tap the link, then tap **Open Yaver**. If the iPhone asks whether to open the page in Yaver, tap **Open**. Then, in Yaver, tap **Connect**.
-- Quick test: open the address the server shows (for example `http://192.168.1.20:8787`) in Safari on the iPhone. If the page says *The server is running*, the iPhone can reach the computer. If not, on a Mac open **System Settings → Network → Firewall** and allow incoming connections for `node`.
+- Write the number with its country code in place of the first 0: `+49 30 …`, not `030 …`.
+- Yaver calls only the countries it is set up for. If yours is not one of them, the app says so under the number.
+- Yaver does not call emergency numbers, premium-rate and special numbers, or people who have said that they do not want its calls. **In an emergency, call 112 yourself.**
+- It does not call early in the morning or late in the evening. The app says when it goes on again.
+- Your name is missing: enter it under **Settings → You**. Yaver says at the start of every real call on whose behalf it is calling.
 
-**2. "This server needs an access key."**
+**"Your calls for this month are used up."**
+Everybody has a limited number of calls and letters a month. **Settings → This month** shows how many you have used and when it starts again. A call counts only once somebody has answered it. Practice calls never count.
 
-As soon as real calls, reports by Claude or an internet address are set up, the server lets in only an app that has its access key. Point the iPhone's Camera at the QR code in the server's window, tap the link, then tap **Open Yaver** (if the iPhone asks, tap **Open**) and, in Yaver, **Connect**: the app saves the address and the key. Or enter both in Yaver under **Settings → Server** and tap **Connect** (the server's window shows the key after "Access key"). If the key is not accepted, scan the code again. At a hosting service, the key is in the service's log. Give the server a disk that lasts (a "volume"): without one, the server makes a new key and loses your calls at every restart. Setting your own `API_KEY` (at least 20 characters) keeps the key the same.
+**"Yaver cannot be reached right now."**
+Check Wi-Fi and mobile data, wait a few minutes and try again. If the connection is lost during a call, the call itself goes on; its report appears in your list as soon as the app is connected again.
 
-**3. Real calls are not set up yet.**
+**There is no translation under the conversation, or the live translator does not translate.**
+The iPhone translates by itself and needs each language once: tap **Download languages** when the app offers it, and stay on Wi-Fi until it is done.
 
-If Yaver says *Calls are simulated*, that is normal: every server starts that way.
+**The live translator does not hear me.**
+Open **Settings → Privacy & Security** on the iPhone and switch **Yaver** on under **Microphone** and under **Speech Recognition**. Speech recognition also needs Siri or Dictation to be switched on (**Settings → General → Keyboard → Enable Dictation**).
 
-- Real calls need your own Retell AI account with a phone number. Retell charges for calls by the minute, and the number has a monthly fee. Step by step: [Real phone calls](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/real-calls.md).
-- On the computer, in the `backend` folder, run `npm run retell:setup`. Then restart the server: close its window (or press Ctrl-C in it), and start it again the way you started it before (double-click **Start Yaver.command**, or run `npm start` in the `backend` folder). If Yaver then says that the server needs an access key, scan the code in the server's window again (see 2).
-- Enter your name in Yaver under **Settings → You**. At the start of every real call, Yaver says that it is an AI acting for you and that the call is recorded. Without a name, Yaver places no real call.
-- Before the first real call, Yaver asks whether your server may send the data to Retell AI (and to Claude, if reports are set up): *Your data and AI services*. Tap **Allow**. With **Not now**, nothing is sent. To take it back: **Settings → About → Withdraw permission**.
-- Reports by Claude, and letters, messages and forms, need your own Anthropic API key: run `npm run claude:setup`, then restart the server the same way.
+**Can Yaver join my own phone calls, or calls in WhatsApp or FaceTime?**
+No. The iPhone and these apps do not let any other app take part in a call. Yaver makes a phone call of its own, from its own number, and shows you the conversation.
+
+**How do I delete my data?**
+**Settings → Your data → Delete all my data** deletes everything. A single task: open it, scroll down, **Delete this task**. Finished tasks are also deleted by themselves after a while; the app says after how many days.
+
+**How do I take back my permission for the AI services?**
+**Settings → Your data → Withdraw permission**. After that, nothing goes to them until you allow it again.
 
 ### Report a problem
 
@@ -42,45 +50,63 @@ If a result is wrong, harmful or offensive, write to [caanonurr@gmail.com](mailt
 - what the AI wrote: copy only the part that is wrong;
 - what it should have been.
 
-The developer cannot see your tasks, so your email is all there is to go on. Do not send passwords or access keys. Leave out other people's names, numbers and other details unless the problem cannot be understood without them.
+We do not look into your tasks, so your email is all there is to go on. Do not send passwords. Leave out other people's names, numbers and other details unless the problem cannot be understood without them.
+
+### Were you called by Yaver?
+
+Yaver is an AI that makes a phone call when a user of the app asks for this one call. It says at the beginning that it is an AI, on whose behalf it is calling, and that the conversation is written down. It never calls to advertise or to sell anything.
+
+- **You do not want such calls:** say so during the call. Yaver says goodbye, and no user can have it call your number again. Or write to us with your number.
+- **You want to know what is kept about the call, or have it deleted:** write to us with your number and roughly when the call was.
+- **A call seemed like fraud or advertising:** please tell us. We block whoever misuses Yaver.
 
 ### Contact
 
-Email: [caanonurr@gmail.com](mailto:caanonurr@gmail.com). Please say what the app shows (the exact message helps). Do not send passwords or access keys. Send transcripts, letters or other people's details only if your question cannot be answered without them.
+Email: [caanonurr@gmail.com](mailto:caanonurr@gmail.com). Please say what the app shows (the exact message helps). Do not send passwords. Send conversations, letters or other people's details only if your question cannot be answered without them.
 
-**Privacy policy:** [English](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/en.md)
+**Privacy policy and imprint:** in the app under **Settings → About**.
+
+*Do you run a Yaver server of your own? [Help for that is here](support-own-server.md#english).*
 
 ---
 
 ## Deutsch
 
-**Yaver** ist eine iPhone-App: ein KI-Assistent, der für Sie auf Deutsch, Türkisch und Englisch telefoniert und Ihre Anrufe annimmt, Ihnen das Gespräch live mit Übersetzung zeigt, Ihre Briefe liest und Gespräche vor Ort übersetzt.
+**Yaver** ist eine iPhone-App: ein KI-Sekretär, der für Sie auf Deutsch, Türkisch und Englisch telefoniert, Ihnen das Gespräch live mit Übersetzung zeigt, Briefe erklärt, Nachrichten schreibt und Gespräche vor Ort übersetzt. Sie brauchen kein Konto und müssen nichts einrichten.
 
-**Yaver braucht einen Yaver-Server.** Die App arbeitet über einen kleinen Server, den Sie selbst betreiben – auf Ihrem Computer oder bei einem Hosting-Anbieter. Zunächst simuliert der Server Anrufe nur – ohne Konto und ohne Kosten. So starten Sie ihn auf einem Mac: Folgen Sie der Anleitung [In zehn Minuten ausprobieren](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/README.md#try-it-in-ten-minutes--no-accounts-no-keys) (auf Englisch). Dort steht, wie Sie den Projektordner und Node.js 22.13 oder neuer bekommen. Danach brauchen Sie nur Schritt 1, *Start the server* (oder Sie doppelklicken im Projektordner auf **Start Yaver.command**), und Schritt 3, *Connect the app to the server*. Schritt 2 erstellt die App mit Xcode; mit Yaver aus dem App Store brauchen Sie ihn nicht.
+### Häufige Fragen
 
-### Die drei häufigsten Probleme
+**Wie fange ich an?**
+Tippen Sie auf **Yaver beauftragen**, dann auf **Einen Übungsanruf ausprobieren** und auf **Übungsanruf starten**. Bei niemandem klingelt das Telefon, und Sie sehen, wie ein Anruf abläuft. Für einen echten Anruf schreiben Sie, was Sie brauchen, geben die Nummer ein und tippen auf **Anruf starten**.
 
-**1. Die App findet den Server nicht.**
+**Yaver ruft meine Nummer nicht an.**
 
-- Prüfen Sie, ob der Server auf Ihrem Computer läuft. Sein Fenster muss geöffnet bleiben, und der Computer darf nicht im Ruhezustand sein.
-- iPhone und Computer müssen im selben WLAN sein: kein Gastnetz, keine mobilen Daten, kein VPN.
-- Öffnen Sie auf dem iPhone **Einstellungen → Datenschutz & Sicherheit → Lokales Netzwerk** und schalten Sie **Yaver** ein.
-- Tippen Sie in Yaver auf **Automatisch suchen**. Die Schaltfläche finden Sie auf der Startseite von Yaver, solange der Server nicht erreichbar ist, und in den Einstellungen (Symbol mit den drei Schiebereglern oben rechts) unter **Server**. Oder richten Sie die Kamera des iPhone auf den QR-Code im Fenster des Servers, tippen Sie auf den Link und dann auf **Open Yaver**. Fragt das iPhone, ob die Seite in Yaver geöffnet werden soll, tippen Sie auf **Öffnen**. Tippen Sie dann in Yaver auf **Verbinden**.
-- Schnelltest: Öffnen Sie die Adresse, die der Server anzeigt (zum Beispiel `http://192.168.1.20:8787`), in Safari auf dem iPhone. Steht dort *Der Server läuft*, erreicht das iPhone den Computer. Wenn nicht, öffnen Sie auf dem Mac **Systemeinstellungen → Netzwerk → Firewall** und erlauben Sie eingehende Verbindungen für `node`.
+- Schreiben Sie die Nummer mit der Landesvorwahl statt der ersten 0: `+49 30 …`, nicht `030 …`.
+- Yaver ruft nur in Länder an, für die es eingerichtet ist. Ist Ihres nicht dabei, sagt die App das unter der Nummer.
+- Nicht angerufen werden Notrufnummern, Sonder- und Mehrwertnummern sowie Menschen, die gesagt haben, dass sie keine Anrufe von Yaver möchten. **Wählen Sie im Notfall selbst die 112.**
+- Früh am Morgen und spät am Abend ruft Yaver nicht an. Die App sagt, wann es weitergeht.
+- Ihr Name fehlt: Tragen Sie ihn unter **Einstellungen → Ihre Angaben** ein. Yaver sagt zu Beginn jedes echten Anrufs, in wessen Auftrag es anruft.
 
-**2. „Dieser Server verlangt einen Zugangsschlüssel.“**
+**„Ihre Anrufe für diesen Monat sind aufgebraucht.“**
+Alle haben pro Monat eine begrenzte Zahl von Anrufen und Briefen. Unter **Einstellungen → Dieser Monat** sehen Sie, wie viele Sie verbraucht haben und wann es von vorn beginnt. Ein Anruf zählt erst, wenn jemand abgenommen hat. Übungsanrufe zählen nie.
 
-Sobald echte Anrufe, Berichte von Claude oder eine Internetadresse eingerichtet sind, lässt der Server nur eine App mit seinem Zugangsschlüssel zu. Richten Sie die Kamera des iPhone auf den QR-Code im Fenster des Servers, tippen Sie auf den Link, dann auf **Open Yaver** (fragt das iPhone nach, auf **Öffnen**) und in Yaver auf **Verbinden** – die App speichert Adresse und Schlüssel. Oder geben Sie beides in Yaver unter **Einstellungen → Server** ein und tippen Sie auf **Verbinden** (den Schlüssel zeigt das Fenster des Servers hinter „Access key“). Wird der Schlüssel nicht akzeptiert, scannen Sie den Code noch einmal. Bei einem Hosting-Anbieter steht der Schlüssel im Log des Dienstes. Richten Sie dort einen dauerhaften Speicher (ein „Volume“) für den Server ein: Ohne ihn erzeugt der Server bei jedem Neustart einen neuen Schlüssel, und Ihre Anrufe gehen verloren. Mit einem eigenen `API_KEY` (mindestens 20 Zeichen) bleibt der Schlüssel gleich.
+**„Yaver ist gerade nicht erreichbar.“**
+Prüfen Sie WLAN und mobile Daten, warten Sie ein paar Minuten und versuchen Sie es noch einmal. Bricht die Verbindung während eines Anrufs ab, läuft der Anruf selbst weiter; sein Bericht erscheint in Ihrer Liste, sobald die App wieder verbunden ist.
 
-**3. Echte Anrufe sind noch nicht eingerichtet.**
+**Unter dem Gespräch steht keine Übersetzung, oder der Live-Übersetzer übersetzt nicht.**
+Das iPhone übersetzt selbst und muss jede Sprache einmal laden: Tippen Sie auf **Sprachen laden**, wenn die App es anbietet, und bleiben Sie im WLAN, bis es fertig ist.
 
-Zeigt Yaver *Anrufe werden simuliert*, ist das normal: So startet jeder Server.
+**Der Live-Übersetzer hört mich nicht.**
+Öffnen Sie auf dem iPhone **Einstellungen → Datenschutz & Sicherheit** und schalten Sie **Yaver** unter **Mikrofon** und unter **Spracherkennung** ein. Für die Spracherkennung muss außerdem Siri oder die Diktierfunktion eingeschaltet sein (**Einstellungen → Allgemein → Tastatur → Diktierfunktion aktivieren**).
 
-- Für echte Anrufe brauchen Sie ein eigenes Konto bei Retell AI mit einer Telefonnummer. Retell rechnet die Anrufe pro Minute ab, und die Nummer kostet eine monatliche Gebühr. Schritt für Schritt: [Echte Anrufe](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/real-calls.md) (auf Englisch).
-- Führen Sie auf dem Computer im Ordner `backend` den Befehl `npm run retell:setup` aus. Starten Sie den Server danach neu: Schließen Sie sein Fenster (oder drücken Sie darin Ctrl-C) und starten Sie ihn wieder so wie vorher – per Doppelklick auf **Start Yaver.command** oder mit `npm start` im Ordner `backend`. Meldet Yaver danach, dass der Server einen Zugangsschlüssel verlangt, scannen Sie den Code in seinem Fenster noch einmal (siehe 2.).
-- Tragen Sie in Yaver unter **Einstellungen → Ihre Angaben** Ihren Namen ein. Zu Beginn jedes echten Anrufs sagt Yaver, dass eine KI in Ihrem Auftrag spricht und dass das Gespräch aufgezeichnet wird. Ohne Namen führt Yaver keinen echten Anruf durch.
-- Vor dem ersten echten Anruf fragt Yaver, ob Ihr Server die Daten an Retell AI senden darf – und an Claude, falls Berichte eingerichtet sind (*Ihre Daten und KI-Dienste*). Tippen Sie auf **Erlauben**. Mit **Nicht jetzt** wird nichts gesendet. Widerrufen können Sie die Erlaubnis unter **Einstellungen → Über Yaver → Erlaubnis widerrufen**.
-- Für Berichte von Claude sowie für Briefe, Nachrichten und Formulare brauchen Sie einen eigenen API-Schlüssel von Anthropic: Führen Sie `npm run claude:setup` aus und starten Sie den Server danach auf dieselbe Weise neu.
+**Kann Yaver sich in meine eigenen Telefonate oder in Anrufe mit WhatsApp oder FaceTime einschalten?**
+Nein. Das iPhone und diese Apps lassen keine andere App an einem Gespräch teilnehmen. Yaver führt ein eigenes Telefonat, von einer eigenen Nummer aus, und zeigt Ihnen das Gespräch.
+
+**Wie lösche ich meine Daten?**
+**Einstellungen → Ihre Daten → Alle meine Daten löschen** löscht alles. Eine einzelne Aufgabe: öffnen, nach unten blättern, **Diese Aufgabe löschen**. Erledigte Aufgaben werden nach einiger Zeit auch von selbst gelöscht; nach wie vielen Tagen, sagt die App.
+
+**Wie nehme ich meine Erlaubnis für die KI-Dienste zurück?**
+**Einstellungen → Ihre Daten → Erlaubnis widerrufen**. Danach geht nichts mehr dorthin, bis Sie es wieder erlauben.
 
 ### Ein Problem melden
 
@@ -92,45 +118,63 @@ Ist ein Ergebnis falsch, schädlich oder anstößig, schreiben Sie bitte eine E-
 - was die KI geschrieben hat – kopieren Sie nur die falsche Stelle;
 - was richtig gewesen wäre.
 
-Der Entwickler kann Ihre Aufgaben nicht sehen; er hat nur Ihre E-Mail. Senden Sie keine Passwörter und keine Zugangsschlüssel. Lassen Sie Namen, Nummern und andere Angaben über andere Personen weg, es sei denn, das Problem ist ohne sie nicht zu verstehen.
+Wir sehen nicht in Ihre Aufgaben hinein und haben daher nur Ihre E-Mail. Senden Sie keine Passwörter. Lassen Sie Namen, Nummern und andere Angaben über andere Personen weg, es sei denn, das Problem ist ohne sie nicht zu verstehen.
+
+### Hat Yaver Sie angerufen?
+
+Yaver ist eine KI, die telefoniert, wenn jemand über die App genau diesen einen Anruf in Auftrag gibt. Sie sagt gleich zu Beginn, dass sie eine KI ist, in wessen Auftrag sie anruft und dass das Gespräch mitgeschrieben wird. Yaver ruft nie an, um zu werben oder etwas zu verkaufen.
+
+- **Sie möchten solche Anrufe nicht:** Sagen Sie es im Gespräch. Yaver verabschiedet sich, und niemand kann Ihre Nummer noch einmal von Yaver anrufen lassen. Oder schreiben Sie uns mit Ihrer Nummer.
+- **Sie möchten wissen, was über den Anruf gespeichert ist, oder es löschen lassen:** Schreiben Sie uns mit Ihrer Nummer und der ungefähren Zeit des Anrufs.
+- **Ein Anruf kam Ihnen wie Betrug oder Werbung vor:** Bitte sagen Sie uns Bescheid. Wer Yaver missbraucht, wird gesperrt.
 
 ### Kontakt
 
-E-Mail: [caanonurr@gmail.com](mailto:caanonurr@gmail.com). Bitte beschreiben Sie, was die App anzeigt (am besten mit der genauen Meldung). Senden Sie keine Passwörter und keine Zugangsschlüssel. Mitschriften, Briefe oder Angaben über andere Personen senden Sie bitte nur, wenn sich Ihre Frage ohne sie nicht beantworten lässt.
+E-Mail: [caanonurr@gmail.com](mailto:caanonurr@gmail.com). Bitte beschreiben Sie, was die App anzeigt (am besten mit der genauen Meldung). Senden Sie keine Passwörter. Gespräche, Briefe oder Angaben über andere Personen senden Sie bitte nur, wenn sich Ihre Frage ohne sie nicht beantworten lässt.
 
-**Datenschutzerklärung:** [Deutsch](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/de.md)
+**Datenschutzerklärung und Impressum:** in der App unter **Einstellungen → Über Yaver**.
+
+*Betreiben Sie selbst einen Yaver-Server? [Hilfe dafür finden Sie hier](support-own-server.md#deutsch).*
 
 ---
 
 ## Türkçe
 
-**Yaver**, iPhone için bir yapay zekâ asistanıdır: sizin için Almanca, Türkçe ve İngilizce telefon görüşmeleri yapar ve aramalarınızı yanıtlar, görüşmeyi çevirisiyle birlikte canlı gösterir, mektuplarınızı okur ve yüz yüze konuşmaları anında çevirir.
+**Yaver**, iPhone için bir uygulamadır: sizin için Almanca, Türkçe ve İngilizce telefon görüşmeleri yapan, görüşmeyi çevirisiyle birlikte canlı gösteren, mektupları açıklayan, mesaj yazan ve yüz yüze konuşmaları çeviren yapay zekâlı bir sekreter. Hesap açmanız ya da bir şey kurmanız gerekmez.
 
-**Yaver için bir Yaver sunucusu gerekir.** Uygulama, kendi bilgisayarınızda ya da bir barındırma (hosting) hizmetinde sizin çalıştırdığınız küçük bir sunucu üzerinden çalışır. Sunucu başlangıçta aramaları yalnızca simüle eder: hesap açmanız ya da ücret ödemeniz gerekmez. Sunucuyu bir Mac’te başlatmak için [On dakikada deneyin](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/README.md#try-it-in-ten-minutes--no-accounts-no-keys) (İngilizce) bölümünü izleyin. Proje klasörünü ve Node.js 22.13 ya da daha yeni bir sürümü nasıl edineceğiniz orada anlatılır. Sonrasında yalnızca 1. adımı (*Start the server*) ve 3. adımı (*Connect the app to the server*) uygulamanız yeterlidir; 1. adımın yerine proje klasöründeki **Start Yaver.command** dosyasına çift tıklayabilirsiniz. 2. adım uygulamayı Xcode ile derler; App Store’dan indirdiğiniz Yaver için bu adımı atlayabilirsiniz.
+### Sık sorulan sorular
 
-### En sık görülen üç sorun
+**Nasıl başlarım?**
+**Yaver’e görev ver**’e, ardından **Bir deneme araması yap**’a ve **Deneme aramasını başlat**’a dokunun. Kimsenin telefonu çalmaz; bir aramanın nasıl geçtiğini görürsünüz. Gerçek bir arama için ne istediğinizi yazın, numarayı girin ve **Aramayı başlat**’a dokunun.
 
-**1. Uygulama sunucuyu bulamıyor.**
+**Yaver numaramı aramıyor.**
 
-- Sunucunun bilgisayarınızda çalıştığını kontrol edin. Penceresi açık kalmalı ve bilgisayar uyku modunda olmamalıdır.
-- iPhone ile bilgisayar aynı Wi-Fi ağında olmalıdır: misafir ağı olmamalı, mobil veri ve VPN kullanılmamalıdır.
-- iPhone’da **Ayarlar → Gizlilik ve Güvenlik → Yerel Ağ** bölümünü açın ve **Yaver**’i açık konuma getirin.
-- Yaver’de **Otomatik bul**’a dokunun. Bu düğme, sunucuya ulaşılamadığı sürece Yaver’in ana sayfasında, ayrıca Ayarlar’da (sağ üstteki üç sürgülü simge) **Sunucu** bölümünde bulunur. Ya da iPhone’un Kamera uygulamasını sunucu penceresindeki QR koduna tutun, bağlantıya ve ardından **Open Yaver**’e dokunun. iPhone sayfanın Yaver’de açılıp açılmayacağını sorarsa **Aç**’a dokunun. Son olarak Yaver’de **Bağlan**’a dokunun.
-- Hızlı deneme: Sunucunun gösterdiği adresi (örneğin `http://192.168.1.20:8787`) iPhone’da Safari ile açın. Sayfada *Sunucu çalışıyor* yazıyorsa iPhone bilgisayara ulaşabiliyor demektir. Yazmıyorsa Mac’te **Sistem Ayarları → Ağ → Güvenlik Duvarı** bölümünü açın ve `node` için gelen bağlantılara izin verin.
+- Numarayı baştaki 0 yerine ülke koduyla yazın: `030 …` değil, `+49 30 …`.
+- Yaver yalnızca ayarlandığı ülkeleri arar. Sizin ülkeniz bunların arasında değilse uygulama bunu numaranın altında söyler.
+- Acil durum numaraları, ücretli ve özel numaralar ile Yaver tarafından aranmak istemediğini söyleyen kişiler aranmaz. **Acil bir durumda 112’yi kendiniz arayın.**
+- Yaver sabah erken ve akşam geç saatlerde aramaz. Ne zaman yeniden arayabileceğini uygulama söyler.
+- Adınız eksik: **Ayarlar → Siz** bölümüne yazın. Yaver her gerçek aramanın başında kimin adına aradığını söyler.
 
-**2. “Bu sunucu bir erişim anahtarı istiyor.”**
+**“Bu ayki arama hakkınız bitti.”**
+Herkesin ayda sınırlı sayıda arama ve mektup hakkı vardır. Ne kadarını kullandığınızı ve hakkınızın ne zaman yenileneceğini **Ayarlar → Bu ay** bölümünde görürsünüz. Bir arama ancak biri telefonu açtığında sayılır. Deneme aramaları hiç sayılmaz.
 
-Gerçek aramalar, Claude raporları ya da bir internet adresi ayarlandığı anda sunucu yalnızca erişim anahtarına sahip uygulamayı kabul eder. iPhone’un Kamera uygulamasını sunucu penceresindeki QR koduna tutun, bağlantıya, ardından **Open Yaver**’e (iPhone sorarsa **Aç**’a) ve son olarak Yaver’de **Bağlan**’a dokunun; uygulama adresi ve anahtarı kaydeder. Ya da ikisini Yaver’de **Ayarlar → Sunucu** bölümüne girip **Bağlan**’a dokunun (anahtar, sunucu penceresinde “Access key” yazan satırdadır). Anahtar kabul edilmezse kodu yeniden tarayın. Barındırma hizmetinde anahtar, hizmetin log kayıtlarında görünür. Sunucuya kalıcı bir depolama alanı (volume) bağlayın: aksi hâlde sunucu her yeniden başlatmada yeni bir anahtar oluşturur ve aramalarınız kaybolur. Kendi `API_KEY` değerinizi (en az 20 karakter) belirlerseniz anahtar değişmez.
+**“Yaver’e şu anda ulaşılamıyor.”**
+Wi-Fi’yi ve mobil veriyi kontrol edin, birkaç dakika bekleyip yeniden deneyin. Bağlantı bir arama sırasında koparsa arama devam eder; uygulama yeniden bağlandığında raporu listenizde görünür.
 
-**3. Gerçek aramalar henüz kurulmadı.**
+**Görüşmenin altında çeviri yok ya da canlı çevirmen çevirmiyor.**
+Çeviriyi iPhone kendisi yapar ve her dili bir kez indirmesi gerekir: uygulama önerdiğinde **Dilleri indir**’e dokunun ve indirme bitene kadar Wi-Fi’de kalın.
 
-Yaver *Aramalar simüle ediliyor* diyorsa bu normaldir: her sunucu böyle başlar.
+**Canlı çevirmen beni duymuyor.**
+iPhone’da **Ayarlar → Gizlilik ve Güvenlik** bölümünü açın; **Mikrofon** ve **Konuşma Tanıma** altında **Yaver**’i açık konuma getirin. Konuşma tanıma için ayrıca Siri ya da Dikte açık olmalıdır (**Ayarlar → Genel → Klavye → Dikteyi Etkinleştir**).
 
-- Gerçek aramalar için telefon numarası olan kendi Retell AI hesabınız gerekir. Retell aramaları dakika başına ücretlendirir; numara için de aylık ücret ödenir. Adım adım: [Gerçek telefon aramaları](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/real-calls.md) (İngilizce).
-- Bilgisayarda `backend` klasöründe `npm run retell:setup` komutunu çalıştırın. Ardından sunucuyu yeniden başlatın: penceresini kapatın (ya da pencerede Ctrl-C’ye basın), sonra sunucuyu daha önce nasıl başlattıysanız yine öyle başlatın (**Start Yaver.command** dosyasına çift tıklayarak ya da `backend` klasöründe `npm start` komutuyla). Yaver bundan sonra sunucunun erişim anahtarı istediğini söylerse sunucu penceresindeki kodu yeniden tarayın (bkz. 2).
-- Yaver’de **Ayarlar → Siz** bölümüne adınızı yazın. Her gerçek aramanın başında Yaver, sizin adınıza konuşan bir yapay zekâ olduğunu ve görüşmenin kaydedildiğini söyler. Ad olmadan Yaver gerçek arama yapmaz.
-- İlk gerçek aramadan önce Yaver, sunucunuzun verileri Retell AI’a (raporlar kuruluysa Claude’a da) göndermesine izin verip vermediğinizi sorar (*Verileriniz ve yapay zekâ hizmetleri*). **İzin ver**’e dokunun. **Şimdi değil**’i seçerseniz hiçbir şey gönderilmez. İzni geri almak için: **Ayarlar → Hakkında → İzni geri al**.
-- Claude raporları ile mektuplar, mesajlar ve formlar için kendi Anthropic API anahtarınız gerekir: `npm run claude:setup` komutunu çalıştırın, ardından sunucuyu aynı şekilde yeniden başlatın.
+**Yaver kendi telefon görüşmelerime ya da WhatsApp veya FaceTime aramalarıma katılabilir mi?**
+Hayır. iPhone ve bu uygulamalar, başka bir uygulamanın görüşmeye katılmasına izin vermez. Yaver kendi numarasından ayrı bir telefon görüşmesi yapar ve görüşmeyi size gösterir.
+
+**Verilerimi nasıl silerim?**
+**Ayarlar → Verileriniz → Tüm verilerimi sil** her şeyi siler. Tek bir görev için: görevi açın, aşağı kaydırın, **Bu görevi sil**. Tamamlanan görevler bir süre sonra kendiliğinden de silinir; kaç gün sonra silineceğini uygulama söyler.
+
+**Yapay zekâ hizmetleri için verdiğim izni nasıl geri alırım?**
+**Ayarlar → Verileriniz → İzni geri al**. Bundan sonra, siz yeniden izin verene kadar oraya hiçbir şey gönderilmez.
 
 ### Bir sorun bildirin
 
@@ -142,10 +186,20 @@ Bir sonuç yanlış, zararlı ya da rahatsız ediciyse konu satırına “Bir so
 - yapay zekânın ne yazdığını (yalnızca yanlış olan kısmı kopyalayın);
 - doğrusunun ne olması gerektiğini.
 
-Geliştirici görevlerinizi göremez; elinde yalnızca sizin e-postanız vardır. Parola veya erişim anahtarı göndermeyin. Başka kişilerin adlarını, numaralarını ve diğer bilgilerini yalnızca sorun bunlar olmadan anlaşılamıyorsa yazın.
+Görevlerinizin içeriğine bakmayız; elimizde yalnızca sizin e-postanız vardır. Parola göndermeyin. Başka kişilerin adlarını, numaralarını ve diğer bilgilerini yalnızca sorun bunlar olmadan anlaşılamıyorsa yazın.
+
+### Yaver sizi mi aradı?
+
+Yaver, uygulamayı kullanan biri tam da bu aramayı istediğinde telefon eden bir yapay zekâdır. Görüşmenin başında yapay zekâ olduğunu, kimin adına aradığını ve görüşmenin yazıya döküldüğünü söyler. Reklam yapmak ya da bir şey satmak için asla aramaz.
+
+- **Böyle aramalar istemiyorsanız:** bunu görüşme sırasında söyleyin. Yaver veda eder ve hiçbir kullanıcı numaranızı bir daha Yaver’e aratamaz. Ya da numaranızla birlikte bize yazın.
+- **Aramayla ilgili nelerin saklandığını öğrenmek ya da bunları sildirmek istiyorsanız:** numaranızı ve aramanın yaklaşık zamanını bize yazın.
+- **Bir arama size dolandırıcılık ya da reklam gibi geldiyse:** lütfen bize bildirin. Yaver’i kötüye kullananları engelleriz.
 
 ### İletişim
 
-E-posta: [caanonurr@gmail.com](mailto:caanonurr@gmail.com). Lütfen uygulamanın ne gösterdiğini anlatın (tam mesajı yazmanız en iyisidir). Parola veya erişim anahtarı göndermeyin. Görüşme dökümlerini, mektupları ya da başka kişilere ait bilgileri yalnızca sorunuz bunlar olmadan yanıtlanamıyorsa gönderin.
+E-posta: [caanonurr@gmail.com](mailto:caanonurr@gmail.com). Lütfen uygulamanın ne gösterdiğini anlatın (tam mesajı yazmanız en iyisidir). Parola göndermeyin. Görüşme dökümlerini, mektupları ya da başka kişilere ait bilgileri yalnızca sorunuz bunlar olmadan yanıtlanamıyorsa gönderin.
 
-**Gizlilik politikası:** [Türkçe](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/tr.md)
+**Gizlilik politikası ve künye:** uygulamada **Ayarlar → Hakkında** bölümünde.
+
+*Kendi Yaver sunucunuzu mu çalıştırıyorsunuz? [Bunun yardımı burada](support-own-server.md#türkçe).*

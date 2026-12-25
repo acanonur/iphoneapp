@@ -4,16 +4,27 @@ This page takes you from your Mac to the App Store in five parts:
 
 1. [Before you start](#1-before-you-start) — Xcode, the agreements, the update (20 minutes, once)
 2. [Try Yaver on your iPhone](#2-try-yaver-on-your-iphone) with your paid developer account (30 minutes)
-3. [Test the App Store version with TestFlight](#3-test-the-app-store-version-with-testflight) (30 minutes)
-4. [A server for Apple's reviewers](#4-a-server-for-apples-reviewers) (30 minutes)
+3. [Test the App Store version with TestFlight](#3-test-the-app-store-version-with-testflight) (30 minutes), and let friends try it
+4. [Is everything ready?](#4-is-everything-ready) A short check of your server before Apple looks at the app (15 minutes)
 5. [Fill in App Store Connect and submit](#5-fill-in-app-store-connect-and-submit) (1–2 hours, then usually 1–2 days of review, sometimes a few weeks)
 
 At the end: [the texts for the store page](#texts-for-the-store-page) in English, German and
 Turkish, ready to copy, and [what to do if Apple says no](#if-apple-says-no).
 
-Everything happens in four places: **Terminal** and **Xcode** on your Mac, the **Yaver app**
-on your iPhone, and **App Store Connect** in Safari (<https://appstoreconnect.apple.com>,
-sign in with the Apple Account of your developer account).
+**Your server comes first.** Yaver in the App Store works with one server that you run for
+everybody; your users set up nothing. How to set it up is on its own page:
+[One server for everybody](server-for-everybody.md). For parts 1 to 3 of this page, step 1 of
+that page is enough. Before part 5, all of its steps 1 to 5 have to be done, because Apple
+does not accept an app that only acts out its calls.
+
+(There is another way, in which every user runs a server of their own. It costs you nothing,
+but hardly anybody will do it: [Yaver on the App Store without a server for
+everybody](app-store-own-server.md).)
+
+Everything on this page happens in four places: **Terminal** and **Xcode** on your Mac, the
+**Yaver app** on your iPhone, and **App Store Connect** in Safari
+(<https://appstoreconnect.apple.com>, sign in with the Apple Account of your developer
+account).
 
 ---
 
@@ -31,7 +42,7 @@ sign in with the Apple Account of your developer account).
    git checkout claude/ai-secretary-design-uyvh5i
    ```
 
-3. A folder **iphoneapp** is now on your Desktop. From here on, **Update Yaver.command** and **Start Yaver.command** (inside it) do the rest.
+3. A folder **iphoneapp** is now on your Desktop. From here on, the files **Update Yaver.command** and **Connect App to Server.command** inside it do the rest.
 
 ### 1.1 Xcode must be version 26 or newer
 
@@ -95,10 +106,8 @@ scroll down, click **Open Anyway**, then double-click the file again.)
 
 The Yaver on your phone was signed by your free "Personal Team". An app from your paid team
 cannot replace it, so remove it first: touch and hold the Yaver icon → **Remove App** →
-**Delete App**. (Your tasks stay on your Mac's server, but the new Yaver will not show them:
-to the server it is a new iPhone, so its list starts empty. The app also forgets where the
-server is and its access key. It finds the server again by itself; if it asks for the key,
-scan the QR code as in 2.4.)
+**Delete App**. (The tasks from your first tests stay on your Mac. The new Yaver starts with
+an empty list.)
 
 ### 2.2 Choose the paid team in Xcode
 
@@ -148,6 +157,18 @@ An app installed this way keeps working for up to a year, no longer only 7 days.
 
 ### 2.4 Connect it to your server
 
+1. If you have not done it yet: set up the server
+   ([One server for everybody, step 1](server-for-everybody.md#step-1-the-server)).
+2. On the Mac, double-click **Connect App to Server.command**. If it says that the app already
+   belongs to your server, press Enter. If not, type the server's address and press Enter.
+3. In Xcode, press **▶** again.
+4. Open Yaver on the iPhone and go through the four introduction pages. On page 3, **Your
+   name**, type your name: Yaver says it at the start of every call, and does not place a real
+   call without it. (Later: **Settings** → **You**.) Page 4 says what becomes of the user's
+   data. If it asks for a **server** instead, the app does not belong to one yet: repeat steps
+   2 and 3.
+5. Tap **Start**.
+
 The names in this guide are the ones Yaver shows in English. If your iPhone is set to German
 or Turkish, Yaver uses that language — the ones you need:
 
@@ -156,27 +177,17 @@ or Turkish, Yaver uses that language — the ones you need:
 | Continue · Start | Weiter · Los geht’s | Devam · Başla |
 | Brief Yaver | Yaver beauftragen | Yaver’e görev ver |
 | Use an example brief | Beispielauftrag verwenden | Örnek bir görev kullan |
+| Try a practice call · Start the practice call | Einen Übungsanruf ausprobieren · Übungsanruf starten | Bir deneme araması yap · Deneme aramasını başlat |
 | Calls are simulated | Anrufe werden simuliert | Aramalar simüle ediliyor |
 | Place the call · Open the report | Anruf starten · Bericht öffnen | Aramayı başlat · Raporu aç |
-| Settings · Server · Connect | Einstellungen · Server · Verbinden | Ayarlar · Sunucu · Bağlan |
-| You · About | Ihre Angaben · Über Yaver | Siz · Hakkında |
-| Answer my calls | Anrufe für mich annehmen | Aramalarımı yanıtla |
-| Simulate an incoming call | Eingehenden Anruf simulieren | Gelen bir aramayı simüle et |
 | Live translator · I speak · They speak | Live-Übersetzer · Ich spreche · Gegenüber spricht | Canlı çevirmen · Ben konuşuyorum · Karşı taraf |
 | Follow-up or reminder · Remind me on | Wiedervorlage oder Erinnerung · Erinnern am | Takip veya hatırlatma · Hatırlatma zamanı |
 | Letter or document · What should Yaver do? | Brief oder Dokument · Was soll Yaver tun? | Mektup veya belge · Yaver ne yapsın? |
 | Add a photo of the document · Send to Yaver | Foto des Dokuments hinzufügen · An Yaver senden | Belgenin fotoğrafını ekle · Yaver’e gönder |
+| Settings · This month · You · Your data · About | Einstellungen · Dieser Monat · Ihre Angaben · Ihre Daten · Über Yaver | Ayarlar · Bu ay · Siz · Verileriniz · Hakkında |
+| Withdraw permission · Delete all my data | Erlaubnis widerrufen · Alle meine Daten löschen | İzni geri al · Tüm verilerimi sil |
+| Privacy policy · Imprint | Datenschutzerklärung · Impressum | Gizlilik politikası · Künye |
 | Allow · Not now | Erlauben · Nicht jetzt | İzin ver · Şimdi değil |
-
-1. On the Mac, double-click **Start Yaver.command** (keep its window open).
-2. Open Yaver on the iPhone and go through the four introduction pages:
-   - page 3, **Your name**: type your name. Yaver says it at the start of every call, and
-     does not place a real call without it. (Later: **Settings** → **You**.)
-   - page 4, **Your server**: allow the **local network** when iOS asks. The app finds the
-     server by itself. If it does not, or it says **This server needs an access key**: point
-     the iPhone's **Camera** at the QR code in the server's window, tap the link, then
-     **Open Yaver** (if iOS asks: **Open**), and in Yaver **Connect**.
-3. Tap **Start**.
 
 ### 2.5 Try everything (15 minutes)
 
@@ -184,15 +195,14 @@ Tick off as you go. Whenever the iPhone or Yaver asks for permission on the way
 (microphone, speech recognition, camera, notifications, or Yaver's **Your data and AI
 services**), tap **Allow**.
 
-- [ ] **A call** (simulated): **Brief Yaver** (the red button at the bottom) → **Use an
-      example brief**. The screen must now show the box **Calls are simulated** — if it does
-      not, your server places real calls: stop, and tell me. Then **Place the call**. The
-      conversation appears line by line with the translation underneath (if Yaver asks to
-      download languages, tap **Download languages**). When it has ended: **Open the
-      report**.
-- [ ] **An answered call**: **Settings** (the sliders icon at the top right of the home
-      screen — the right one of the two) → **Answer my calls** → **On** → **Simulate an
-      incoming call**.
+- [ ] **A call that rings nobody**: **Brief Yaver** (the red button at the bottom), then
+      - while your server only acts out calls: **Use an example brief**. The screen shows the box
+        **Calls are simulated**. Then **Place the call**.
+      - once your server makes real calls: **Try a practice call**. The screen shows the box
+        **Practice call**. Then **Start the practice call**.
+
+      The conversation appears line by line with the translation underneath (if Yaver asks to
+      download languages, tap **Download languages**). When it has ended: **Open the report**.
 - [ ] **The live translator**: on the home screen, **Live translator**. At the top, choose the
       languages under **You speak** and **They speak**. Tap **I speak** and talk: the
       translation must appear **while you speak**. Tap again when you are done. Then let
@@ -202,19 +212,19 @@ services**), tap **Allow**.
 - [ ] **A reminder**: on the home screen, **Follow-up or reminder**. Write what to remember,
       set **Remind me on** to two minutes from now, **Send to Yaver**. Allow notifications.
       It rings at that time, also when the iPhone is locked.
-- [ ] **A letter** (only if you set up Claude with `npm run claude:setup`): **Letter or
-      document** → under **What should Yaver do?** type `Explain this letter to me` → **Add
-      a photo of the document** → photograph a letter → wait until the button says
-      **Document read · … characters** → **Send to Yaver**. (Without the sentence under
-      **What should Yaver do?** the button stays grey.) The text is read on the phone and
-      Yaver explains it. Under the result, **Report a problem with this result** opens the
-      help page.
-- [ ] **Settings → About → Privacy policy** opens the policy in your language.
-- [ ] Optional, costs a little: **a real call to your own phone** (see
-      [Real phone calls](real-calls.md)). Before the first real call the app asks whether
-      your server may send it to Retell AI — tap **Allow**. Type **your own** number: from
-      now on your server places real calls every time it starts, and **Use an example
-      brief** then leaves the number empty for you to fill in.
+- [ ] **A letter** (once your server has its Claude key): **Letter or document** → under **What
+      should Yaver do?** type `Explain this letter to me` → **Add a photo of the document** →
+      photograph a letter → wait until the button says **Document read · … characters** →
+      **Send to Yaver**. (Without the sentence under **What should Yaver do?** the button stays
+      grey.) The text is read on the phone and Yaver explains it. Under the result, **Report a
+      problem with this result** opens the help page.
+- [ ] **Settings** (the sliders icon at the top right of the home screen, the right one of the
+      two): **This month** shows how many calls and letters you have used. Under **About**,
+      **Privacy policy** and **Imprint** open your server's own pages, in your language.
+- [ ] **Settings → Your data → Delete all my data** deletes everything, and Yaver begins again
+      with the introduction.
+- [ ] **A real call to your own phone**, once your server makes real calls: the list is in
+      [One server for everybody, step 4](server-for-everybody.md#step-4-test-calls).
 
 If something looks wrong, take a screenshot and send it to me before going on.
 
@@ -243,6 +253,11 @@ Apple will review, through Apple. It takes 30 minutes and finds problems before 
 
 ### 3.2 Upload the build from Xcode
 
+**First make sure that the app belongs to your server** (2.4): what you upload now looks for
+that one address, on every iPhone, for as long as it is installed. If you want an [address of
+your own](server-for-everybody.md#13-connect-the-app-to-it), set it up before you upload the
+version for the App Store.
+
 1. In Xcode, at the top where you chose your iPhone, choose **Any iOS Device (arm64)**.
 2. **Product → Archive**. This takes a few minutes; then the **Organizer** window opens with
    the archive selected.
@@ -266,126 +281,65 @@ built into iOS), so the build does not stop at "Missing Compliance".
    the invitation (also by email) and tap **Install** next to Yaver.
 
 Internal testing needs no review by Apple: the build is available as soon as it has been
-processed, for 90 days. Repeat 2.5 quickly with this version (with **Calls are simulated**
-shown, or with your own number for a call). If you have an iPad, install
-TestFlight there too (same Apple Account), install Yaver and try a simulated call and the
+processed, for 90 days. Repeat 2.5 quickly with this version. If you have an iPad, install
+TestFlight there too (same Apple Account), install Yaver and try a practice call and the
 translator: every iPad can run Yaver in iPhone mode, and Apple's reviewers may test it there.
+
+### 3.4 Let friends try it
+
+**First**, go through [One server for everybody, step 5](server-for-everybody.md#step-5-before-other-people-use-it):
+as soon as other people use your server, you are responsible for their data.
+
+People who are not in your own App Store Connect team are "external testers", up to 10,000 of
+them:
+
+1. Your app → **TestFlight** → in the left column, under **Additional**, **Test
+   Information**: fill in **Beta App Description** (the first paragraph of the
+   [store text](#texts-for-the-store-page) will do) and **Feedback Email**. If it asks for a
+   privacy policy: `https://` + your server's address + `/privacy/en`.
+2. On the left, **+** next to **External Testing** → name the group `Friends` → **Create**.
+3. In the group: **Add Builds** → choose the build → **Submit Review**. Apple looks at the first
+   build of each version, usually within a day or two.
+4. After that, in the group's **Testers** tab: **Create Public Link** → **Open to Anyone** →
+   **Confirm**, and set a **limit** (for example 20). Send this link to your friends. They
+   install **TestFlight** and then Yaver.
+
+Everybody with the link can place calls that you pay for, within
+[your limits](server-for-everybody.md#what-it-costs-you). Give it only to people you know.
 
 ---
 
-## 4. A server for Apple's reviewers
+## 4. Is everything ready?
 
-Apple's reviewers must be able to use Yaver — and apart from the live translator, Yaver needs a
-server for everything.
-They cannot reach the one on your Mac at home, so they need one on the internet, for the
-whole review (usually 1–2 days; in busy weeks it can take a few weeks).
+Apple's reviewers use Yaver exactly as your users will: they install it and it works. They need
+no extra server and no key. So your server has to be finished before you submit:
 
-It runs in **simulation mode**: no real calls, no AI service, no costs except the host.
+- [ ] `https://` + your server's address + `/status` shows no `!`, and under **Phone calls**
+      that calls are **real**.
+- [ ] These pages open in Safari and show your name and address where they belong (with your
+      server's address in front): `/privacy/en`, `/privacy/de`, `/privacy/tr`, `/imprint/de`,
+      `/called/de`.
+- [ ] Steps 4 and 5 of [One server for everybody](server-for-everybody.md) are ticked off.
+- [ ] The build that you submit was uploaded **after** the app was connected to this address.
+      (If you are not sure: upload a new one, as in 3.2.)
+- [ ] With the TestFlight version, on a day without any other test: a practice call, a real call
+      to your own phone, a letter.
+- [ ] There is enough credit at the phone company and at Claude for the review and the first
+      weeks (about 10 dollars each).
+- [ ] **Autodeploy** is off at Sliplane, and you change nothing on the server during the review.
 
-We use **Render** (<https://render.com>): one web form, a fixed `https://…onrender.com`
-address, nothing to install. It costs **7 US dollars a month, charged by the second** — if
-you delete it a week after Apple approves, you pay about 2 dollars. (Render's free plan
-does not work here: it falls asleep after 15 minutes and needs up to a minute to wake up,
-longer than the app waits.) Render changes its screens now and then: if a field below is
-named a little differently, take the closest one.
-
-### 4.1 Make up an access key
-
-Open **Terminal**, paste this and press Enter:
-
-```
-openssl rand -hex 16
-```
-
-It prints 32 letters and digits, for example `3f9c0a1e…`. Select them, copy them (⌘C) and
-paste them into a new note in the **Notes** app. This is the access key of the review server.
-You need it on the iPhone in 4.3 and in the review notes in 5.4. If Notes uses iCloud, the
-same note is on your iPhone: copy it from there instead of typing it.
-
-### 4.2 Create the server on Render
-
-1. Open <https://dashboard.render.com> → **Sign up** → **GitHub** (the GitHub account that
-   holds the Yaver project). Signing up is free. If Render asks which plan your workspace
-   should have, choose **Hobby** (free); you pay only for the 7-dollar server below.
-2. Add a payment card: **Billing** (left column, or your account menu) → add a payment
-   method. Render may reserve 1 dollar for a moment to check the card.
-3. **+ New** → **Web Service**. Under **Git Provider** choose the repository
-   **acanonur/iphoneapp** → **Connect**. (If it is not in the list: **Configure GitHub** /
-   **Connect GitHub** and allow Render to see `acanonur/iphoneapp`.)
-4. Fill in the form:
-
-   | Field | What to choose |
-   |---|---|
-   | **Name** | `yaver-review` |
-   | **Language** | `Docker` |
-   | **Branch** | `claude/ai-secretary-design-uyvh5i` |
-   | **Region** | `Frankfurt (EU Central)` |
-   | **Root Directory** | leave empty |
-   | **Dockerfile Path** | `./backend/Dockerfile` |
-   | **Instance Type** | **Starter** — 7 dollars a month, 512 MB (may be shown as `0.5c-512mb`). **Not Free.** |
-
-5. **Environment Variables** → **Add Environment Variable**, four times:
-
-   | NAME_OF_VARIABLE | value |
-   |---|---|
-   | `CALL_PROVIDER` | `mock` |
-   | `REQUIRE_KEY` | `always` |
-   | `API_KEY` | the 32 letters and digits from 4.1 |
-   | `PUBLIC_BASE_URL` | `https://yaver-review.onrender.com` |
-
-   Do **not** add anything for Retell or Claude: the review server only simulates calls.
-6. Open **Advanced**:
-   - **Docker Build Context Directory**: `./backend`
-   - **Health Check Path**: `/health`
-   - **Add Disk**: Name `yaver-data`, Mount Path `/data`, Size `1` GB (about 25 cents a
-     month; it keeps the server's tasks when Render restarts it).
-   - **Auto-Deploy**: **Off** (or **No**). Otherwise every new version I push would restart
-     the server in the middle of the review.
-7. **Deploy Web Service**. The first build takes about 5 minutes. It is done when the page
-   shows **Live** in green.
-8. At the top of the page you now see the real address, for example
-   `https://yaver-review.onrender.com` — if the name was taken, Render adds a few letters,
-   such as `https://yaver-review-x1y2.onrender.com`. If it is **different** from what you
-   typed for `PUBLIC_BASE_URL`: left column **Environment** → edit `PUBLIC_BASE_URL` →
-   **Save and deploy**.
-
-This address (without `https://` is fine) and the key from 4.1 go into the review notes.
-
-**If the build fails** with a message that the Dockerfile or `package.json` was not found:
-left column **Settings** → **Build & Deploy**: **Root Directory** `backend`, **Dockerfile
-Path** `./Dockerfile`, **Docker Build Context Directory** `.` → **Save Changes**, then top
-right **Manual Deploy** → **Deploy latest commit**. For any other failure, copy the last
-lines of **Logs** and send them to me.
-
-### 4.3 Check it from your iPhone
-
-1. In Safari on the iPhone, open your address with `/health` at the end, for example
-   `https://yaver-review.onrender.com/health`. It must show `"ok":true`,
-   `"service":"yaver"` and `"simulated":true`.
-2. In Yaver: **Settings** (the sliders icon, top right) → **Server**. Tap into **Server
-   address**, hold the delete key until the field is empty, then type or paste your address.
-   Do the same in **Access key (only if the server shows one)**: empty it, then paste the key
-   from 4.1 → **Connect**. It must say **Connected to** followed by a name.
-3. Place a simulated call: **Brief Yaver → Use an example brief → Place the call**.
-4. Then go back to your own server: double-click **Start Yaver.command** on the Mac, point
-   the iPhone's **Camera** at the QR code in its window, tap the link, then **Open Yaver**
-   (if iOS asks: **Open**), and in Yaver **Connect**. **Settings → Server** now shows your
-   Mac's name. (Do not use **Find automatically** for this: it tries the last address
-   first, and the review server still answers.)
-
-### 4.4 Afterwards
-
-Keep the review server running until Apple has approved Yaver (status "Ready for
-Distribution" or "Pending Developer Release"). Then, to stop paying: Render → **yaver-review**
-→ **Settings** → at the very bottom **Delete Web Service**. For the next update you send to
-Apple, create it again the same way (5 minutes).
+Reviewers often sit in California. When they work, it is evening or night in Germany, and
+Yaver does not place real calls there after 9 pm. That is why the app has **Try a practice
+call**: it works at any hour, rings nobody and does not count. The notes for the reviewer say
+so, and a video of a real call (5.4) shows the rest.
 
 ---
 
 ## 5. Fill in App Store Connect and submit
 
 Open your app in App Store Connect. The pages are in the left column. The texts to copy are
-in [Texts for the store page](#texts-for-the-store-page) below.
+in [Texts for the store page](#texts-for-the-store-page) below. Wherever this page says
+`YOUR-SERVER`, write the address of your server, for example `yaver.sliplane.app`.
 
 ### 5.1 European Union: are you a "trader"?
 
@@ -396,7 +350,7 @@ when you submit a new app. Without an answer, the app is not shown in the EU.
    **Digital Services Act** → **Complete Compliance Requirements**.
 2. Choose:
    - **"This is not a trader account"** if Yaver is a free hobby project and you earn nothing
-     with it. No address, phone number or email is published (your name is shown as the
+     with it, not even indirectly. No address, phone number or email is published (your name is shown as the
      seller on the App Store page in any case); EU customers are told that consumer-protection
      rights do not apply to contracts with you.
    - **"This is a trader account"** if you offer it as a business. Then your **address, phone
@@ -415,32 +369,49 @@ when you submit a new app. Without an answer, the app is not shown in the EU.
      **nothing** (Yaver has no parental controls, no age check, no web browser, no content
      shared between users, no messaging between users, no ads) → **Next**. In every following
      section choose **None** or **No**, also for **Shared Location** and **Dating and
-     Relationships** → **Next**. Under **Age Categories and Override** choose **Not
-     Applicable** (not "Made for Kids": that can never be undone). Leave **Age Suitability
-     URL** empty → **Save**. The rating shows **4+**.
+     Relationships** → **Next**. Under **Age Categories and Override** choose **Override to
+     Higher Age Rating** → **18+**: your server's privacy page says that Yaver is for adults
+     only (it holds conversations in the user's name, and children cannot give the permission
+     it asks for). Leave **Age Suitability URL** empty → **Save**.
    - If you see **Digital Goods and Services in Your Apps**: **Get Started** → "Can customers
      consume digital goods and services in this app?" → **No** (Yaver sells nothing) →
      **Next**. (The EU answer cannot be changed for 12 months.) If it is not there, there is
      nothing to do.
    - Then **Save** (top right).
-2. At the top right, the language menu: **English (U.S.)** → add **German** and **Turkish**
-   (+ → add the language). For each language, fill in **Name** and **Subtitle**, then
-   **Save**.
-3. **App Privacy** (left column):
-   - Next to **Privacy Policy**, **Edit** → paste the URL for the language shown in the menu
-     at the top right → **Save**. Do the same for German and Turkish:
-     - English: `https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/en.md`
-     - German: `https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/de.md`
-     - Turkish: `https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/tr.md`
-   - Open each of the three links once in Safari: each must show the policy, not GitHub's
-     "404" page. If one does not, stop and tell me.
-   - **Get Started** → "Do you or your third-party partners collect data from this app?" →
-     **No, we do not collect data from this app** → **Save** → **Publish** (top right) →
-     **Publish** again to confirm.
-     This is true: the app sends nothing to you, and it contains no third-party code; your
-     users' data goes only to their own Yaver server. The review server from part 4 does not
-     change this: only Apple's reviewers use it, during the review, and you delete it
-     afterwards. (If you ever run a server that other people use, this answer must change.)
+2. At the top right, the language menu: **English (U.S.)** → add **German** (+ → add the
+   language). Fill in **Name** and **Subtitle**, then **Save**. (**Turkish** only if you also
+   offer Yaver in Türkiye; see 5.3. The app itself speaks Turkish in any case.)
+3. **App Privacy** (left column), the address of the policy:
+   - Next to **Privacy Policy**, **Edit** → paste the address for the language shown in the menu
+     at the top right → **Save**. Then the same for the other language.
+     - English: `https://YOUR-SERVER/privacy/en`
+     - German: `https://YOUR-SERVER/privacy/de`
+     - Turkish: `https://YOUR-SERVER/privacy/tr`
+   - Open each address once in Safari: it must show the policy, with your name and address in
+     it.
+4. **App Privacy**, the questions. Your server keeps data for your users, so the answer is
+   *yes*:
+   1. **Get Started** → "Do you or your third-party partners collect data from this app?" →
+      **Yes, we collect data from this app** → **Next**.
+   2. Tick exactly these four, then **Save**:
+
+      | Section | Tick | Because the server keeps |
+      |---|---|---|
+      | Contact Info | **Name** | the name Yaver says at the start of a call |
+      | Contact Info | **Phone Number** | the numbers it calls |
+      | User Content | **Other User Content** | tasks, letters, conversations and reports |
+      | Identifiers | **User ID** | the random number it gives each iPhone |
+
+   3. Click each of the four and answer the same three questions the same way each time:
+      - what it is used for: only **App Functionality**;
+      - is it linked to the user's identity: **Yes**;
+      - is it used for tracking: **No**.
+   4. **Publish** (top right) → **Publish**.
+
+   (Why not *Audio Data* or *Health*? The app sends no sound to the server: the live translator
+   works on the iPhone or at Apple. And for text that users write freely, Apple wants "Other
+   User Content" and nothing more, even if somebody writes about their health:
+   [Apple's explanation](https://developer.apple.com/app-store/app-privacy-details/).)
 
 ### 5.3 Pricing and Availability
 
@@ -448,8 +419,10 @@ when you submit a new app. Without an answer, the app is not shown in the EU.
    Schedule**: **Add Pricing** → base country **Germany** → price **Free** (0.00) → **Next**
    → **Next** → **Confirm**.
 2. Under **App Availability**: **Set Up Availability** → **Specific Countries or Regions** →
-   make sure every country is ticked except **China mainland** (there, apps need government
-   filings and declarations for AI-generated content) → **Next** → **Confirm**.
+   tick **Germany** only → **Next** → **Confirm**. Yaver calls German numbers for now, so
+   people elsewhere would be disappointed, and other countries have rules of their own for
+   automatic calls. You can add countries later at any time: first allow their numbers on the
+   server (`ALLOWED_COUNTRY_PREFIXES`) and at the phone company, then tick them here.
 3. Further down: under **iPhone and iPad Apps on Apple Silicon Mac** → **Apple Silicon Mac
    Availability**, untick **Make this app available**; under **iPhone and iPad Apps on Apple
    Vision Pro**, untick **Make this app available on Apple Vision Pro**. Then **Save** (top
@@ -464,19 +437,19 @@ Click **1.0 Prepare for Submission** (under "iOS App").
    <https://github.com/acanonur/iphoneapp/archive/refs/heads/ci-screenshots.zip>. In
    **Downloads** you get the folder **iphoneapp-ci-screenshots** (if it is still a `.zip`
    file, double-click it). It must contain the folder **appstore**, with pictures whose
-   names end in `.jpg`, and the file `en/consent.png`; if not, the build machine is not
+   names end in `.jpg`, and the file `en/shared-consent.png`; if not, the build machine is not
    finished — try again in an hour, or tell me.
    - On the version page, under **Product Page Information**, click the tab **App Previews
-     and Screenshots**, then the **iPhone** tab. Drag the seven pictures from
-     `appstore/6.9-inch/en` (`1-call` … `7-answering`) onto the 6.9" box, in order 1–7, and
-     the seven from `appstore/6.3-inch/en` onto the 6.3" box. If one of the two boxes is not
+     and Screenshots**, then the **iPhone** tab. Drag the six pictures from
+     `appstore/6.9-inch/en` (`1-call` … `6-brief`) onto the 6.9" box, in order 1–6, and
+     the six from `appstore/6.3-inch/en` onto the 6.3" box. If one of the two boxes is not
      on the page, click **View All Sizes in Media Manager** and find it there. (Apple's pages
      disagree on which size is required; with both, nothing is missing.)
    - Then choose **German** in the language menu at the top right. If it is listed under
      **Not Localized**, hold the pointer over it and click the **+** that appears. Use the
-     `de` folders, and do the same with **Turkish** and the `tr` folders. A new language
-     starts with the English pictures and links but with an empty description and keywords,
-     so fill in every box in each language.
+     `de` folders. (**Turkish**, only if you offer Yaver in Türkiye: the `tr` folders.) A new
+     language starts with the English pictures and links but with an empty description and
+     keywords, so fill in every box in each language.
 2. **Promotional Text**, **Description**, **Keywords**: from the texts below, for each
    language.
 3. **Support URL** (each language):
@@ -491,28 +464,20 @@ Click **1.0 Prepare for Submission** (under "iOS App").
    - **Contact Information**: your first and last name, phone number with `+49…`, and
      `caanonurr@gmail.com`. (Only Apple sees this.)
    - **Notes**: copy the [notes for the reviewer](#notes-for-apples-reviewer) below and
-     replace the four placeholders that start with `YOUR-` (the review server's address and
-     key, your iPhone's model and iOS version).
-   - **Attachment** (needed: the notes say "screenshot attached", and on the review server
-     the reviewer never sees this question): drag in `consent.png` from the `en` folder of the
-     unzipped screenshots.
-   - Helpful, if your server places real calls (2.5): record one real call, so Apple sees the
-     permission question and the AI disclosure. First, in Yaver: **Settings → About →
-     Withdraw permission**, so that the question appears again (if **Answer my calls** was on,
-     switch it on again afterwards and tap **Allow**). Then on the iPhone: Control Center →
-     **Screen Recording**. In Yaver: **Brief Yaver** → write `Ask whether this is a good time
-     to talk, then say goodbye` → enter a number you can answer on another phone (a landline,
-     or the phone of someone who agrees), so Yaver stays on screen → **Place the call** →
-     **Allow**. Keep recording until the conversation appears (with your Mac's server, shortly
-     after the call ends), then open **Settings** and scroll down to **About**. Stop the
-     recording, add the video as another **Attachment**, and add this line to the notes,
-     after the access key:
-     `Attached: a screen recording of a real call placed with Yaver: the permission dialog, then the transcript with the AI disclosure and recording notice.`
-   - Without a video, but you tapped **Allow** in 2.5: in Yaver open **Settings**, scroll down
-     until **Withdraw permission** is on screen, and take a screenshot (side button and volume
-     up together). Put it on the Mac with **AirDrop**, add it as another **Attachment**, and
-     add this line to the notes, after the access key:
-     `Also attached: Settings > About with Withdraw permission.`
+     replace the placeholders that start with `YOUR-`.
+   - **Attachment 1**: drag in `shared-consent.png` from the `en` folder of the unzipped
+     screenshots. It shows the question Yaver asks before data goes to an AI service.
+   - **Attachment 2, a video of a real call.** The notes promise it, and it saves you a round
+     of questions, because a reviewer in California cannot answer a German phone:
+     1. In Yaver: **Settings → Your data → Withdraw permission**, so that the question
+        appears again. (If the button is not there, the question comes by itself.)
+     2. Ask somebody with another phone in Germany to answer, or use a second phone. Tell them
+        that the call is filmed.
+     3. On the iPhone: Control Center → **Screen Recording**.
+     4. In Yaver: **Brief Yaver** → write `Ask whether this is a good time to talk, then say
+        goodbye` → enter the number → **Place the call** → **Allow**. Keep recording while the
+        conversation appears, then **Open the report**. Stop the recording.
+     5. Put the video on the Mac with **AirDrop** and drag it into **Attachment**.
 8. **Version Release**: **Manually release this version** (you decide when it goes live) or
    **Automatically release** (it goes live as soon as Apple approves).
 9. **Save** (top right).
@@ -527,7 +492,7 @@ Click **1.0 Prepare for Submission** (under "iOS App").
    submissions within 48 hours; in busy weeks it can take longer. You get an email either
    way.
 3. If you chose to release manually: when the status is **Pending Developer Release**, click
-   **Release This Version**. (Keep the review server running until then — see 4.4.)
+   **Release This Version**.
 4. After release it can take up to 24 hours until Yaver can be found in the App Store.
 
 Only want friends to have it, not everyone? Ask Apple for an **unlisted app** (found only by
@@ -544,24 +509,29 @@ Apple has approved the request (**Pricing and Availability** then shows **Unlist
 You get an email and a message in App Store Connect (**App Review** in the left column, or
 the version page). It names the rule ("Guideline 2.1", "5.1.2" and so on) and what they saw.
 
-- **"We were unable to connect to the server" / app does not work** → the review server
-  was stopped: check part 4, answer in App Store Connect that it runs again, and resubmit.
-- **5.1.2 (data shared with AI)** → reply, and attach `consent.png` again: "Yaver asks for
-  explicit permission before it sends a task to an AI service and before it switches call
-  answering on (screenshot attached); on the review server no AI service is set up, so no
-  data is shared."
-- **"Guideline 2.1 – Information Needed"** (they want to see a real call) → reply, and attach
-  the screen recording from 5.4 if you made one: "Real calls need the user's own account at
-  the phone service Retell AI, set up on the user's own server; every new Yaver server
-  simulates calls until then, as the review server does. Attached is a screen recording of
-  a real call placed with Yaver: the permission dialog, then the transcript with the AI
-  disclosure and the recording notice." If you have no recording, send me the message.
-- **"Guideline 4.2.3" or "4.2"** (the app needs something else to work) → reply: "Yaver is
-  the client of the Yaver server, as the Home Assistant, Nextcloud, Jellyfin and Plex apps on
-  the App Store are clients of their servers. The server is not an iOS app: it is free, its
-  code is public (https://github.com/acanonur/iphoneapp/tree/claude/ai-secretary-design-uyvh5i),
-  and the support page shows how to start it on a Mac. The live translator works on the
-  iPhone without any server, and for the review a server runs at the address in the notes."
+- **The app did not work or did not connect** → open `/status` on your server. Correct what is
+  missing, answer in App Store Connect that it runs again, and resubmit.
+- **"Guideline 2.1 – Information Needed"**, or "we could not place a call" → reply, and attach
+  the video again: "Yaver places real calls to numbers in Germany between 8 am and 9 pm German
+  time, which is 11 pm to noon Pacific Time. At any other hour, please use Brief Yaver > Try a
+  practice call: it shows the same screens and rings nobody. The attached video shows a real
+  call from the request to the report."
+- **5.1.2 (data shared with AI)** → reply, and attach `shared-consent.png` again: "Before the app
+  sends anything to an AI service for the first time, it names the service, the data and the
+  purpose, and waits until the user taps Allow (screenshot attached). To see it: choose Letter
+  or document, write a sentence and tap Send to Yaver. The permission can be withdrawn under
+  Settings > Your data. The privacy policy names the same services."
+- **5.1.1 (ix)** (services in regulated fields should come from a company, not a person) →
+  reply: "Yaver provides no medical, legal or financial service. It makes an everyday phone
+  call for the user, such as asking for an appointment, and explains in plain words what a
+  letter says, as an interpreter or a friend would. It gives no advice and no diagnosis, and it
+  holds no health records." If they insist, tell me: then the app needs a company behind it,
+  and that is a decision for you.
+- **1.1.6 (anonymous or prank calls)** → reply: "No call is anonymous. Every call begins with
+  the sentence that an AI is calling, and on whose behalf, by name; the app refuses a real call
+  without a name. Calls come from our own number, one call per request. Each request is checked
+  before the call, and threats, deception and harassment are refused. Whoever does not want
+  such calls is not called again by any user."
 - **Anything else** → copy the whole message and send it to me.
 
 You can reply and resubmit as often as needed; it does not count against you.
@@ -570,16 +540,17 @@ You can reply and resubmit as often as needed; it does not count against you.
 
 ## Later: updates
 
-1. Get the new version (**Update Yaver.command**).
-2. Every update you send to Apple needs a higher version (1.0 → 1.1); I change it in the
+1. Get the new version (**Update Yaver.command**). The app stays connected to your server.
+2. **The server first, then the app**: Sliplane → your service → **Redeploy**, then look at
+   `/status`. A newer server works with the app that people already have.
+3. Every update you send to Apple needs a higher version (1.0 → 1.1); I change it in the
    project for you. (Do not put a version into `Local.xcconfig`: it would override every
    later version for good.)
-3. Upload as in 3.2 (Xcode raises the build number by itself). In App Store Connect: left
+4. Upload as in 3.2 (Xcode raises the build number by itself). In App Store Connect: left
    column, **+** next to **iOS App** → the new version number → **Create**. Fill in
    **What's New** in each language and choose the new build under **Build** (this works
-   once the current version is **Ready for Distribution**). If you deleted the review server,
-   create it again as in 4.2 and put its address and key into the notes. If App Store Connect
-   asks age-rating questions again, answer them as in 5.2. Then submit as in 5.5.
+   once the current version is **Ready for Distribution**). If App Store Connect asks
+   age-rating questions again, answer them as in 5.2. Then submit as in 5.5.
 
 ---
 
@@ -589,6 +560,10 @@ Each grey box has a **copy** button at its top right. Choose the language in the
 the top right of App Store Connect first, then paste the boxes of that language.
 
 **Name** (App Information), the same in all three languages: `Yaver`
+
+The texts say "numbers in Germany", "between 8 am and 9 pm" and "after 30 days", because that
+is how the server is set at first. If you change `ALLOWED_COUNTRY_PREFIXES`, `CALLING_HOURS` or
+`KEEP_DAYS`, change them here too.
 
 Good to know: in Germany the App Store offers only a German and an English page; the
 Turkish page is shown in Türkiye and Cyprus. Turkish-speaking people in Germany therefore
@@ -611,33 +586,37 @@ Yaver phones the doctor, a government office or the landlord for you – in Germ
 **Description** (version page)
 
 ```
-Yaver is an AI secretary for people who live in a country whose language they do not speak well. It makes the phone calls you find hard, answers the calls you cannot take, and translates conversations as they happen. Apart from the live translator, Yaver works through the free Yaver server, which you run on your own Mac; real phone calls also need your own paid account with the telephone service Retell AI (details below).
+Yaver is an AI secretary for everyone who lives in Germany and finds German phone calls hard. It makes the call for you, shows you the conversation in your language while it happens, explains letters, and translates when you talk to someone face to face. Install it, type your name, and start: there is no account and nothing to set up.
 
 MAKES CALLS FOR YOU
-Write what you need – "Call my dentist and book a check-up appointment for next week, mornings preferred" – and give the number. Yaver calls in German, Turkish or English, says at the start that it is an AI calling on your behalf and that the call is recorded, and handles the conversation.
-• Follow the call on your screen: every sentence, with its translation into your language underneath – while it is spoken if your server can be reached from the internet, otherwise right after the call.
+Write what you need – "Call my dentist and book a check-up for next week, mornings preferred" – and give the number. Yaver calls in German, Turkish or English. It says at once that it is an AI calling on your behalf and that the conversation is written down, and then takes care of your request.
+• Follow the call on your screen: every sentence as it is spoken, with its translation into your language underneath.
 • Afterwards you get a short report: what was agreed, and what you still have to do.
+• Try a practice call first: it shows how everything works, and nobody's phone rings.
 
-ANSWERS CALLS FOR YOU
-Forward the calls you do not pick up to your number at the telephone service Retell AI. Yaver answers, says that it is your AI assistant and that the call is recorded, takes the message in the caller's language and writes down who called and why.
+LETTERS, MESSAGES AND FORMS
+Photograph an official letter: your iPhone reads the text, and Yaver explains what the letter says and what you have to do. Yaver also writes the email you find hard to write, and helps you fill in a form.
 
 LIVE TRANSLATOR
 For conversations in person: tap "I speak" and talk. The translation appears on the other half of the screen while you are still speaking, and is read aloud when you finish. The translation is made on your iPhone.
 
-LETTERS, MESSAGES AND FORMS
-Photograph an official letter: Yaver reads the text on your iPhone and explains what the letter says and what you have to do. It also drafts the email you find hard to write, and fills in a form as far as it can.
-
 REMINDERS
-Ask Yaver to remind you of an appointment or of a call you want to follow up, and it does so at the time you choose.
+Yaver reminds you of an appointment, or of a call you want to follow up, at the time you choose.
 
 IN YOUR LANGUAGE
 The whole app is in English, German and Turkish and follows your iPhone's language.
 
-YOUR OWN SERVER – NO ACCOUNT WITH US
-Yaver works together with the free Yaver server, which you run on your own Mac; the support page shows how. There is no sign-up, no advertising and no tracking, and the developer of Yaver receives none of your data.
-• Out of the box the server only simulates calls: you can try placed and answered calls, the translator and reminders without an account and without cost.
-• Real phone calls need your own account with the telephone service Retell AI, with a phone number in it; Retell charges per minute, and the number costs a monthly fee. Letters, messages and forms need your own key for Claude by Anthropic (paid per use); Claude then also writes your call reports.
-• Yaver asks for your permission before it sends a task to one of these services or switches call answering on, and you can withdraw it at any time in Settings.
+GOOD TO KNOW
+• Yaver is free. You have a limited number of calls and letters each month; Settings shows how many are left.
+• For now, Yaver calls numbers in Germany, between 8 am and 9 pm. It does not call emergency numbers or premium-rate numbers. In an emergency, call 112 yourself.
+• Yaver makes a phone call of its own, from its own number. Your number is not shown, and Yaver cannot join calls that you make yourself.
+• An AI can make mistakes. Check the dates, amounts and deadlines that matter.
+• Yaver is for adults.
+
+YOUR DATA
+• No advertising and no tracking. Yaver keeps no sound recording, only the written conversation for you.
+• Calls and texts go through a phone service and through Claude, the AI of Anthropic. Yaver names both and asks for your permission before anything is sent there for the first time. You can withdraw it at any time.
+• Finished tasks are deleted automatically after 30 days. You can delete a single task, or everything, whenever you like.
 
 Yaver only calls when you ask it to, and it always says on whose behalf it is calling.
 ```
@@ -645,7 +624,7 @@ Yaver only calls when you ask it to, and it always says on whose behalf it is ca
 **Keywords** (version page)
 
 ```
-assistant,translator,translate,interpreter,german,turkish,english,receptionist,letter,expat,doctor
+assistant,translator,translate,interpreter,german,turkish,english,letter,expat,doctor,germany
 ```
 
 
@@ -666,33 +645,37 @@ Yaver ruft für Sie bei Arzt, Amt oder Vermieter an – auf Deutsch, Türkisch o
 **Description** (version page)
 
 ```
-Yaver ist ein KI-Sekretär für Menschen, die in einem Land leben, dessen Sprache sie nicht gut sprechen. Yaver führt die Telefonate, die Ihnen schwerfallen, nimmt Anrufe an, wenn Sie nicht können, und übersetzt Gespräche, während sie stattfinden. Außer dem Live-Übersetzer arbeitet Yaver über den kostenlosen Yaver-Server, den Sie auf Ihrem eigenen Mac betreiben; für echte Telefonate brauchen Sie außerdem ein eigenes, kostenpflichtiges Konto beim Telefondienst Retell AI (Einzelheiten unten).
+Yaver ist ein KI-Sekretär für alle, die in Deutschland leben und denen Telefonate auf Deutsch schwerfallen. Yaver ruft für Sie an, zeigt Ihnen das Gespräch schon währenddessen in Ihrer Sprache, erklärt Briefe und übersetzt, wenn Sie jemandem gegenübersitzen. Installieren, Namen eingeben, loslegen: Sie brauchen kein Konto und müssen nichts einrichten.
 
 RUFT FÜR SIE AN
-Schreiben Sie, was Sie brauchen – „Meinen Zahnarzt anrufen und für nächste Woche einen Kontrolltermin vereinbaren, am liebsten vormittags“ – und geben Sie die Nummer an. Yaver ruft auf Deutsch, Türkisch oder Englisch an, sagt gleich zu Beginn, dass hier eine KI in Ihrem Auftrag anruft und dass das Gespräch aufgezeichnet wird, und führt das Gespräch.
-• Verfolgen Sie das Telefonat auf Ihrem Bildschirm: jeden Satz, darunter die Übersetzung in Ihre Sprache – schon während des Gesprächs, wenn Ihr Server aus dem Internet erreichbar ist, sonst gleich nach dem Anruf.
+Schreiben Sie, was Sie brauchen – „Meinen Zahnarzt anrufen und für nächste Woche einen Kontrolltermin vereinbaren, am liebsten vormittags“ – und geben Sie die Nummer an. Yaver ruft auf Deutsch, Türkisch oder Englisch an, sagt gleich zu Beginn, dass hier eine KI in Ihrem Auftrag anruft und dass das Gespräch mitgeschrieben wird, und kümmert sich dann um Ihr Anliegen.
+• Verfolgen Sie das Telefonat auf Ihrem Bildschirm: jeden Satz, sobald er gesprochen wird, darunter die Übersetzung in Ihre Sprache.
 • Danach erhalten Sie einen kurzen Bericht: was vereinbart wurde und was Sie noch tun müssen.
+• Probieren Sie zuerst einen Übungsanruf aus: Er zeigt, wie alles funktioniert, und bei niemandem klingelt das Telefon.
 
-NIMMT ANRUFE FÜR SIE AN
-Leiten Sie die Anrufe, die Sie nicht annehmen, an Ihre Nummer beim Telefondienst Retell AI weiter. Yaver meldet sich als Ihr KI-Assistent, sagt, dass das Gespräch aufgezeichnet wird, nimmt die Nachricht in der Sprache des Anrufers entgegen und notiert, wer angerufen hat und warum.
+BRIEFE, NACHRICHTEN UND FORMULARE
+Fotografieren Sie einen Brief vom Amt: Ihr iPhone liest den Text, und Yaver erklärt, was darin steht und was Sie tun müssen. Yaver schreibt auch die E-Mail, die Ihnen schwerfällt, und hilft Ihnen, ein Formular auszufüllen.
 
 LIVE-ÜBERSETZER
 Für Gespräche vor Ort: Tippen Sie auf „Ich spreche“ und reden Sie. Die Übersetzung erscheint auf der anderen Hälfte des Bildschirms, während Sie noch sprechen, und wird vorgelesen, sobald Sie fertig sind. Die Übersetzung entsteht auf Ihrem iPhone.
 
-BRIEFE, NACHRICHTEN UND FORMULARE
-Fotografieren Sie einen Brief vom Amt: Yaver liest den Text auf Ihrem iPhone und erklärt, was darin steht und was Sie tun müssen. Yaver entwirft auch die E-Mail, die Ihnen schwerfällt, und füllt ein Formular aus, soweit es geht.
-
 ERINNERUNGEN
-Lassen Sie sich an einen Termin erinnern oder an ein Telefonat, bei dem Sie nachhaken wollen – zu der Zeit, die Sie wählen.
+Yaver erinnert Sie an einen Termin oder an ein Telefonat, bei dem Sie nachhaken wollen – zu der Zeit, die Sie wählen.
 
 IN IHRER SPRACHE
 Die ganze App gibt es auf Deutsch, Englisch und Türkisch; sie erscheint automatisch in der Sprache, die auf Ihrem iPhone eingestellt ist.
 
-IHR EIGENER SERVER – KEIN KONTO BEI UNS
-Yaver arbeitet mit dem kostenlosen Yaver-Server zusammen, den Sie auf Ihrem eigenen Mac betreiben; wie das geht, zeigt die Support-Seite. Es gibt keine Anmeldung, keine Werbung und kein Tracking, und der Entwickler von Yaver erhält keine Ihrer Daten.
-• Zunächst simuliert der Server Anrufe nur – so können Sie ausgehende und angenommene Anrufe, den Übersetzer und Erinnerungen ohne Konto und kostenlos ausprobieren.
-• Für echte Telefonate brauchen Sie ein eigenes Konto beim Telefondienst Retell AI mit einer Telefonnummer darin; Retell berechnet die Gesprächsminuten, und für die Nummer fällt eine monatliche Gebühr an. Für Briefe, Nachrichten und Formulare brauchen Sie einen eigenen Schlüssel für Claude von Anthropic (Abrechnung nach Nutzung); Claude schreibt dann auch Ihre Gesprächsberichte.
-• Bevor Yaver eine Aufgabe an einen dieser Dienste schickt oder das Annehmen von Anrufen einschaltet, fragt es Sie um Erlaubnis; Sie können sie in den Einstellungen jederzeit widerrufen.
+GUT ZU WISSEN
+• Yaver ist kostenlos. Jeden Monat haben Sie eine begrenzte Zahl von Anrufen und Briefen; wie viele noch übrig sind, sehen Sie in den Einstellungen.
+• Derzeit ruft Yaver Nummern in Deutschland an, zwischen 8 und 21 Uhr. Notrufnummern und teure Sondernummern ruft Yaver nicht an. Wählen Sie im Notfall selbst die 112.
+• Yaver führt ein eigenes Telefonat, von einer eigenen Nummer aus. Ihre Nummer wird nicht angezeigt, und in Gespräche, die Sie selbst führen, kann Yaver sich nicht einschalten.
+• Eine KI kann Fehler machen. Prüfen Sie wichtige Termine, Beträge und Fristen.
+• Yaver ist für Erwachsene.
+
+IHRE DATEN
+• Keine Werbung, kein Tracking. Yaver bewahrt keine Tonaufnahme auf, nur das mitgeschriebene Gespräch für Sie.
+• Anrufe und Texte laufen über einen Telefondienst und über Claude, die KI von Anthropic. Yaver nennt Ihnen beide und fragt Sie um Erlaubnis, bevor zum ersten Mal etwas dorthin geht. Sie können sie jederzeit widerrufen.
+• Erledigte Aufgaben werden nach 30 Tagen automatisch gelöscht. Eine einzelne Aufgabe oder alles können Sie jederzeit selbst löschen.
 
 Yaver ruft nur an, wenn Sie es verlangen, und sagt immer, in wessen Auftrag es anruft.
 ```
@@ -700,11 +683,14 @@ Yaver ruft nur an, wenn Sie es verlangen, und sagt immer, in wessen Auftrag es a
 **Keywords** (version page)
 
 ```
-Assistent,Anruf,Übersetzer,Dolmetscher,Türkisch,Anrufbeantworter,Brief,tercüman,çeviri,Almanca
+Assistent,Anruf,Übersetzer,Dolmetscher,Türkisch,Brief,Termin,Arzt,tercüman,çeviri,Almanca
 ```
 
 
 ### Turkish
+
+Only if you also offer Yaver in Türkiye (5.3). The first sentence is written for people who
+live in Germany; if the server calls Turkish numbers too, tell me, and I adapt it.
 
 **Subtitle** (App Information)
 
@@ -721,21 +707,19 @@ Yaver doktorunuzu, resmî daireleri ya da ev sahibinizi sizin yerinize arar – 
 **Description** (version page)
 
 ```
-Yaver, dilini iyi konuşamadığı bir ülkede yaşayan ya da Türkiye’den Almanca veya İngilizce bir görüşme yapması gereken herkes için yapay zekâlı bir sekreterdir. Size zor gelen telefon görüşmelerini yapar, açamadığınız aramaları yanıtlar ve konuşmaları o anda çevirir. Canlı çevirmen dışında Yaver, kendi Mac’inizde çalıştırdığınız ücretsiz Yaver sunucusu üzerinden çalışır; gerçek telefon görüşmeleri için ayrıca Retell AI telefon hizmetinde kendi ücretli hesabınız olmalıdır (ayrıntılar aşağıda).
+Yaver, Almanya’da yaşayan ve Almanca telefon görüşmelerinde zorlanan herkes için yapay zekâlı bir sekreterdir. Sizin yerinize arar, görüşmeyi daha sürerken kendi dilinizde gösterir, mektupları açıklar ve yüz yüze konuşmaları çevirir. Yükleyin, adınızı yazın ve başlayın: hesap açmanız ya da bir şey kurmanız gerekmez.
 
 SİZİN YERİNİZE ARAR
-Ne istediğinizi yazın – “Diş hekimimi ara ve gelecek hafta için bir kontrol randevusu al, tercihen öğleden önce” – ve numarayı verin. Yaver Almanca, Türkçe veya İngilizce arar; en başta sizin adınıza arayan bir yapay zekâ olduğunu ve görüşmenin kaydedildiğini söyler, sonra görüşmeyi yürütür.
-• Görüşmeyi ekranınızda izleyin: her cümle, altında kendi dilinize çevirisiyle – sunucunuza internetten ulaşılabiliyorsa konuşulurken, değilse görüşmenin hemen ardından.
+Ne istediğinizi yazın – “Diş hekimimi ara ve gelecek hafta için bir kontrol randevusu al, tercihen öğleden önce” – ve numarayı verin. Yaver Almanca, Türkçe veya İngilizce arar; en başta sizin adınıza arayan bir yapay zekâ olduğunu ve görüşmenin yazıya döküldüğünü söyler, sonra isteğinizle ilgilenir.
+• Görüşmeyi ekranınızda izleyin: her cümle söylendiği anda, altında kendi dilinize çevirisiyle görünür.
 • Ardından kısa bir rapor alırsınız: neyin kararlaştırıldığı ve sizin daha neler yapmanız gerektiği.
+• Önce bir deneme araması yapın: her şeyin nasıl işlediğini görürsünüz ve kimsenin telefonu çalmaz.
 
-ARAMALARINIZI YANITLAR
-Açmadığınız aramaları Retell AI telefon hizmetindeki numaranıza yönlendirin. Yaver kendini yapay zekâ asistanınız olarak tanıtır, görüşmenin kaydedildiğini söyler, arayanın dilinde mesajını alır ve kimin, neden aradığını not eder.
+MEKTUPLAR, MESAJLAR VE FORMLAR
+Resmî bir mektubun fotoğrafını çekin: iPhone’unuz metni okur, Yaver de mektupta ne yazdığını ve ne yapmanız gerektiğini açıklar. Yaver, yazmakta zorlandığınız e-postayı da yazar ve form doldurmanıza yardımcı olur.
 
 CANLI ÇEVİRMEN
 Yüz yüze konuşmalar için: “Ben konuşuyorum”a dokunun ve konuşun. Çeviri, siz daha konuşurken ekranın diğer yarısında belirir ve bitirdiğinizde sesli okunur. Çeviri iPhone’unuzda yapılır.
-
-MEKTUPLAR, MESAJLAR VE FORMLAR
-Resmî bir mektubun fotoğrafını çekin: Yaver metni iPhone’unuzda okur; mektupta ne yazdığını ve sizin ne yapmanız gerektiğini açıklar. Yazmakta zorlandığınız e-postanın taslağını hazırlar, bir formu da elinden geldiğince doldurur.
 
 HATIRLATMALAR
 Bir randevuyu ya da takip etmek istediğiniz bir görüşmeyi Yaver size seçtiğiniz zamanda hatırlatır.
@@ -743,11 +727,17 @@ Bir randevuyu ya da takip etmek istediğiniz bir görüşmeyi Yaver size seçti�
 KENDİ DİLİNİZDE
 Uygulamanın tamamı Türkçe, Almanca ve İngilizce olarak kullanılabilir; iPhone’unuz hangi dildeyse o dilde açılır.
 
-KENDİ SUNUCUNUZ – BİZE ÜYE OLMANIZ GEREKMEZ
-Yaver, kendi Mac’inizde çalıştırdığınız ücretsiz Yaver sunucusuyla birlikte çalışır; nasıl kurulacağı destek sayfasında anlatılır. Üyelik yok, reklam yok, izleme yok; Yaver’in geliştiricisi verilerinizden hiçbirini almaz.
-• Sunucu ilk kurulduğunda aramaları yalnızca simüle eder; böylece arama yapmayı, gelen aramaların yanıtlanmasını, çevirmeni ve hatırlatmaları hesap açmadan ve ücretsiz deneyebilirsiniz.
-• Gerçek telefon görüşmeleri için Retell AI telefon hizmetinde kendi hesabınız ve orada bir telefon numaranız olmalıdır; Retell dakika başına ücret alır, numara için de aylık ücret ödenir. Mektuplar, mesajlar ve formlar için Anthropic’ten kendi Claude anahtarınızı almanız gerekir (kullandıkça ücretlendirilir); o zaman görüşme raporlarınızı da Claude yazar.
-• Yaver, bu hizmetlerden birine bir görev göndermeden ya da aramaları yanıtlamayı açmadan önce izninizi ister; bu izni Ayarlar’dan istediğiniz zaman geri alabilirsiniz.
+BİLMENİZDE YARAR VAR
+• Yaver ücretsizdir. Her ay sınırlı sayıda arama ve mektup hakkınız vardır; ne kadar kaldığını Ayarlar’da görürsünüz.
+• Yaver şimdilik Almanya’daki numaraları, saat 8 ile 21 arasında arar. Acil durum numaralarını ve yüksek ücretli özel numaraları aramaz. Acil bir durumda 112’yi kendiniz arayın.
+• Yaver kendi numarasından, ayrı bir telefon görüşmesi yapar. Numaranız görünmez; Yaver, sizin yaptığınız görüşmelere katılamaz.
+• Yapay zekâ hata yapabilir. Önemli tarihleri, tutarları ve süreleri kontrol edin.
+• Yaver yetişkinler içindir.
+
+VERİLERİNİZ
+• Reklam yok, izleme yok. Yaver ses kaydı saklamaz, yalnızca görüşmenin yazılı hâlini sizin için tutar.
+• Aramalar ve metinler bir telefon hizmeti ve Anthropic’in yapay zekâsı Claude üzerinden işlenir. Yaver ikisinin de adını belirtir ve oraya ilk kez bir şey göndermeden önce izninizi ister. Bu izni istediğiniz zaman geri alabilirsiniz.
+• Tamamlanan görevler 30 gün sonra kendiliğinden silinir. Tek bir görevi ya da her şeyi istediğiniz zaman kendiniz silebilirsiniz.
 
 Yaver yalnızca siz istediğinizde arar ve kimin adına aradığını her zaman söyler.
 ```
@@ -755,44 +745,42 @@ Yaver yalnızca siz istediğinizde arar ve kimin adına aradığını her zaman 
 **Keywords** (version page)
 
 ```
-sekreter,arama,çeviri,çevirmen,tercüman,almanca,ingilizce,mektup,randevu,telesekreter,belge
+sekreter,arama,çeviri,çevirmen,tercüman,almanca,ingilizce,mektup,randevu,almanya,doktor
 ```
 
 ## Notes for Apple's reviewer
 
-Copy this into **App Review Information → Notes**, then replace the four placeholders
-that start with `YOUR-`: `YOUR-ADDRESS` and `YOUR-KEY` with your review server's address
-and access key (part 4), `YOUR-IPHONE-MODEL` and `YOUR-IOS-VERSION` with your iPhone's
-model and iOS version (on the iPhone: **Settings → General → About** shows both, as
-*Model Name* and *iOS Version*). Apple reads it in English.
+Copy this into **App Review Information → Notes**, then replace the placeholders that start
+with `YOUR-`: `YOUR-SERVER` with your server's address (for example `yaver.sliplane.app`),
+`YOUR-IPHONE-MODEL` and `YOUR-IOS-VERSION` with your iPhone's model and iOS version (on the
+iPhone: **Settings → General → About** shows both, as *Model Name* and *iOS Version*). If you
+do not use Telnyx but another phone company, change its name too, and tell me: with Retell
+some sentences are different. Apple reads the notes in English.
 
 ```
-Yaver is the iPhone app for the Yaver server, which each user runs on their own Mac (free; code is public: https://github.com/acanonur/iphoneapp/tree/claude/ai-secretary-design-uyvh5i). Like the Home Assistant and Nextcloud apps, it works through the user's own server; only the live translator works without one. We run a server for the review.
+Yaver is an AI secretary for people in Germany who find German phone calls hard. The user writes what a call should achieve and gives a number. Yaver then places ONE phone call over the public telephone network, from its own number, shows the conversation as text with a translation, and reports back. It also explains letters, writes messages, and translates conversations in person. The app connects to our server by itself: no account, no sign-in, nothing to set up.
 
-REVIEW SERVER (calls are simulated, as on every new Yaver server until its owner adds a phone-service account; no AI service; no data leaves the server)
-Address: YOUR-ADDRESS
-Access key: YOUR-KEY
-
-To connect: go through the four introduction pages (on page 3 type any name: every call opens with it; you may decline the local network permission, it only finds servers on the same Wi-Fi). Then Settings (sliders icon, top right) > Server: replace http://localhost:8787 with the address, enter the access key, tap Connect.
-
-WHAT TO TRY
-1. A call: Brief Yaver > Use an example brief > Place the call. The simulated conversation appears line by line with its translation (iOS may ask to download languages), then the report.
-2. An answered call: Settings > Answer my calls > On > Simulate an incoming call.
+WHAT TO TRY (at any time of day)
+1. A practice call: Brief Yaver > Try a practice call > Start the practice call. It rings nobody and shows what a real call looks like: the conversation line by line with its translation (iOS may ask to download languages), then the report.
+2. A letter: Letter or document (home screen) > write "Explain this letter" > add a photo of any letter > Send to Yaver. The question about AI services appears first.
 3. Live translator (home screen): choose two languages, tap "I speak" and talk; the translation appears while you speak (Siri & Dictation must be on).
-4. A reminder: Follow-up or reminder on the home screen.
-Letters, messages and forms need the user's own Claude (Anthropic) key; the review server has none, so they show "Not set up yet" (expected).
+4. A reminder: Follow-up or reminder (home screen).
+5. Settings: what is left this month; Your data (withdraw permission, delete all my data); About (privacy policy, imprint, help).
+
+REAL CALLS
+They go only to numbers in Germany (+49), from 8 am to 9 pm German time, which is 11 pm to noon Pacific Time; at other hours the app says so. A video of a real call is attached: request, permission, conversation, report.
 
 THIRD-PARTY AI AND CONSENT (5.1.2(i))
-On a user's own server, real calls go through Retell AI (phone service, USA) and letters, messages and call reports through Claude by Anthropic (USA), only with the user's own accounts there. Before the app sends a task that would reach one of them, and before it switches call answering on, a dialog names the service, the data and where it goes (screenshot attached); the action waits until the user taps Allow. Settings > About > Withdraw permission takes it back (shown once one was given). The review server has neither service, so no dialog appears and no data reaches a third party.
+Telnyx (USA) connects real calls, turns speech into text and gives Yaver its voice. Claude by Anthropic (USA) decides what Yaver says, writes the reports and explains letters. Before the app sends anything that reaches one of them for the first time, it names the service, the data and the purpose, and waits until the user taps Allow (screenshot attached). Settings > Your data > Withdraw permission takes it back.
 
 CALLS ARE NEVER ANONYMOUS (1.1.6)
-Yaver calls only when the user starts a call, one call per request. Every call opens by saying that an AI is calling on behalf of the user, by name, and that the call is recorded (by the phone service, for the transcript; the user's server then has it deleted there). A real call is refused without the user's name, and comes from the number in the user's own Retell AI account. Real calls go only to countries the user's server allows (by default +49, +90, +44 and +1 for the US and Canada); premium-rate numbers are refused; calls per day are capped.
+Yaver calls only when the user asks, one call per request. Every call begins by saying that an AI is calling, on whose behalf (by name), and that the conversation is written down. Without a name, a real call is refused. Every request is checked before the call: threats, deception, harassment and advertising are refused, and in an emergency the app tells the user to call 112. Premium-rate numbers are blocked. Whoever says that they do not want such calls is not called again, by any user. Calls per user and per number are limited.
 
-PRIVACY AND REPORTING (App Privacy: Data Not Collected)
-No account, analytics, ads, tracking or third-party SDK. The app sends data only to the user's own server and has no Retell or Anthropic code; that server uses them with the user's own accounts, so neither we nor any partner of ours can access the data. Our review server is only for App Review and is deleted afterwards. Privacy policy: Settings > About. The app stores no audio. AI results are shown only to the user who asked; nothing is shared between users. Under every result, "Report a problem with this result" opens the help page with our contact.
-
-Tested on YOUR-IPHONE-MODEL with iOS YOUR-IOS-VERSION.
+PRIVACY
+No account, ads, tracking or third-party SDK. Collected only to provide the service (see App Privacy): the name, the numbers called, the user's tasks with the written conversations, and a random user number. Yaver keeps no sound recording. Finished tasks are deleted after 30 days; users can delete everything at once. Policy: https://YOUR-SERVER/privacy/en. AI results are shown only to the user who asked. Under every result, "Report a problem with this result" leads to our contact.
 
 PERMISSIONS
 Camera: a letter's text is read on the iPhone; only the text is sent (photos come through iOS's picker, no library access). Microphone, speech recognition: the translator, only while it shows "Listening". Notifications: reminders.
+
+Tested on YOUR-IPHONE-MODEL with iOS YOUR-IOS-VERSION.
 ```

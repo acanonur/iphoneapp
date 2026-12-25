@@ -40,10 +40,13 @@ struct Stage {
 enum Fixtures {
     /// The reader's language: the one the interface is in.
     private static var reader: Language { L10n.language }
-    /// A German reader calls Turkish numbers; everyone else calls German ones.
+    /// A German reader has calls made in Turkish; everyone else in German.
     private static var spoken: Language { reader == .de ? .tr : .de }
     private static var name: String { reader == .de ? "Jonas Becker" : "Deniz Kaya" }
-    private static var number: String { spoken == .de ? "+49 30 23125107" : "+90 232 123 45 67" }
+    /// The server for everybody calls Germany only, in whatever language. (The
+    /// German numbers are ones the regulator keeps free for stories like this.)
+    private static var callsGermany: Bool { isShared || spoken == .de }
+    private static var number: String { callsGermany ? "+49 30 23125107" : "+90 232 123 45 67" }
 
     /// The app of somebody who uses the server for everybody, rather than one
     /// of their own.
@@ -184,10 +187,10 @@ enum Fixtures {
                      "Understood: Thursday between 8 and 10. Which number should be called back?", "",
                      "Anladım: perşembe saat 8 ile 10 arası. Hangi numaradan geri aranabilirsiniz?"
                  )),
-                (.other, "Unter 030 1234567, falls der Termin nicht passt.",
+                (.other, "Unter 030 23125107, falls der Termin nicht passt.",
                  text(
-                     "On 030 1234567, if the appointment does not suit.", "",
-                     "Randevu uygun değilse 030 1234567 numarasından."
+                     "On 030 23125107, if the appointment does not suit.", "",
+                     "Randevu uygun değilse 030 23125107 numarasından."
                  )),
             ]
         }
@@ -254,7 +257,7 @@ enum Fixtures {
                     "Beim Bürgeramt nach einem neuen Termin fragen",
                     "Nüfus dairesinden yeni bir randevu iste"
                 ),
-                phoneNumber: spoken == .de ? "+49 30 23125314" : "+90 232 765 43 21",
+                phoneNumber: callsGermany ? "+49 30 23125314" : "+90 232 765 43 21",
                 language: spoken,
                 summaryLanguage: reader,
                 userName: name,
@@ -351,7 +354,7 @@ enum Fixtures {
         session.reachable = true
         session.canDelete = true
         session.practiceNumber = "+493023125042"
-        session.allowedCountryPrefixes = ["+49", "+90", "+44", "+1"]
+        session.allowedCountryPrefixes = isShared ? ["+49"] : ["+49", "+90", "+44", "+1"]
         if isShared {
             session.usage = ServerUsage(
                 calls: ServerUsage.Count(used: callsUsed, limit: 10),

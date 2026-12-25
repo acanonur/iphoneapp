@@ -1,13 +1,27 @@
 # Real phone calls
 
-Out of the box Yaver's server *simulates* calls. This page switches on the real thing:
-calls placed for you, and — if you want — calls answered for you.
+Out of the box Yaver's server *simulates* calls. This page switches on the real thing on
+**a server of your own**: calls placed for you, and — if you want — calls answered for you.
+(One server that everybody who has the app uses is set up differently:
+[server-for-everybody.md](server-for-everybody.md).)
 
-Real calls go through [Retell AI](https://retellai.com), a telephone service with AI
-voices. Yaver's server tells it whom to call and what to say; Retell does the talking and
-reports every sentence back.
+Real calls go through a company that connects the server to the telephone network. Yaver
+knows three:
 
-> **Before you open an account there: ask Retell first.** Since 7 October 2026 Retell's
+| | Retell AI | Telnyx | Twilio |
+|---|---|---|---|
+| Calls placed for you | yes | yes | yes |
+| Calls answered for you | yes | no | no |
+| Who does the talking | Retell's AI | Claude, on your server | Claude, on your server |
+| Needs an address on the internet | only to read along live | yes | yes |
+| Needs an Anthropic key | only for reports by Claude | yes | yes |
+| Makes a sound recording | always; Yaver has it deleted | no | no |
+| What its rules say | ask first (see below) | an AI may talk if it says that it is one ([rules](https://telnyx.com/acceptable-use-policy)) | for business use only |
+
+This page describes Retell, because it can do both and works from a Mac at home. For the
+other two, read [With Telnyx or Twilio](#with-telnyx-or-twilio).
+
+> **Before you open an account at Retell: ask first.** Since 7 October 2026 Retell's
 > rules no longer allow an assistant that *makes* calls of all kinds for private people —
 > which is what Yaver does — unless Retell has agreed in writing
 > ([Prohibited Use Policy, section 11](https://www.retellai.com/legal/prohibited-use-policy)).
@@ -15,7 +29,11 @@ reports every sentence back.
 > Without it, Retell can switch the account off. *Answering* calls is not named in that
 > rule, and simulated calls are not affected at all.
 
-**What you need**
+**A practice call costs nothing with any of them.** The number **+49 30 23125042** belongs
+to nobody (the German regulator keeps it free for films). When you enter it, the server
+acts the call out instead of dialling.
+
+**What you need for Retell**
 
 | | What | Cost |
 |---|---|---|
@@ -209,7 +227,52 @@ assistant may pass on.
 
 ---
 
+## With Telnyx or Twilio
+
+Here the company only connects the call and turns speech into text and text into speech.
+What Yaver says is decided by Claude on your own server. That is why you need an Anthropic
+key and an address on the internet; without either, the server says so and does not start.
+
+1. **The account and the number.** The steps are the same as for a shared server: for
+   [Telnyx](server-for-everybody.md#32-the-telnyx-account), for
+   [Twilio](server-for-everybody.md#33-twilio-instead). At Telnyx, send them
+   [these questions](server-for-everybody.md#31-ask-telnyx-first) first.
+2. **The Anthropic key**, in the `backend` folder: `npm run claude:setup` asks for it.
+3. **The settings.** Open the file with `open -e .env`, change the line `CALL_PROVIDER=mock`
+   and add the lines below it. For Telnyx:
+
+   ```
+   CALL_PROVIDER=telnyx
+   TELNYX_API_KEY=…
+   TELNYX_PUBLIC_KEY=…
+   ```
+
+   For Twilio:
+
+   ```
+   CALL_PROVIDER=twilio
+   TWILIO_ACCOUNT_SID=…
+   TWILIO_AUTH_TOKEN=…
+   ```
+
+4. **Start it with an address on the internet**: `npm run start:public` (see
+   [An address on the internet](#an-address-on-the-internet)), then scan the code again.
+
+The window then says **Calls: REAL phone calls (Telnyx)** and, a moment later, **Real calls
+are ready. They are placed from +49…**. If something is missing in the account, it says what
+and where to find it, and looks again by itself.
+
+Make the first call to your own phone, as described in
+[step 3](#3-start-the-server-and-place-a-test-call). The first sentence says that an AI is
+calling for you and that the conversation is written down; nothing is recorded. If the other
+side says *"do not call me like this again"*, Yaver ends the call and does not call that
+number again. (If they change their mind: `MAY_CALL_AGAIN` in `.env`.)
+
+Other voices: put their names into `.env` as `VOICE_DE`, `VOICE_EN` and `VOICE_TR`.
+
 ## What happens to the recording
+
+*(Retell only. Telnyx and Twilio are not told to record anything.)*
 
 Retell records calls by default, so the first sentence of every call says so — *"…
 This call is being recorded."* (in German *"Das Gespräch wird aufgezeichnet."*, in
@@ -234,7 +297,8 @@ you switch it on again). What is kept is the written transcript, on your own ser
   again.
 - **The voice speaks the wrong language or has a strong accent.** Pick another voice in
   the Retell dashboard, put its id in `.env` as `RETELL_VOICE_ID`, run
-  `npm run retell:setup`.
+  `npm run retell:setup`. With Telnyx or Twilio, put another name into `VOICE_DE`,
+  `VOICE_EN` or `VOICE_TR` and start the server again.
 - **Retell rejects the call with a message about "agent_override".** The server then
   places the call with the agent's own settings by itself. If that keeps happening, set
   `RETELL_SEND_OVERRIDES=false` in `.env`.
@@ -253,9 +317,10 @@ you switch it on again). What is kept is the written transcript, on your own ser
 
 ## The first real call is also a test of this guide
 
-The server's requests are checked against Retell's official programming library, and the
-handling of every call ending is covered by tests. What cannot be checked without an
-account is how Retell behaves on the telephone network: whether a given number may call a
+The server's requests are checked against Retell's official programming library and against
+the published descriptions of Telnyx and Twilio, and the handling of every call ending is
+covered by tests. What cannot be checked without an account is how these companies behave on
+the telephone network: whether a given number may call a
 given country, how the chosen voice sounds in Turkish, how quickly the live transcript
 arrives. Make the first calls to your own phone, and read the report and the server's
 window after each.

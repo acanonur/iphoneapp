@@ -1,22 +1,24 @@
 # Yaver — Gizlilik Politikası
 
-**Yürürlük tarihi:** 18 Kasım 2026<br>
+**Yürürlük tarihi:** 25 Aralık 2026<br>
 Bu metin, [İngilizce (English)](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/en.md) ve [Almanca (Deutsch)](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/de.md) sürümleriyle aynı içeriktedir.
+
+**Doğru politika bu mu?** Bu politika, Yaver’i kendi sunucunuzla kullanıyorsanız geçerlidir: sunucuyu siz başlattınız ve uygulamayı ona bağladınız. Uygulamanız hemen kullanıma hazırdıysa ve sizden hiç sunucu istemediyse, herkes için çalışan sunucuyu kullanır. O sunucunun kendi gizlilik politikası vardır: uygulamada **Ayarlar → Hakkında → Gizlilik politikası**.
 
 > **Kısaca**
 >
-> - Yaver’in geliştiricisi sizin için sunucu çalıştırmaz ve uygulamaya girdiğiniz verilerin hiçbirini almaz. Yaver hesabı yoktur; reklam, analiz ve takip de yoktur.
+> - Kendi sunucunuzu kullandığınızda Yaver’in geliştiricisi, uygulamaya girdiğiniz verilerin hiçbirini almaz. Yaver hesabı yoktur; reklam, analiz ve takip de yoktur.
 > - Yaver’den yapmasını istediğiniz her şey yalnızca Yaver sunucunuza gider. Bu sunucuyu siz kendiniz çalıştırırsınız: kendi bilgisayarınızda ya da bir barındırma (hosting) hizmetinde. Görevleriniz, görüşme dökümleriniz ve raporlarınız orada saklanır.
-> - Kendi hesaplarınızı bağlayana kadar sunucunuz aramaları yalnızca simüle eder ve hiçbir şey bir yapay zekâ hizmetine gitmez. Yapay zekâyla çalışan bir telefon hizmeti olan Retell AI’daki kendi hesabınızı bağlarsanız sunucunuz gerçek aramaları Retell üzerinden yapar. Kendi Anthropic anahtarınızı eklerseniz Anthropic’in yapay zekâsı Claude raporlarınızı yazar; mektuplarınız, mesajlarınız ve formlarınız üzerinde de çalışır. İkisi de verileri AB dışında, ağırlıklı olarak ABD’de işler. Verileriniz bu hizmetlere ilk kez gitmeden önce uygulama sizden izin ister. Bunun tek bir istisnası vardır; aşağıda açıklanmıştır.
+> - Kendi hesaplarınızı bağlayana kadar sunucunuz aramaları yalnızca simüle eder ve hiçbir şey bir yapay zekâ hizmetine gitmez. Yapay zekâyla çalışan bir telefon hizmeti olan Retell AI’daki kendi hesabınızı bağlarsanız sunucunuz gerçek aramaları Retell üzerinden yapar. Kendi Anthropic anahtarınızı eklerseniz Anthropic’in yapay zekâsı Claude raporlarınızı yazar; mektuplarınız, mesajlarınız ve formlarınız üzerinde de çalışır. İkisi de verileri AB dışında, ağırlıklı olarak ABD’de işler. (Retell’in yerini Telnyx ya da Twilio alabilir: [o zaman neyin farklı olduğu](#telnyx-ya-da-twilio-retell-ai-yerine).) Verileriniz bu hizmetlere ilk kez gitmeden önce uygulama sizden izin ister. Bunun tek bir istisnası vardır; aşağıda açıklanmıştır.
 > - Retell her gerçek aramayı kaydeder. Yaver’in aradığı ya da sizi arayan herkes, en başta bir yapay zekâyla konuştuğunu ve görüşmenin kaydedildiğini duyar. Ardından sunucunuz aramayı Retell’e sildirir; yazılı döküm sizin sunucunuzda kalır ([ayrıntılar](#retell-ai-gerçek-telefon-aramaları)).
 > - Canlı çevirmen iPhone’unuzda çalışır; görüşme dökümlerinin çevirisi ve bir mektubun fotoğrafındaki metnin okunması da iPhone’unuzda yapılır. iPhone’unuz dili kendisi tanıyabiliyorsa konuşma tanıma da iPhone’da yapılır. Tanıyamıyorsa iOS sesi Apple’a gönderir.
-> - Verilerinizi silmek için **Aramalarımı yanıtla**’yı kapatın, sunucunuzun `data` klasörünü silin, ardından uygulamayı silin ([nasıl](#veriler-ne-kadar-saklanır-nasıl-silinir)). Sorularınız için: [caanonurr@gmail.com](mailto:caanonurr@gmail.com).
+> - Verilerinizi silmek için: uygulamada **Ayarlar → Verileriniz → Tüm verilerimi sil** ([ayrıntılar](#veriler-ne-kadar-saklanır-nasıl-silinir)). Sorularınız için: [caanonurr@gmail.com](mailto:caanonurr@gmail.com).
 
 ## Verilerden kim sorumlu?
 
 **Yaver’in geliştiricisi**, yani Yaver’in App Store sayfasında satıcı olarak adı geçen kişi. E-posta: [caanonurr@gmail.com](mailto:caanonurr@gmail.com)
 
-Geliştirici, kullanıcılar için sunucu çalıştırmaz ve uygulamadan hiçbir kişisel veri almaz. Geliştiriciye yalnızca şunlar ulaşır:
+Geliştirici, sizin sunucunuzla çalışan uygulamadan hiçbir kişisel veri almaz. Geliştiriciye yalnızca şunlar ulaşır:
 
 - gönderdiğiniz e-postalar;
 - iPhone’unuzun ayarlarında buna izin verirseniz Apple’dan gelen çökme raporları ve istatistikler;
@@ -24,7 +26,7 @@ Geliştirici, kullanıcılar için sunucu çalıştırmaz ve uygulamadan hiçbir
 
 Geliştirici yalnızca bu verilerden sorumludur (hukuki deyişle “veri sorumlusu”dur).
 
-Geliştirici, Apple’ın uygulama incelemesi için aramaları yalnızca simüle eden bir demo sunucusu çalıştırır. Bu sunucunun adresini ve erişim anahtarını yalnızca Apple’ın inceleme ekibi alır. Bu sunucu yapay zekâ hizmetlerine hiçbir şey göndermez ve kullanıcılara yönelik değildir.
+Apple’ın uygulama incelemesi, uygulamayı denemek için bir sunucuya ihtiyaç duyarsa geliştirici bunun için aramaları yalnızca simüle eden bir demo sunucusu çalıştırır. Bu sunucunun adresini ve erişim anahtarını yalnızca Apple’ın inceleme ekibi alır. Bu sunucu yapay zekâ hizmetlerine hiçbir şey göndermez ve kullanıcılara yönelik değildir.
 
 Geri kalan her şey sizin denetiminizdedir: iPhone’unuz, Yaver sunucunuz ve sunucunuza bağladığınız hesaplar.
 
@@ -52,9 +54,11 @@ Uygulama aşağıdakileri yalnızca Yaver sunucunuza gönderir:
 - oluşturduğunuz her görev: Yaver’in ne yapması gerektiği, aranacak numara, diller, adınız, bir mektuptan veya formdan okunan metin, hatırlatma tarihi;
 - her istekle birlikte cihaz kimliği; sunucunuz isterse erişim anahtarı da.
 
-Sunucunuz bunların hepsini tek bir veritabanı dosyasında tutar; her aramanın dökümü, raporu ve yapılacakları ile arayanların numaraları da bu dosyadadır. Dosyadaki hiçbir şey kendiliğinden silinmez ([nasıl silinir](#veriler-ne-kadar-saklanır-nasıl-silinir)).
+Sunucunuz bunların hepsini tek bir veritabanı dosyasında tutar; her aramanın dökümü, raporu ve yapılacakları ile arayanların numaraları da bu dosyadadır. Dosyadaki hiçbir şey kendiliğinden silinmez; buna siz karar verirsiniz ([nasıl silinir](#veriler-ne-kadar-saklanır-nasıl-silinir)).
 
 Sunucunuz aramaların ses kaydını saklamaz, yalnızca metni saklar. Gerçek aramaları ise Retell AI kaydeder: bkz. [Retell AI](#retell-ai-gerçek-telefon-aramaları).
+
+Telnyx ya da Twilio üzerinden yapılan bir görüşmede karşıdaki kişi bir daha aranmak istemediğini söylerse sunucunuz, onu yeniden aramamak için numarasını ve o günün tarihini saklar.
 
 Sunucunuzun penceresinde (barındırma hizmetinde: log kayıtlarında) her olay için bir satır görünür. Aramalarda bu satırda telefon numarası, yanıtlamayı açtığınızda da adınız yer alır. Erişim anahtarı da orada görünür: Onu kimseye göstermeyin. `LOG_REQUESTS=true` ayarıyla her isteğin IP adresi de görünür.
 
@@ -72,7 +76,7 @@ Uygulama yalnızca bir durumda sormaz:
 
 - **Aramalarımı yanıtla** zaten açıkken sunucunuza bir Anthropic anahtarı eklerseniz yanıtlanan aramalarla ilgili notları o andan itibaren Claude yazar; uygulama bunun için size ayrıca sormaz. Bu ayarı sunucunuzda siz kendiniz yapmış olursunuz. İstemiyorsanız anahtarı eklemeden önce **Aramalarımı yanıtla**’yı kapatın. Uygulama, yanıtlamayı bir sonraki açışınızda sorar.
 
-**İzninizi geri almak için:** Ayarlar → Hakkında → **İzni geri al** (bu düğme, bir hizmete izin verdikten sonra orada görünür). Sunucunuz gerçek aramalar yapıyorsa uygulama bu durumda **Aramalarımı yanıtla**’yı da kapatır. Bunun için sunucunuza ulaşılabilmesi gerekir. Ulaşılamıyorsa uygulama bir hata gösterir ve yanıtlama açık kalır: Sunucunuza ulaşılabildiği anda **Aramalarımı yanıtla**’yı kapatın. O zamana kadar yanıtlanan aramalar yine de sunucunuza alınır ve raporlanır; başlamış bir arama da sonuna kadar sürer. Uygulama, bir hizmet gerektiren bir sonraki görevden önce yeniden sorar. İzninizi geri almak, daha önce gönderilmiş olanları silmez ([nasıl silinir](#veriler-ne-kadar-saklanır-nasıl-silinir)).
+**İzninizi geri almak için:** Ayarlar → Verileriniz → **İzni geri al** (bu düğme, bir hizmete izin verdikten sonra orada görünür). Sunucunuz gerçek aramalar yapıyorsa uygulama bu durumda **Aramalarımı yanıtla**’yı da kapatır. Bunun için sunucunuza ulaşılabilmesi gerekir. Ulaşılamıyorsa uygulama bir hata gösterir ve yanıtlama açık kalır: Sunucunuza ulaşılabildiği anda **Aramalarımı yanıtla**’yı kapatın. O zamana kadar yanıtlanan aramalar yine de sunucunuza alınır ve raporlanır; başlamış bir arama da sonuna kadar sürer. Uygulama, bir hizmet gerektiren bir sonraki görevden önce yeniden sorar. İzninizi geri almak, daha önce gönderilmiş olanları silmez ([nasıl silinir](#veriler-ne-kadar-saklanır-nasıl-silinir)).
 
 #### Retell AI: gerçek telefon aramaları
 
@@ -87,6 +91,17 @@ ABD’de yerleşik bir şirket olan Retell AI, Inc., gerçek telefon aramaların
   - Retell, silme işleminin “aramayı ve ilişkili verilerini” (“the call and its associated data”) kaldırdığını ve arama hakkında bazı temel bilgileri sakladığını belirtir.
 - **Verilerin gittiği yer ve yapay zekâ eğitimi:** Retell, verileri ağırlıklı olarak ABD’de sakladığını ve işlediğini belirtir. AB’den gelen veriler için AB Standart Sözleşme Maddeleri (AB’nin, verilerin yurt dışına aktarılması için onayladığı sözleşme hükümleri) gibi güvencelerden söz eder; bunların bir kopyası support@retellai.com adresinden istenebilir. Retell, müşterilerine, yani size, bir veri işleme sözleşmesi sunar. Retell’in şartlarına göre Retell, arama verilerini kişileri tanımlayan bilgilerden arındırıp başka verilerle birleştirdikten sonra hizmetlerini ve yapay zekâ modellerini geliştirmek için kullanabilir. Yaver bunun yapılmadığından emin olamaz; Retell’in şartlarını kontrol edin (bağlantı aşağıda).
 - [Retell’in gizlilik politikası](https://www.retellai.com/legal/privacy-policy) · [hizmet şartları](https://www.retellai.com/legal/terms-of-service)
+
+#### Telnyx ya da Twilio: Retell AI yerine
+
+Sunucunuz aramaları Retell yerine Telnyx ya da Twilio üzerinden de yapabilir (ikisi de ABD’dedir); bunun için oradaki kendi hesabınızın anahtarlarını sunucunun ayarlarına yazmanız gerekir. O zaman şunlar farklıdır:
+
+- **Oraya gidenler:** aranacak numara, oradaki telefon numaranız ve görüşmede söylenen her şey. Şirket, söylenenleri sunucunuz için yazıya, Yaver’in söyleyeceklerini de sese çevirir. Bunun için başka şirketlerden yararlanır: şu anda Telnyx, Deepgram, Google ve Microsoft’tan; Twilio ise Deepgram ve ElevenLabs’tan.
+- **Yaver’in ne söyleyeceğine Claude karar verir.** Bu yüzden isteğiniz, adınız ve görüşmenin metni daha görüşme sürerken Anthropic’e gider. Kendi Anthropic anahtarınız yoksa bu aramalar yapılamaz.
+- **Kayıt yok:** Sunucunuz hiçbir görüşmeyi kaydettirmez; ilk cümle de görüşmenin kaydedildiğini değil, yazıya döküldüğünü söyler. Telnyx, kendi şartlarına göre aramalardan örnekler alıp dolandırıcılık ve kötüye kullanım açısından inceleyebilir.
+- **Ne kadar süre:** İki şirket de bir aramanın numaralarını, zamanını ve süresini faturalandırma için kendi kurallarına göre saklar.
+- **Aramalarımı yanıtla** bu hizmetlerle çalışmaz.
+- [Telnyx’in gizlilik politikası](https://telnyx.com/privacy-policy) · [Twilio’nun gizlilik politikası](https://www.twilio.com/en-us/legal/privacy)
 
 #### Anthropic Claude: raporlar, mektuplar, mesajlar ve formlar
 
@@ -121,7 +136,7 @@ Sunucunuzu kendi bilgisayarınız yerine bir barındırma hizmetinde çalıştı
 
 ### Üçüncü kişiler
 
-Uygulamanın kendisi verilerinizi hiçbir üçüncü kişiyle paylaşmaz. Uygulamada analiz, reklam ya da başka bir üçüncü taraf kodu yoktur; geliştiricinin kullanıcı verisi alan bir iş ortağı veya bağlı şirketi de yoktur. Retell AI, Anthropic, Cloudflare ya da bir barındırma hizmeti verileri yalnızca kendi sunucunuzdan, yalnızca yukarıda anlatılan durumlarda ve yalnızca onları orada siz kurduğunuz için alır. Apple verileri yalnızca iOS üzerinden alır; GitHub ise yukarıda anlatıldığı gibi yalnızca sayfalarına yaptığınız ziyaretleri görür. Geliştiriciye yazdığınız e-postalar, geliştiricinin e-posta sağlayıcısı Google’da saklanır ([aşağıya bakın](#veriler-ne-kadar-saklanır-nasıl-silinir)). Bu şirketlerin her biri verileri, bu sayfada bağlantısı verilen kendi şartlarına göre korur. Geliştirici bu şartların bu politikada anlatılandan fazlasına izin verdiğini biliyorsa bu sayfa bunu belirtir; örneğin Retell’in, kişileri tanımlayan bilgilerden arındırılmış arama verilerini kullanabilmesi.
+Uygulamanın kendisi verilerinizi hiçbir üçüncü kişiyle paylaşmaz. Uygulamada analiz, reklam ya da başka bir üçüncü taraf kodu yoktur; geliştiricinin kullanıcı verisi alan bir iş ortağı veya bağlı şirketi de yoktur. Retell AI, Telnyx, Twilio, Anthropic, Cloudflare ya da bir barındırma hizmeti verileri yalnızca kendi sunucunuzdan, yalnızca yukarıda anlatılan durumlarda ve yalnızca onları orada siz kurduğunuz için alır. Apple verileri yalnızca iOS üzerinden alır; GitHub ise yukarıda anlatıldığı gibi yalnızca sayfalarına yaptığınız ziyaretleri görür. Geliştiriciye yazdığınız e-postalar, geliştiricinin e-posta sağlayıcısı Google’da saklanır ([aşağıya bakın](#veriler-ne-kadar-saklanır-nasıl-silinir)). Bu şirketlerin her biri verileri, bu sayfada bağlantısı verilen kendi şartlarına göre korur. Geliştirici bu şartların bu politikada anlatılandan fazlasına izin verdiğini biliyorsa bu sayfa bunu belirtir; örneğin Retell’in, kişileri tanımlayan bilgilerden arındırılmış arama verilerini kullanabilmesi.
 
 ## iPhone’unuzdaki izinler
 
@@ -146,7 +161,7 @@ Karşı taraftaki kişiyle ilgili olarak Yaver şunları işler:
 - sesini: Retell sesi görüşme sırasında işler ve sunucunuz aramayı sildirene kadar kaydını tutar (bkz. [Retell AI](#retell-ai-gerçek-telefon-aramaları));
 - söylediklerini: Bunlar sunucunuzda döküm olarak saklanır; sunucunuz raporları Claude’a yazdırıyorsa Anthropic’e de gönderilir.
 
-Bu kişiler, kendileri hakkında neyin saklandığını öğrenmek ya da bu verilerin silinmesini sağlamak isterlerse size başvurmalıdır. Görüşmede adı geçen kişi sizsiniz ve dökümü saklayan Yaver sunucusunu siz çalıştırıyorsunuz. Yaver’in geliştiricisinde bu kişilere ait hiçbir veri yoktur. Yaver ile sunucunuzdaki tek bir aramayı silemezsiniz; yalnızca her şeyi birden silebilirsiniz ([nasıl](#veriler-ne-kadar-saklanır-nasıl-silinir)). Retell’de ise tek bir aramayı Retell hesabınızdan silebilirsiniz.
+Bu kişiler, kendileri hakkında neyin saklandığını öğrenmek ya da bu verilerin silinmesini sağlamak isterlerse size başvurmalıdır. Görüşmede adı geçen kişi sizsiniz ve dökümü saklayan Yaver sunucusunu siz çalıştırıyorsunuz. Yaver’in geliştiricisinde bu kişilere ait hiçbir veri yoktur. Tek bir aramayı uygulamada silebilirsiniz: Aramayı açın, aşağı kaydırın ve **Bu görevi sil**’e dokunun ([ayrıntılar](#veriler-ne-kadar-saklanır-nasıl-silinir)). Retell’de ise tek bir aramayı Retell hesabınızdan silebilirsiniz.
 
 ## Sizin sorumluluğunuz
 
@@ -164,11 +179,12 @@ Yaver’i işiniz, bir işletme, serbest meslek faaliyetiniz, bir dernek ya da b
 ## Veriler ne kadar saklanır, nasıl silinir?
 
 - **iPhone’unuzda:** uygulamayı silene kadar (Yaver simgesine dokunup parmağınızı basılı tutun → Uygulamayı Kaldır → Uygulamayı Sil); iPhone’unuzun yedeklerinde (iCloud’da veya bilgisayarda) ise bu yedekler silinene kadar. iOS, uygulamayı sildikten sonra da erişim anahtarını ve cihaz kimliğini Anahtar Zinciri’nde tutabilir. Yaver’i yeniden yüklerseniz uygulama bunları yeniden kullanır; kendi sunucunuz olmadan bunlar hiçbir işe yaramaz. İndirdiğiniz çeviri dilleri iPhone’da kalır; bunları Ayarlar → Uygulamalar → Çeviri → İndirilen Diller bölümünden kaldırabilirsiniz. Uygulamayı silmeden önce **Aramalarımı yanıtla**’yı kapatın: Uygulamayı silmek, sunucunuzun veya Retell’in aramalarınızı yanıtlamasını durdurmaz.
-- **Sunucunuzda:** siz kendiniz silene kadar. Uygulamada silme düğmesi yoktur ve Yaver tek tek aramaları silemez. Her şeyi silmek için:
-  1. Uygulamada **Aramalarımı yanıtla**’yı kapatın; böylece Retell aramaları yanıtlamayı bırakır.
-  2. Sunucunuzu durdurun: Penceresini kapatın (ya da pencerede Ctrl-C’ye basın). Barındırma hizmetindeyse sunucuyu orada durdurun.
-  3. Yaver proje klasöründe (**Start Yaver.command** dosyasının bulunduğu klasör) `backend` klasörünü açın ve içindeki `data` klasörünü silin. Barındırma hizmetindeyse bunun yerine sunucunuza bağlı depolama alanını (volume) silin.
-  4. Artık tüm görevler, dökümler ve raporlar silinmiştir; sunucunuzun oluşturduğu erişim anahtarı da. Sunucunuz yeniden başlatıldığında boş başlar. Yeni bir kod gösterirse uygulamayı yeniden bağlamak için bu kodu iPhone’un Kamera uygulamasıyla tarayın.
+- **Sunucunuzda:** siz silene kadar.
+  - **Bir arama, mektup ya da hatırlatma:** uygulamada açın, aşağı kaydırın, **Bu görevi sil**.
+  - **Her şey:** uygulamada **Ayarlar → Verileriniz → Tüm verilerimi sil**. Böylece adınız ve tüm görevleriniz, görüşmeleriniz ve raporlarınız hem sunucudan hem de uygulamadan silinir. Yaver aramalarınızı yanıtlıyorsa bu da sona erer; adınız ve arayanlar için notunuz Retell’deki ayarlardan çıkarılır. Bunun için sunucunun çalışıyor olması gerekir.
+  - **Belirli bir numarayla yapılan tüm aramalar** (biri sizden bunu isterse): `FORGET_NUMBERS=` satırını ve numarayı sunucunun ayarlarına (`backend` klasöründeki `.env` dosyasına) yazın ve sunucuyu yeniden başlatın.
+  - **Geriye kalanlar:** telefon hizmetinin silinen bir aramaya verdiği numara, arama yeniden alınmasın diye 31 gün; ayrıca aranmak istemeyen kişilerin numaraları.
+  - **Sunucunun kendisi ve erişim anahtarı:** Sunucuyu durdurun (penceresini kapatın ya da barındırma hizmetinde durdurun). Yaver proje klasöründe (**Start Yaver.command** dosyasının bulunduğu klasör) `backend` klasörünü açın ve içindeki `data` klasörünü silin. Barındırma hizmetindeyse sunucunuza bağlı depolama alanını (volume) silin.
 - **Retell’de:** Sunucunuz her aramayı biter bitmez sildirir; standart kurulumda Retell de aramaları bir veya yedi gün sonra kendiliğinden siler ([ayrıntılar](#retell-ai-gerçek-telefon-aramaları)). Retell hesabınızda aramaları, ayrıca adınızı, karşılama cümlesini ve notunuzu (yukarıya bakın) kendiniz de silebilirsiniz.
 - **Anthropic’te:** Anthropic verileri kendi takvimine göre, normalde 30 gün içinde siler ([ayrıntılar](#anthropic-claude-raporlar-mektuplar-mesajlar-ve-formlar)).
 - **Geliştiriciye gönderilen e-postalar:** Yalnızca size yanıt vermek için gerektiği sürece saklanır ve yasa daha uzun saklanmalarını gerektirmedikçe 12 ay içinde silinir. Daha erken silinmelerini isteyebilirsiniz. Bu, **Bu sonuçla ilgili bir sorun bildir**’e dokunduktan sonra gönderdiğiniz sorun bildirimleri için de geçerlidir. Yalnızca gerekli olanı gönderin: Parola veya erişim anahtarı göndermeyin; başka kişilerin bilgilerini yalnızca sorun bunlar olmadan anlaşılamıyorsa ekleyin. Geliştirici Gmail kullandığı için e-postaları Google da saklar ve işler; bunu ABD’de de yapabilir. Google, AB’nin yeterli koruma sağladığını kabul ettiği AB-ABD Veri Gizliliği Çerçevesi kapsamında sertifikalı olduğunu belirtir ([Google’ın gizlilik politikası](https://policies.google.com/privacy?hl=tr)).
@@ -185,7 +201,7 @@ Uygulamada reklam, analiz, takip ve üçüncü taraf SDK’ları (başka şirket
 | Geliştiriciye gönderilen e-postalar | GDPR md. 6/1-f: geliştiricinin size yanıt verme konusundaki meşru menfaati. Sorunuz uygulamanın kullanımıyla ilgiliyse: GDPR md. 6/1-b, uygulamayı size sunmak için. |
 | Apple’dan gelen çökme raporları ve istatistikler (TestFlight’tan gelenler de) | Apple bunları geliştiriciye yalnızca sizi tanımlamayan bir biçimde verir (TestFlight için bkz. [Apple](#apple-konuşma-tanıma-çeviri-çökme-raporları)). Yine de kişisel veri sayıldıkları ölçüde: GDPR md. 6/1-f, geliştiricinin hataları bulup düzeltme konusundaki meşru menfaati. Apple’ın bunları paylaşıp paylaşmayacağını iOS’ta siz seçersiniz. |
 
-Geliştirici, iPhone’unuzdaki ve sunucunuzdaki verileri ya da sunucunuzun Retell’e, Anthropic’e, Cloudflare’e veya bir barındırma hizmetine gönderdiklerini işlemez. Bu yüzden geliştiricinin bunlar için bir hukuki dayanağa ihtiyacı yoktur: Bunlar hakkında siz karar verirsiniz ([bkz. Sizin sorumluluğunuz](#sizin-sorumluluğunuz)). Uygulamanın, veriler bir yapay zekâ hizmetine gitmeden önce sizden izin istemesi Apple’ın bir kuralıdır ve sizin için bir güvencedir. Bu izin, aradığınız kişilerin açık rızası sayılmaz.
+Geliştirici, iPhone’unuzdaki ve sunucunuzdaki verileri ya da sunucunuzun Retell’e, Telnyx’e, Twilio’ya, Anthropic’e, Cloudflare’e veya bir barındırma hizmetine gönderdiklerini işlemez. Bu yüzden geliştiricinin bunlar için bir hukuki dayanağa ihtiyacı yoktur: Bunlar hakkında siz karar verirsiniz ([bkz. Sizin sorumluluğunuz](#sizin-sorumluluğunuz)). Uygulamanın, veriler bir yapay zekâ hizmetine gitmeden önce sizden izin istemesi Apple’ın bir kuralıdır ve sizin için bir güvencedir. Bu izin, aradığınız kişilerin açık rızası sayılmaz.
 
 Hiçbir veriyi vermek zorunda değilsiniz. Sunucu olmadan yalnızca canlı çevirmen çalışır. Bir izni vermezseniz yalnızca o izne ihtiyaç duyan özellik çalışmaz. Adınız olmadan Yaver gerçek arama yapmaz. E-posta adresiniz olmadan geliştirici size yanıt veremez.
 
@@ -203,7 +219,7 @@ Bunun için [caanonurr@gmail.com](mailto:caanonurr@gmail.com) adresine yazın.
 
 **İtiraz hakkınız.** Geliştiricinin e-postalarınızı veya çökme raporlarını meşru menfaatine dayanarak kullanmasına istediğiniz zaman itiraz edebilirsiniz (GDPR md. 21). [caanonurr@gmail.com](mailto:caanonurr@gmail.com) adresine yazın.
 
-**Geri kalan her şey sizin elinizde.** Geliştiricinin iPhone’unuza, sunucunuza ya da Retell, Anthropic, Cloudflare veya bir barındırma hizmetindeki hesaplarınıza erişimi yoktur; bu yüzden oradaki hiçbir şeyi size gösteremez, düzeltemez ya da silemez. Bunu ya kendiniz yaparsınız ([nasıl](#veriler-ne-kadar-saklanır-nasıl-silinir)) ya da bu şirketlere başvurursunuz; gizlilik politikalarının bağlantıları yukarıdadır. Apple’ın çökme raporlarını durdurmak için: iPhone’unuzda Ayarlar → Gizlilik ve Güvenlik → Analizler ve İyileştirmeler → Uygulama Geliştiricileriyle Paylaş. Uygulamanın yapay zekâ hizmetleri için aldığı izni geri almak için: Yaver’de Ayarlar → Hakkında → İzni geri al.
+**Geri kalan her şey sizin elinizde.** Geliştiricinin iPhone’unuza, sunucunuza ya da Retell, Telnyx, Twilio, Anthropic, Cloudflare veya bir barındırma hizmetindeki hesaplarınıza erişimi yoktur; bu yüzden oradaki hiçbir şeyi size gösteremez, düzeltemez ya da silemez. Bunu ya kendiniz yaparsınız ([nasıl](#veriler-ne-kadar-saklanır-nasıl-silinir)) ya da bu şirketlere başvurursunuz; gizlilik politikalarının bağlantıları yukarıdadır. Apple’ın çökme raporlarını durdurmak için: iPhone’unuzda Ayarlar → Gizlilik ve Güvenlik → Analizler ve İyileştirmeler → Uygulama Geliştiricileriyle Paylaş. Uygulamanın yapay zekâ hizmetleri için aldığı izni geri almak için: Yaver’de Ayarlar → Verileriniz → İzni geri al.
 
 **Şikâyet.** Bir veri koruma denetim makamına, özellikle yaşadığınız, çalıştığınız ya da ihlalin gerçekleştiğini düşündüğünüz AB ülkesindeki makama şikâyette bulunabilirsiniz (GDPR md. 77): [Almanya’daki denetim makamları](https://www.bfdi.bund.de/DE/Service/Anschriften/Laender/Laender-node.html) · [tüm AB ve Avrupa Ekonomik Alanı ülkelerindeki denetim makamları](https://www.edpb.europa.eu/about-edpb/our-members_en).
 

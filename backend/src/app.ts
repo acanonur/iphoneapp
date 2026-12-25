@@ -597,6 +597,22 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
   }
   liftObjections();
 
+  /**
+   * Whoever was called may ask for what is kept about them to be deleted. The
+   * owner has no other way to do that: the calls belong to the users, and
+   * nobody but them can see them.
+   */
+  function forgetNumbers(): void {
+    for (const number of config.forgetNumbers) {
+      const deleted = store.deleteCallsWith(number);
+      const shown = config.hosted ? maskedNumber(number) : number;
+      announce(
+        `${deleted === 1 ? '1 call' : `${deleted} calls`} with ${shown} deleted (FORGET_NUMBERS). ` +
+          'You can take the number out of the settings again.',
+      );
+    }
+  }
+
   // MARK: - Documents
 
   /**
@@ -1518,6 +1534,8 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
 
   // Document tasks whose timer was lost in a restart would stay queued forever.
   fastify.addHook('onReady', async () => {
+    // First: what is deleted here must not be in the copy that follows.
+    forgetNumbers();
     tidyUp();
     for (const deviceTask of store.listQueuedDocuments()) {
       scheduleDocumentTask(deviceTask.id, 0);

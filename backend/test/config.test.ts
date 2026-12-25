@@ -75,9 +75,11 @@ describe('where and when calls go', () => {
     const config = loadConfig({
       BLOCKED_NUMBER_PREFIXES: '+49 30 1234567, 0049 171',
       MAY_CALL_AGAIN: '+49 30 7654321',
+      FORGET_NUMBERS: '+49 (0)30 7654322, 0049 30 7654323',
     });
     expect(config.alwaysBlockedPrefixes[0]).toBe('+49301234567');
     expect(config.mayCallAgain).toEqual(['+49307654321']);
+    expect(config.forgetNumbers).toEqual(['+49307654322', '+49307654323']);
   });
 });
 
