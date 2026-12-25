@@ -1,7 +1,10 @@
 /**
- * The two pages this server shows to a browser. They exist for one moment:
+ * The pages for whoever runs this server. Two of them exist for one moment:
  * the phone's camera has read the QR code from the terminal, Safari opens,
  * and one tap hands the server's address (and its access key) to the app.
+ * The third is for a server for everybody, and says whether anything is
+ * missing there. (What its users and the people who are called read is in
+ * legal.ts.)
  *
  * The key travels in the part of the address after "#", which a browser never
  * sends to a server, so it does not end up in any log.
@@ -29,6 +32,10 @@ const STYLE = `
   code { font: 14px/1.4 ui-monospace, Menlo, monospace; word-break: break-all; }
   .box { border: 1px solid rgba(32, 30, 29, 0.4); background: #eae9e9; padding: 12px 14px; margin: 0 0 14px; }
   .ok { display: inline-block; width: 10px; height: 10px; background: #ec3013; margin-right: 8px; }
+  .item { display: flex; gap: 12px; overflow-wrap: anywhere; }
+  .sign { flex: none; width: 24px; height: 24px; line-height: 24px; text-align: center; }
+  .sign.yes { background: #201e1d; color: #f3f2f2; }
+  .sign.no { background: #ec3013; color: #f3f2f2; }
 `;
 
 function page(title: string, body: string): string {
@@ -63,34 +70,40 @@ export function landingPage(): string {
   );
 }
 
+function escaped(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** One line of the status page. `missing`: what to do about it. */
+export interface StatusItem {
+  what: string;
+  /** Fine as it is; `null`: works, but is not the real thing yet. */
+  ok: boolean | null;
+  say: string;
+}
+
 /**
- * `/` on a server for everybody. Its users never see it — the app knows the
- * way — but its owner does, right after setting it up: it says in one look
- * whether everything is there.
+ * `/status` on a server for everybody: for its owner, who has just set it up
+ * and wants to know in one look whether everything is there. Anybody can open
+ * it, so it names no numbers, no keys and no users.
  */
-export function hostedPage(state: {
-  address: string;
-  phone: 'ready' | 'not_ready' | 'simulated';
-  letters: boolean;
-}): string {
-  const phone = {
-    ready: 'Phone calls: ready',
-    not_ready: 'Phone calls: not ready yet — the server’s log says what is missing',
-    simulated: 'Phone calls: simulated — no real call is made (no RETELL_API_KEY)',
-  }[state.phone];
+export function statusPage(state: { address: string; items: StatusItem[] }): string {
+  const todo = state.items.filter((item) => item.ok === false).length;
+  const sign = (ok: boolean | null) =>
+    ok ? '<b class="sign yes">✓</b>' : `<b class="sign no">${ok === null ? '○' : '!'}</b>`;
   return page(
-    'Yaver',
-    `<h1>Yaver is running.</h1>
-<p><span class="ok"></span>This is the server of the Yaver app. There is nothing to do here: open the app on the iPhone.</p>
-<p class="muted">Dies ist der Server der App Yaver. Hier gibt es nichts zu tun: Öffnen Sie die App auf dem iPhone.</p>
-<p class="muted">Bu, Yaver uygulamasının sunucusudur. Burada yapmanız gereken bir şey yok: iPhone’da uygulamayı açın.</p>
+    'Yaver – status',
+    `<h1>${todo === 0 ? 'Yaver is running.' : `Yaver is running. ${todo === 1 ? 'One thing is' : `${todo} things are`} missing.`}</h1>
+<p class="muted">For the owner of this server. What is written here changes by itself: open the page again after a change.</p>
 <div class="box">
-<span class="muted">Address for the app</span><br><code>${state.address}</code>
+<span class="muted">Address for the app</span><br><code>${escaped(state.address)}</code>
 </div>
-<div class="box">
-${phone}<br>
-Letters and reports: ${state.letters ? 'ready' : 'not set up (no ANTHROPIC_API_KEY)'}
-</div>`,
+${state.items
+  .map(
+    (item) =>
+      `<div class="box item">${sign(item.ok)}<div><b>${escaped(item.what)}</b><br>${escaped(item.say)}</div></div>`,
+  )
+  .join('\n')}`,
   );
 }
 

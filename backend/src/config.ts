@@ -92,6 +92,8 @@ export interface HostedConfig {
   publisher: Publisher | null;
   /** The hosting company, as the privacy page names it: "Name, place". */
   hostingCompany: string | null;
+  /** The hosting service, if this server can tell which one it runs at. */
+  platform: 'Sliplane' | 'Render' | null;
   /**
    * The header in which the hosting service says who is asking. Only one the
    * service writes itself is of use: anything else, a caller can make up.
@@ -262,6 +264,7 @@ function loadHosted(env: NodeJS.ProcessEnv): HostedConfig {
       .filter((entry) => /^[0-9a-f]{8}$/.test(entry)),
     publisher: loadPublisher(env),
     hostingCompany: secret(env.HOSTING_COMPANY),
+    platform: env.SLIPLANE_DOMAIN ? 'Sliplane' : env.RENDER ? 'Render' : null,
     addressHeader: env.CLIENT_ADDRESS_HEADER?.trim().toLowerCase() || knownAddressHeader(env),
   };
 }

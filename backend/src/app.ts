@@ -22,15 +22,18 @@ import {
 import {
   Allowance,
   connectionOf,
+  diskAdvice,
   isRefusal,
   maskedNumber,
   shortNumber,
   withoutNumbers,
   type Refusal,
 } from './hosted.js';
-import { hostedPage, landingPage, pairPage } from './pairing.js';
+import { landingPage, pairPage, statusPage, type StatusItem } from './pairing.js';
 import { preparePhone } from './phone-setup.js';
 import {
+  NO_HOSTING_COMPANY,
+  NO_PUBLISHER,
   ownerAdvice,
   phoneProblem,
   serviceName,
@@ -746,21 +749,69 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     };
   });
 
-  fastify.get('/', async (_request, reply) =>
-    reply.type('text/html; charset=utf-8').send(
-      config.hosted
-        ? hostedPage({
-            address: new URL(config.publicBaseUrl!).host,
-            phone: provider.simulated ? 'simulated' : phone && !phone.ready ? 'not_ready' : 'ready',
-            letters: claude !== null,
-          })
-        : landingPage(),
-    ),
-  );
-  if (!config.hosted) {
-    fastify.get('/pair', async (_request, reply) =>
-      reply.type('text/html; charset=utf-8').send(pairPage()),
+  const page = (reply: FastifyReply, html: string) =>
+    reply.type('text/html; charset=utf-8').send(html);
+
+  /** What the owner of a server for everybody has done, and what is still to do. */
+  function statusItems(): StatusItem[] {
+    const { publisher, hostingCompany, platform } = config.hosted!;
+    const hours = config.callingHours;
+    const disk = diskAdvice(config);
+    const calls = ((): Omit<StatusItem, 'what'> => {
+      if (!service || !phone) {
+        return {
+          ok: null,
+          say: 'Simulated: no real call is made. For real ones, this server needs the key of a phone service.',
+        };
+      }
+      if (phone.ready) {
+        const when = hours ? `between ${hours.from}:00 and ${hours.until}:00 there` : 'at any time of day';
+        return {
+          ok: true,
+          say: `Real calls through ${serviceName(service)}, to ${config.allowedCountryPrefixes.join(', ')}, ${when}.`,
+        };
+      }
+      // Those two have a line of their own, further down.
+      if (phone.problem === 'no_checker' || phone.problem === 'no_publisher') {
+        return { ok: null, say: 'No real calls yet: something else has to be there first, see below.' };
+      }
+      return {
+        ok: phone.problem === 'starting' ? null : false,
+        // This page is open to everybody; numbers are for the log.
+        say: phoneProblem(service, phone.problem, 'see the log').detail,
+      };
+    })();
+    return [
+      { what: 'Phone calls', ...calls },
+      claude
+        ? { what: 'Claude', ok: true, say: 'Writes letters and reports, and reads each request before a real call.' }
+        : {
+            what: 'Claude',
+            ok: false,
+            say: 'ANTHROPIC_API_KEY is missing: no letters, no reports and no real calls without it.',
+          },
+      publisher
+        ? { what: 'Your name and address', ok: true, say: 'On the imprint and the privacy page.' }
+        : { what: 'Your name and address', ok: false, say: NO_PUBLISHER },
+      hostingCompany
+        ? { what: 'Hosting company', ok: true, say: 'Named on the privacy page.' }
+        : { what: 'Hosting company', ok: false, say: NO_HOSTING_COMPANY },
+      ...(platform
+        ? [{ what: 'Data', ok: disk === null, say: disk ?? 'On a lasting disk: it survives a restart.' }]
+        : []),
+    ];
+  }
+
+  if (config.hosted) {
+    fastify.get('/status', async (_request, reply) =>
+      page(
+        reply.header('cache-control', 'no-store'),
+        statusPage({ address: new URL(config.publicBaseUrl!).host, items: statusItems() }),
+      ),
     );
+  } else {
+    fastify.get('/', async (_request, reply) => page(reply, landingPage()));
+    fastify.get('/pair', async (_request, reply) => page(reply, pairPage()));
   }
 
   // MARK: - Letting a phone in (a server for everybody)

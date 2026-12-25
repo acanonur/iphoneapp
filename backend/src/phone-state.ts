@@ -84,6 +84,12 @@ const WORDS: Record<PhoneService, ServiceWords> = {
   },
 };
 
+/** What a server for everybody has to say about itself, and does not yet. */
+export const NO_PUBLISHER =
+  'Your name and address are missing. Whoever uses this server, or is called by it, has a right to know who is behind it: fill in PUBLISHER_NAME, PUBLISHER_ADDRESS and PUBLISHER_EMAIL. They appear on the imprint and the privacy page of this server.';
+export const NO_HOSTING_COMPANY =
+  'HOSTING_COMPANY is missing. The privacy page has to name the company this server runs at, for example HOSTING_COMPANY=Sliplane GmbH, Berlin';
+
 export function serviceName(service: PhoneService): string {
   return WORDS[service].name;
 }
@@ -109,8 +115,7 @@ export function phoneProblem(service: PhoneService, problem: PhoneProblem, detai
       service === 'retell'
         ? 'ANTHROPIC_API_KEY is missing. On a server for everybody each request is read before a real call is placed, so that nobody can use your number to threaten or deceive people — and that needs Claude.'
         : `ANTHROPIC_API_KEY is missing. With ${words.name}, it is Claude who talks on the phone — and who reads each request before a call is placed, so that nobody can use your number to threaten or deceive people.`,
-    no_publisher:
-      'Your name and address are missing. Whoever is called by this server has a right to know who is behind it: fill in PUBLISHER_NAME, PUBLISHER_ADDRESS and PUBLISHER_EMAIL. They appear on the pages of this server.',
+    no_publisher: NO_PUBLISHER,
     key_refused: words.keyRefused,
     no_public_key:
       'TELNYX_PUBLIC_KEY is missing or not complete. It shows this server which reports about calls really come from Telnyx. Copy it: portal.telnyx.com → API Keys → Public Key.',

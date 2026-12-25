@@ -320,7 +320,8 @@
 "A call is still going on. End it, or wait until it is over, then try again." = "Es läuft noch ein Anruf. Beenden Sie ihn oder warten Sie, bis er vorbei ist, und versuchen Sie es dann noch einmal.";
 "Those were many calls for one day. Try again tomorrow." = "Das waren viele Anrufe für einen Tag. Versuchen Sie es morgen noch einmal.";
 "This number has been called several times in the last 24 hours. Try again tomorrow." = "Diese Nummer wurde in den letzten 24 Stunden schon mehrmals angerufen. Versuchen Sie es morgen noch einmal.";
-"It is too early or too late to call there now. Yaver calls between 8 in the morning and 9 in the evening, by the clock of the place it calls." = "Dort ist es jetzt zu früh oder zu spät für einen Anruf. Yaver ruft zwischen 8 und 21 Uhr an – nach der Uhrzeit des Ortes, der angerufen wird.";
+"It is too early or too late to call there now. Try again %@." = "Dort ist es jetzt zu früh oder zu spät für einen Anruf. Versuchen Sie es %@ wieder.";
+"It is too early or too late to call there now. Try again later." = "Dort ist es jetzt zu früh oder zu spät für einen Anruf. Versuchen Sie es später wieder.";
 "Many people want to use Yaver today, and no more can be let in. Try again tomorrow." = "Heute möchten viele Menschen Yaver nutzen, und weitere können gerade nicht aufgenommen werden. Versuchen Sie es morgen noch einmal.";
 "That was too much at once. Wait a little, then try again." = "Das war zu viel auf einmal. Warten Sie einen Moment und versuchen Sie es dann noch einmal.";
 "This iPhone can no longer use Yaver. If you think that is a mistake, write to us: you find the address in Settings under “Help and contact”." = "Dieses iPhone kann Yaver nicht mehr nutzen. Wenn Sie das für einen Irrtum halten, schreiben Sie uns: Die Adresse finden Sie in den Einstellungen unter „Hilfe und Kontakt“.";

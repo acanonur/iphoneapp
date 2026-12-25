@@ -320,7 +320,8 @@
 "A call is still going on. End it, or wait until it is over, then try again." = "Hâlâ süren bir arama var. Onu sonlandırın ya da bitmesini bekleyin, sonra yeniden deneyin.";
 "Those were many calls for one day. Try again tomorrow." = "Bir gün için çok fazla arama yapıldı. Yarın yeniden deneyin.";
 "This number has been called several times in the last 24 hours. Try again tomorrow." = "Bu numara son 24 saat içinde birkaç kez arandı. Yarın yeniden deneyin.";
-"It is too early or too late to call there now. Yaver calls between 8 in the morning and 9 in the evening, by the clock of the place it calls." = "Orada şu anda arama yapmak için çok erken ya da çok geç. Yaver, aranan yerin saatine göre 08.00 ile 21.00 arasında arar.";
+"It is too early or too late to call there now. Try again %@." = "Orada şu anda arama yapmak için çok erken ya da çok geç. Yeniden deneyebileceğiniz zaman: %@.";
+"It is too early or too late to call there now. Try again later." = "Orada şu anda arama yapmak için çok erken ya da çok geç. Daha sonra yeniden deneyin.";
 "Many people want to use Yaver today, and no more can be let in. Try again tomorrow." = "Bugün Yaver’i çok sayıda kişi kullanmak istiyor ve şu anda yeni kişi alınamıyor. Yarın yeniden deneyin.";
 "That was too much at once. Wait a little, then try again." = "Bir anda çok fazla istek geldi. Biraz bekleyip yeniden deneyin.";
 "This iPhone can no longer use Yaver. If you think that is a mistake, write to us: you find the address in Settings under “Help and contact”." = "Bu iPhone artık Yaver’i kullanamıyor. Bunun bir yanlışlık olduğunu düşünüyorsanız bize yazın: Adresi Ayarlar’da “Yardım ve iletişim” altında bulabilirsiniz.";

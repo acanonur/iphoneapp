@@ -189,7 +189,9 @@ enum APIError: LocalizedError {
         case "called_often":
             return L("This number has been called several times in the last 24 hours. Try again tomorrow.")
         case "outside_hours":
-            return L("It is too early or too late to call there now. Yaver calls between 8 in the morning and 9 in the evening, by the clock of the place it calls.")
+            return resetsAt.map {
+                Lf("It is too early or too late to call there now. Try again %@.", DateFormatting.soon($0))
+            } ?? L("It is too early or too late to call there now. Try again later.")
         case "server_full":
             return L("Many people want to use Yaver today, and no more can be let in. Try again tomorrow.")
         case "slow_down":

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -299,12 +299,8 @@ describe('strangers on one server', () => {
     expect((await phone.send('PUT', '/api/profile', { name: 'Ali' })).statusCode).toBe(200);
   });
 
-  it('are met by a page that needs nothing from them', async () => {
+  it('have no page for pairing: their app knows the way', async () => {
     const { app: built } = hosted();
-    const page = await built.fastify.inject({ url: '/' });
-    expect(page.statusCode).toBe(200);
-    expect(page.body).toContain('yaver.example.com');
-    expect(page.body).toContain('simulated');
     expect((await built.fastify.inject({ url: '/pair' })).statusCode).toBe(404);
   });
 });
@@ -714,7 +710,72 @@ describe('a server that sets its own phone up', () => {
     const phone = await newPhone(built);
     expect((await phone.call()).json().code).toBe('not_ready');
     expect(retell.asked('/v2/create-phone-call')).toHaveLength(0);
-    expect((await built.fastify.inject({ url: '/' })).body).toContain('not ready yet');
+  });
+});
+
+describe('the page that tells the owner what is missing', () => {
+  const look = async (built: App) => {
+    const page = await built.fastify.inject({ url: '/status' });
+    expect(page.statusCode).toBe(200);
+    expect(page.headers['cache-control']).toBe('no-store');
+    return page.body;
+  };
+
+  it('is for a server for everybody only', async () => {
+    app = buildApp(testConfig());
+    expect((await app.fastify.inject({ url: '/status' })).statusCode).toBe(404);
+  });
+
+  it('says that everything is there', async () => {
+    const { app: built } = await realServer({ env: { CALLING_HOURS: '8-21' } });
+    expect(await look(built)).toContain('being set up');
+    await built.setUpPhone();
+    const body = await look(built);
+    expect(body).toContain('<h1>Yaver is running.</h1>');
+    expect(body).toContain('Real calls through Retell, to +49, between 8:00 and 21:00 there.');
+    expect(body).toContain('yaver.example.com');
+    // Not the number it calls from, nor whose server it is: that is on the imprint.
+    expect(body).not.toContain('+12025550123');
+    expect(body).not.toContain('Erika');
+  });
+
+  it('counts what is missing, and says what to do', async () => {
+    const { app: built } = hosted({ PUBLISHER_NAME: '', HOSTING_COMPANY: '' });
+    const body = await look(built);
+    expect(body).toContain('Yaver is running. 3 things are missing.');
+    for (const setting of ['ANTHROPIC_API_KEY', 'PUBLISHER_NAME', 'HOSTING_COMPANY']) expect(body).toContain(setting);
+    expect(body).toContain('Simulated');
+  });
+
+  it('keeps the numbers in the account to itself', async () => {
+    const retell = fakeRetell({ numbers: ['+12025550123', '+12025550124'] });
+    const { app: built } = await realServer({ retell });
+    await built.setUpPhone();
+    const body = await look(built);
+    expect(body).toContain('One thing is missing');
+    expect(body).toContain('RETELL_FROM_NUMBER: see the log');
+    expect(body).not.toContain('+1202');
+  });
+
+  it('points to the setting that is in the way, once', async () => {
+    const { app: built } = await realServer({ env: { PUBLISHER_NAME: '' } });
+    const body = await look(built);
+    expect(body).toContain('One thing is missing');
+    expect(body).toContain('No real calls yet');
+  });
+
+  it('warns while the data is not on a lasting disk', async () => {
+    const { app: built } = hosted({ SLIPLANE_DOMAIN: 'yaver.sliplane.app', DB_PATH: join(tmpdir(), 'calls-status-test.db') });
+    try {
+      // Only where /tmp is on the same disk as everything else can this be seen.
+      const lasting = statSync(tmpdir()).dev !== statSync('/').dev;
+      expect(await look(built)).toContain(lasting ? 'survives a restart' : 'Attach a volume');
+    } finally {
+      await built.fastify.close();
+      app = null;
+      for (const ending of ['', '-wal', '-shm']) rmSync(join(tmpdir(), `calls-status-test.db${ending}`), { force: true });
+      rmSync(join(tmpdir(), 'copy-for-backup.db'), { force: true });
+    }
   });
 });
 

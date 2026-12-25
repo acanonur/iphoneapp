@@ -559,6 +559,20 @@ enum DateFormatting {
     /// A day in a sentence: "1 January".
     static func day(_ date: Date) -> String { wholeDay.string(from: date) }
 
+    private static let nearMoment: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = L10n.locale
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateStyle = .long
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        formatter.formattingContext = .middleOfSentence
+        return formatter
+    }()
+
+    /// A moment not far away, in a sentence: "tomorrow at 8:00 AM".
+    static func soon(_ date: Date) -> String { nearMoment.string(from: date) }
+
     private static let dueDay: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = L10n.locale

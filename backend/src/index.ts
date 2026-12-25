@@ -1,12 +1,11 @@
 import './env.js';
-import { statSync } from 'node:fs';
-import { dirname } from 'node:path';
 import qrcode from 'qrcode-terminal';
 import { API_VERSION, buildApp, type App } from './app.js';
 import { loadConfig, type Config } from './config.js';
 import { advertise, lanUrls } from './discovery.js';
+import { diskAdvice } from './hosted.js';
 import { pairingLink } from './pairing.js';
-import { serviceName, waitsForSetting } from './phone-state.js';
+import { NO_HOSTING_COMPANY, NO_PUBLISHER, serviceName, waitsForSetting } from './phone-state.js';
 import { describeError } from './providers/retell.js';
 import { openTunnel } from './tunnel.js';
 
@@ -119,39 +118,15 @@ function startForEverybody(app: App, config: Config, cleanups: Array<() => void>
       '',
     ].join('\n'),
   );
-  const folder = dirname(config.dbPath);
-  if (!onItsOwnDisk(config.dbPath)) {
-    const where = process.env.SLIPLANE_DOMAIN
-      ? `In Sliplane, open this service → Volumes → Attach a volume, mount path ${folder}.`
-      : process.env.RENDER
-        ? `In Render, open this service → Disks → Add disk, mount path ${folder}.`
-        : null;
-    if (where) {
-      announceWithoutClock(
-        `! ${folder} is not a lasting disk: everything is lost at the next restart. ${where}`,
-      );
-    }
+  const disk = diskAdvice(config);
+  if (disk) announceWithoutClock(`! ${disk}`);
+  // Where real calls wait for the name, it is said with them (below).
+  const phone = app.phoneState();
+  if (!hosted.publisher && !(phone && !phone.ready && phone.problem === 'no_publisher')) {
+    announceWithoutClock(`! ${NO_PUBLISHER}`);
   }
-  if (!hosted.publisher) {
-    announceWithoutClock(
-      '! PUBLISHER_NAME, PUBLISHER_ADDRESS and PUBLISHER_EMAIL are missing. The privacy page and the imprint of this server do not say yet who is behind it.',
-    );
-  }
-  if (!hosted.hostingCompany) {
-    announceWithoutClock(
-      '! HOSTING_COMPANY is missing. The privacy page has to name the company this server runs at, for example HOSTING_COMPANY=Sliplane GmbH, Berlin',
-    );
-  }
+  if (!hosted.hostingCompany) announceWithoutClock(`! ${NO_HOSTING_COMPANY}`);
   setUpPhone(app, announceWithoutClock, cleanups);
-}
-
-/** Whether the data is on a disk of its own, rather than inside the container. */
-function onItsOwnDisk(path: string): boolean {
-  try {
-    return statSync(dirname(path)).dev !== statSync('/').dev;
-  } catch {
-    return false;
-  }
 }
 
 async function main(config: Config): Promise<void> {

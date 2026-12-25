@@ -1,5 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { statSync } from 'node:fs';
 import { isIP } from 'node:net';
+import { dirname } from 'node:path';
 import type { Config, HostedConfig } from './config.js';
 import { EVERYBODY, dayOf, monthOf, type Account, type TaskStore } from './db.js';
 import type { SecretaryTask } from './types.js';
@@ -33,6 +35,33 @@ const TASKS_PER_USER = 300;
 const NEW_USERS_PER_CONNECTION = 20;
 /** Requests per user and minute. The app asks about once a second during a call. */
 const REQUESTS_PER_MINUTE = 240;
+
+// MARK: - A disk that lasts
+
+/** Whether the data is on a disk of its own, rather than inside the container. */
+function onItsOwnDisk(path: string): boolean {
+  try {
+    return statSync(dirname(path)).dev !== statSync('/').dev;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What to do so that the data outlives the next restart. Null where it does,
+ * and where that cannot be told: only at a hosting service this server knows
+ * is everything outside such a disk sure to be lost.
+ */
+export function diskAdvice(config: Config): string | null {
+  const platform = config.hosted?.platform;
+  if (!platform || onItsOwnDisk(config.dbPath)) return null;
+  const folder = dirname(config.dbPath);
+  const how = {
+    Sliplane: `In Sliplane, open this service → Volumes → Attach a volume, mount path ${folder}.`,
+    Render: `In Render, open this service → Disks → Add disk, mount path ${folder}.`,
+  }[platform];
+  return `${folder} is not a lasting disk: everything is lost at the next restart. ${how}`;
+}
 
 // MARK: - Keys
 
