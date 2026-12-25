@@ -23,6 +23,9 @@ struct AISecretaryApp: App {
                 // Modernist is a single light ground — there is no dark palette
                 // in the system, so the app does not follow the system theme.
                 .preferredColorScheme(.light)
+                // Text grows with the iPhone's setting, as far as these
+                // screens still work with it.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
     }
 }
@@ -33,7 +36,9 @@ struct AISecretaryApp: App {
 enum Route: Equatable {
     case onboarding
     case home
-    case brief(TaskKind)
+    /// The form for a new task. `text`: what it opens with; `report`: the
+    /// report that came from, to go back to.
+    case brief(TaskKind, text: String = "", report: String? = nil)
     case call(String)
     case report(String)
     case translator
@@ -50,10 +55,11 @@ struct RootView: View {
     @AppStorage("aisecretary.onboarded") private var hasOnboarded = false
     @AppStorage("aisecretary.userName") private var userName = ""
     // Reports start in the language the iPhone is in; calls in German, or in
-    // Turkish for someone whose own language is German.
+    // Turkish for someone whose own language is German. The server for
+    // everybody calls Germany only: there, everyone starts with German.
     @AppStorage("aisecretary.reportLanguage") private var reportLanguageRaw = L10n.language.rawValue
     @AppStorage("aisecretary.callLanguage") private var callLanguageRaw =
-        (L10n.language == .de ? Language.tr : Language.de).rawValue
+        (L10n.language == .de && HostedServer.url == nil ? Language.tr : Language.de).rawValue
 
     @State private var route: Route
     /// A pairing link that arrived, waiting for the user to say yes.
@@ -138,16 +144,20 @@ struct RootView: View {
                     let before = model.server.baseURL
                     let paired = await model.server.pair(request)
                     if paired { await model.refresh() }
-                    if hasOnboarded, route == .home {
+                    // With the server for everybody, no screen has a place
+                    // for what was wrong with another one.
+                    let failed = model.server.failedAttempt
+                    if hasOnboarded, route == .home, failed == nil {
                         // Show the result where the server lives.
                         route = .settings
-                    } else if hasOnboarded, !paired, route != .settings {
+                    } else if failed != nil || (hasOnboarded && !paired && route != .settings) {
                         // Not worth taking the user away from something they
-                        // are writing — it would be lost. But they must know
-                        // that the app is still with the old server, and why:
-                        // the reason is gone by the time Settings is opened.
+                        // are writing. But they must know that the app is
+                        // still with the old server, and why: the reason is
+                        // gone by the time Settings is opened.
                         pairingFailure = [
-                            model.server.trouble?.title ?? "",
+                            failed?.title ?? model.server.trouble?.title ?? "",
+                            failed?.advice ?? "",
                             // A server that answered but wants a key, say, is
                             // the app's server now; one that did not answer
                             // at all is not.
@@ -199,13 +209,14 @@ struct RootView: View {
                 openSettings: { route = .settings }
             )
 
-        case let .brief(kind):
+        case let .brief(kind, text, report):
             BriefView(
                 kind: kind,
-                userName: userName,
+                prefilled: stage?.briefDraft ?? Draft(goal: text),
+                userName: $userName,
                 reportLanguage: reportLanguage.wrappedValue,
-                callLanguage: callLanguage,
-                onCancel: { route = .home },
+                callLanguage: callLanguage.wrappedValue,
+                onCancel: { route = report.map(Route.report) ?? .home },
                 // A call opens its live screen straight away; the paperwork
                 // kinds go back to the ledger and resolve there.
                 onCreated: { task in
@@ -213,8 +224,8 @@ struct RootView: View {
                 },
                 asksConsentAtOnce: stage?.briefAsksConsent ?? false
             )
-            // A fresh brief every time, so the form never carries over.
-            .id(kind)
+            // A form of its own for each of them.
+            .id("\(kind.rawValue) \(text)")
 
         case let .call(id):
             LiveCallView(
@@ -229,7 +240,8 @@ struct RootView: View {
                 taskID: id,
                 reportLanguage: reportLanguage.wrappedValue,
                 goHome: { route = .home },
-                openTask: { open($0) }
+                openTask: { open($0) },
+                openFollowUp: { route = .brief(.followup, text: $0, report: id) }
             )
             // A report is about one task; another task is another report.
             .id(id)

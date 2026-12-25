@@ -211,7 +211,7 @@ struct LiveCallView: View {
         // on its way from the phone service.
         if task.problem == .cancelled { return L("Ending the call…") }
         if task.isInbound { return L("Answering…") }
-        return task.status.label
+        return task.statusLabel
     }
 
     /// Four cells, filled up to where the call has got to.
@@ -229,7 +229,7 @@ struct LiveCallView: View {
                             index <= reached ? Modernist.text : Modernist.Neutral.s700
                         )
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.4)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

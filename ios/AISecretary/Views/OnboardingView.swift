@@ -72,7 +72,7 @@ struct OnboardingView: View {
                     tabularNumbers: true
                 )
             }
-            .frame(height: Modernist.headerHeight)
+            .frame(minHeight: Modernist.headerHeight)
             Rule()
         }
         .padding(.horizontal, Modernist.gutter)
@@ -157,7 +157,7 @@ struct OnboardingView: View {
                 .typeStyle(.title)
                 .opticalHang(-0.05, size: 32)
                 .padding(.bottom, 10)
-            Text(L("Both can be changed for any single task."))
+            Text(L("You can change both in Settings; the call language also for a single task."))
                 .typeStyle(.body)
                 .foregroundStyle(Modernist.Neutral.s700)
                 .padding(.bottom, 30)
@@ -195,6 +195,7 @@ struct OnboardingView: View {
                 .padding(.bottom, 10)
             Text(
                 L("Said at the start of every call, so the other side knows who Yaver is calling for.")
+                    + " " + L("Real calls need it; you can also add it later.")
             )
             .typeStyle(.body)
             .foregroundStyle(Modernist.Neutral.s700)
@@ -218,6 +219,12 @@ struct OnboardingView: View {
                 Text(Lf("“%@”", Disclosure.line(callLanguage, name: userName, record: model.server.callRecord)))
                     .typeStyle(.quote)
                     .padding(.vertical, 10)
+                if model.server.callRecord == .unknown {
+                    // Which of the two it is, the server has yet to say.
+                    Text(L("It is followed by the notice that the call is recorded or written down."))
+                        .typeStyle(.smallTight)
+                        .padding(.bottom, 6)
+                }
                 Text(
                     L("Spoken in the call language as the first sentence of every call. This cannot be turned off.")
                 )
@@ -292,7 +299,7 @@ struct OnboardingView: View {
                         Text("\(index + 1)")
                             .typeStyle(TypeStyle(size: 14, weight: .extrabold, lineHeight: 1.4, tabularNumbers: true))
                             .foregroundStyle(Modernist.Accent.s700)
-                            .frame(width: 14, alignment: .leading)
+                            .frame(minWidth: 14, alignment: .leading)
                         Text(hint)
                             .typeStyle(.smallTight)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -343,7 +350,9 @@ struct OnboardingView: View {
                 Text(
                     server.isSimulated
                         ? L("Calls are simulated for now — you can try everything, and no real phone call is made.")
-                        : L("Real phone calls are switched on.")
+                        : server.session?.ready == false
+                            ? L("Real phone calls are not possible yet.")
+                            : L("Real phone calls are switched on.")
                 )
                 .typeStyle(.smallTight)
                 .foregroundStyle(Modernist.Neutral.s800)

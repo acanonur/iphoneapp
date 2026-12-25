@@ -68,7 +68,8 @@ enum TaskKind: String, Codable, CaseIterable, Identifiable {
         case .message: return L("Message")
         case .form: return L("Form")
         case .followup: return L("Follow-up")
-        case .reminder: return L("Reminder")
+        // A line on the list. Unlike a follow-up it has no time, and never rings.
+        case .reminder: return L("To do")
         }
     }
 
@@ -80,7 +81,7 @@ enum TaskKind: String, Codable, CaseIterable, Identifiable {
         case .message: return L("Email or message")
         case .form: return L("Fill in a form")
         case .followup: return L("Follow-up or reminder")
-        case .reminder: return L("Reminder")
+        case .reminder: return L("To do")
         }
     }
 
@@ -256,6 +257,9 @@ enum CallProblem: String {
                 return L("Yaver cannot work on letters, messages and forms right now. Try again later.")
             case .reportFailed:
                 return L("The AI could not do this just now, or declined. Try again in a moment.")
+            case .blocked:
+                // They call from no number of their own, and can allow nothing.
+                return L("The phone company did not connect this call. This number cannot be called with Yaver at the moment.")
             default:
                 break
             }
@@ -388,7 +392,13 @@ struct SecretaryTask: Decodable, Identifiable, Equatable {
         if isInbound, status == .completed {
             return outcome == .noAnswer ? L("No message left") : L("Message taken")
         }
-        return outcome?.label ?? status.label
+        return outcome?.label ?? statusLabel
+    }
+
+    /// Where the task stands, in the few words of its tag.
+    var statusLabel: String {
+        // What was put on the list has no time: nothing is planned for it.
+        kind == .reminder && status == .scheduled ? L("On your list") : status.label
     }
 
     /// The call, turn by turn. Falls back to the plain transcript for a server
@@ -496,7 +506,7 @@ struct TranscriptLine: Identifiable, Equatable {
     }
 }
 
-struct NewTaskRequest: Codable {
+struct NewTaskRequest: Codable, Equatable {
     var kind: TaskKind
     var goal: String
     var phoneNumber: String?
@@ -561,6 +571,9 @@ enum DateFormatting {
 
     /// A day in a sentence: "1 January".
     static func day(_ date: Date) -> String { wholeDay.string(from: date) }
+
+    /// A full hour of the day: "08:00".
+    static func hour(_ hour: Int) -> String { String(format: "%02d:00", hour) }
 
     private static let nearMoment: DateFormatter = {
         let formatter = DateFormatter()

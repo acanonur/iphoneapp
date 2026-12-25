@@ -14,6 +14,9 @@ enum ConnectionProblem: Error, Equatable {
     case offline
     /// iOS refused a plain-HTTP connection to an address on the internet.
     case needsHTTPS
+    /// No secure connection came about: the certificate has run out, or was
+    /// issued by nobody the iPhone knows — or the iPhone's own clock is wrong.
+    case insecure
     case badAddress
     /// Something answered, but it is not this app's server.
     case notOurServer
@@ -37,9 +40,11 @@ enum ConnectionProblem: Error, Equatable {
             self = .timedOut
         case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff:
             self = .offline
-        case .appTransportSecurityRequiresSecureConnection, .secureConnectionFailed,
-             .serverCertificateUntrusted, .serverCertificateHasBadDate:
+        case .appTransportSecurityRequiresSecureConnection:
             self = .needsHTTPS
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid:
+            self = .insecure
         case .badURL, .unsupportedURL:
             self = .badAddress
         default:
@@ -55,6 +60,7 @@ enum ConnectionProblem: Error, Equatable {
         case .timedOut: return L("The server took too long to answer.")
         case .offline: return L("The iPhone is offline, or Yaver may not use the local network.")
         case .needsHTTPS: return L("This address needs a secure (https) connection.")
+        case .insecure: return L("The secure connection to the server failed.")
         case .badAddress: return L("That does not look like a server address.")
         case .notOurServer: return L("Something answered, but it is not a Yaver server.")
         case .localNetworkDenied: return L("Yaver is not allowed to use the local network.")
@@ -73,6 +79,8 @@ enum ConnectionProblem: Error, Equatable {
             return L("Check Wi-Fi, and in the iPhone’s Settings → Privacy & Security → Local Network make sure Yaver is switched on.")
         case .needsHTTPS:
             return L("Addresses on the internet must start with https://. Addresses on your home Wi-Fi can use http://.")
+        case .insecure:
+            return L("The server’s certificate is not valid, or the iPhone’s date and time are wrong. Check both, then try again.")
         case .badAddress:
             return L("An address looks like 192.168.1.20:8787 or https://yaver.example.com.")
         case .notOurServer:
@@ -86,17 +94,23 @@ enum ConnectionProblem: Error, Equatable {
 
     // MARK: The server that is there for everybody
     //
-    // Whoever uses it can neither start it nor look for it. There are two
-    // things they can know: the iPhone has no internet, or Yaver has a problem.
+    // Whoever uses it can neither start it nor look for it. What they can
+    // know is that the iPhone has no internet, that its clock is wrong — or
+    // that Yaver has a problem.
 
     var sharedTitle: String {
         self == .offline ? L("The iPhone is offline.") : L("Yaver cannot be reached right now.")
     }
 
     var sharedAdvice: String {
-        self == .offline
-            ? L("Yaver needs the internet. Check Wi-Fi and mobile data, then try again.")
-            : L("Check that the iPhone has internet, or try again in a few minutes.")
+        switch self {
+        case .offline:
+            return L("Yaver needs the internet. Check Wi-Fi and mobile data, then try again.")
+        case .insecure:
+            return L("The secure connection failed. Check that the iPhone’s date and time are right, or try another network.")
+        default:
+            return L("Check that the iPhone has internet, or try again in a few minutes.")
+        }
     }
 }
 
@@ -187,7 +201,15 @@ enum APIError: LocalizedError {
         case "too_many_tries":
             return L("Those were many calls for one day. Try again tomorrow.")
         case "called_often":
-            return L("This number has been called several times in the last 24 hours. Try again tomorrow.")
+            return resetsAt.map {
+                Lf("This number has been called several times in the last 24 hours. Try again %@.", DateFormatting.soon($0))
+            } ?? L("This number has been called several times in the last 24 hours. Try again tomorrow.")
+        case "lines_busy":
+            return resetsAt.map {
+                Lf("All of Yaver’s lines are in use right now. Try again %@.", DateFormatting.soon($0))
+            } ?? L("All of Yaver’s lines are in use right now. Try again in a few minutes.")
+        case "connection_full":
+            return L("Too many requests have come from your internet connection today. Switch to mobile data or another Wi-Fi, or try again tomorrow.")
         case "outside_hours":
             return resetsAt.map {
                 Lf("It is too early or too late to call there now. Try again %@.", DateFormatting.soon($0))
@@ -215,7 +237,7 @@ enum APIError: LocalizedError {
 
     /// The answers with which a server for everybody does not take a phone in.
     static func turnsPhoneAway(_ code: String?) -> Bool {
-        ["user_blocked", "server_full", "slow_down"].contains(code ?? "")
+        ["user_blocked", "server_full", "slow_down", "connection_full"].contains(code ?? "")
     }
 
     /// Somebody needs help now: the screen then offers the emergency call.
@@ -224,9 +246,36 @@ enum APIError: LocalizedError {
         return false
     }
 
-    var isConnectionFailure: Bool {
-        if case .unreachable = self { return true }
-        return false
+    /// The answers that mean "not now" to a call. They come before anybody
+    /// has looked at what it was for: somebody who needs help at once must not
+    /// be left with "try again tomorrow".
+    private static let notNow: Set<String> = [
+        "outside_hours", "not_ready", "lines_busy", "called_often", "too_many_tries",
+        "calls_used_up", "service_limit", "limit_reached", "connection_full", "slow_down",
+        "check_failed", "call_running",
+    ]
+
+    var isNotNow: Bool {
+        guard case let .server(_, code?, _, _) = self else { return false }
+        return Self.notNow.contains(code)
+    }
+
+    /// The server does not know this phone, or not any more.
+    var isAboutTheKey: Bool {
+        switch self {
+        case .keyRequired, .keyInvalid: return true
+        default: return false
+        }
+    }
+
+    /// Nobody can say whether the request was carried out: there was no
+    /// answer, or none from Yaver itself.
+    var leavesOpen: Bool {
+        switch self {
+        case .unreachable, .unreadable: return true
+        case let .server(_, code, _, _): return code == nil || code == "internal"
+        case .keyRequired, .keyInvalid: return false
+        }
     }
 }
 
@@ -237,7 +286,20 @@ enum Emergency {
         ["US", "CA"].contains(Locale.current.region?.identifier ?? "") ? "911" : "112"
     }
 
-    static var url: URL { URL(string: "tel:\(number)")! }
+    static func url(_ number: String) -> URL { URL(string: "tel:\(number)")! }
+
+    /// The emergency number somebody has typed as the one to call, the way a
+    /// phone dials it — "+49 110" is 110 —, or nil if it is an ordinary number.
+    /// The whole number counts, never how it begins: 0911 is Nuremberg.
+    static func typed(_ dialled: String) -> String? {
+        numbers.contains(dialled) ? String(dialled.suffix(3)) : nil
+    }
+
+    private static let numbers: Set<String> = [
+        "112", "0112", "+112", "+49112", "+90112", "+43112", "+41112", "+44112",
+        "110", "0110", "+110", "+49110", "+90110", "155", "+90155", "156", "+90156",
+        "911", "+1911", "999", "+44999",
+    ]
 }
 
 /// Where to send requests, and what to present there.
@@ -475,8 +537,15 @@ struct APIClient {
         do {
             return try JSONDecoder().decode(Response.self, from: data)
         } catch {
-            throw APIError.unreadable
+            throw endpoint.isForEverybody ? mishap(status) : APIError.unreadable
         }
+    }
+
+    /// An answer that is not Yaver's own, from a server that is there for
+    /// everybody: a page of the company that hosts it, say. Whoever uses the
+    /// app has no server to look after or to update.
+    private func mishap(_ status: Int) -> APIError {
+        .server(status: status, code: "internal", message: "", resetsAt: nil)
     }
 
     /// For requests that are answered with "done" and nothing else.
@@ -507,6 +576,10 @@ struct APIClient {
         do {
             let (data, response) = try await session.data(for: request)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        } catch let error where error is CancellationError || (error as? URLError)?.code == .cancelled {
+            // Nobody waits for the answer any more: the screen was left while
+            // it was loading. That says nothing about the server.
+            throw CancellationError()
         } catch {
             throw APIError.unreachable(
                 ConnectionProblem(error), endpoint.baseURL, forEverybody: endpoint.isForEverybody
@@ -519,6 +592,7 @@ struct APIClient {
         switch details?.code {
         case "key_required": return .keyRequired(forEverybody: endpoint.isForEverybody)
         case "key_invalid": return .keyInvalid(forEverybody: endpoint.isForEverybody)
+        case nil where endpoint.isForEverybody: return mishap(status)
         default:
             return .server(
                 status: status, code: details?.code, message: details?.error ?? "",

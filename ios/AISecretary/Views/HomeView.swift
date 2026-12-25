@@ -179,7 +179,7 @@ struct HomeView: View {
             // The clock keeps running while the task does.
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 Text(
-                    "\(first.status.label) · \(first.phoneNumber ?? first.kindLabel) · "
+                    "\(first.statusLabel) · \(first.phoneNumber ?? first.kindLabel) · "
                         + DateFormatting.clock(first.elapsedSeconds)
                 )
                 .typeStyle(TypeStyle(size: 13, weight: .regular, lineHeight: 1.4, tabularNumbers: true))
@@ -275,11 +275,13 @@ struct HomeView: View {
             HStack(alignment: .firstTextBaseline) {
                 Kicker(text: L("Tasks"))
                 Spacer()
-                Text("\(model.tasks.count)")
-                    .typeStyle(
-                        TypeStyle(size: 12, weight: .regular, lineHeight: 1.4, tabularNumbers: true)
-                    )
-                    .foregroundStyle(Modernist.Neutral.s700)
+                if model.hasLoaded {
+                    Text("\(model.tasks.count)")
+                        .typeStyle(
+                            TypeStyle(size: 12, weight: .regular, lineHeight: 1.4, tabularNumbers: true)
+                        )
+                        .foregroundStyle(Modernist.Neutral.s700)
+                }
             }
             .padding(.horizontal, Modernist.gutter)
             .padding(.top, 26)
@@ -300,12 +302,20 @@ struct HomeView: View {
             Hairline()
         }
         if model.tasks.isEmpty {
-            Text(L("Nothing yet. Brief Yaver and it appears here."))
+            // An empty list and a list nobody has seen yet are two things.
+            // Without a server, the panel at the top says why there is none.
+            if model.hasLoaded || model.server.trouble == nil {
+                Text(
+                    model.hasLoaded
+                        ? L("Nothing yet. Brief Yaver and it appears here.")
+                        : L("Your tasks are loading…")
+                )
                 .typeStyle(.small)
                 .foregroundStyle(Modernist.Neutral.s700)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Modernist.gutter)
                 .padding(.vertical, 14)
+            }
         } else {
             ForEach(model.tasks) { task in
                 TaskRow(task: task, isNew: model.isWaiting(task)) { openTask(task) }
@@ -327,7 +337,7 @@ private struct TaskRow: View {
         if task.status == .failed || (task.isInbound && task.status == .completed) {
             return task.verdict
         }
-        return task.status.label
+        return task.statusLabel
     }
 
     var body: some View {

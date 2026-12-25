@@ -121,11 +121,10 @@
 "What should Yaver do?" = "Was soll Yaver tun?";
 "e.g. %@" = "z. B. %@";
 "Who to call" = "Wen soll Yaver anrufen?";
-"Your name is missing." = "Ihr Name fehlt.";
 "Yaver says at the start of every real call on whose behalf it is calling. Add your name in Settings, then come back." = "Yaver sagt zu Beginn jedes echten Anrufs, in wessen Auftrag es anruft. Tragen Sie Ihren Namen in den Einstellungen ein und kommen Sie dann zurück.";
 "Your data and AI services" = "Ihre Daten und KI-Dienste";
 "Phone calls: your server gives Retell AI (USA) the number, your request and your name. Retell’s AI holds the conversation and records it, so the voices and everything said are processed there. Yaver’s server has the call deleted there right after it ends." = "Anrufe: Ihr Server gibt Retell AI (USA) die Nummer, Ihr Anliegen und Ihren Namen. Die KI von Retell führt das Gespräch und zeichnet es auf – die Stimmen und alles Gesagte werden dort verarbeitet. Gleich nach dem Anruf lässt der Yaver-Server ihn dort löschen.";
-"Reports, letters and messages: your server sends the conversation or the document’s text to Claude, the AI of Anthropic (USA), which writes them." = "Berichte, Briefe und Nachrichten: Ihr Server sendet das Gespräch oder den Text des Dokuments an Claude, die KI von Anthropic (USA), die sie verfasst.";
+"Reports, letters and messages: your server sends your request, your name, the conversation and the document’s text to Claude, the AI of Anthropic (USA), which writes them." = "Berichte, Briefe und Nachrichten: Ihr Server sendet Ihr Anliegen, Ihren Namen, das Gespräch und den Text des Dokuments an Claude, die KI von Anthropic (USA), die sie verfasst.";
 "This happens only with the services set up on your server. You can withdraw your permission in Settings." = "Das geschieht nur mit den Diensten, die auf Ihrem Server eingerichtet sind. Ihre Erlaubnis können Sie in den Einstellungen widerrufen.";
 "Allow" = "Erlauben";
 "Not now" = "Nicht jetzt";
@@ -212,7 +211,7 @@
 "Phone calls, made for you." = "Telefonate, für Sie erledigt.";
 "Say what you need and give a number. Yaver calls in German, English or Turkish, shows you the conversation in your language as it happens, and reports back. It can answer your calls too." = "Sagen Sie, was Sie brauchen, und geben Sie eine Nummer an. Yaver ruft auf Deutsch, Englisch oder Türkisch an, zeigt Ihnen das Gespräch währenddessen in Ihrer Sprache und berichtet Ihnen danach. Yaver kann auch Ihre Anrufe annehmen.";
 "Your languages" = "Ihre Sprachen";
-"Both can be changed for any single task." = "Beides lässt sich für jede einzelne Aufgabe ändern.";
+"You can change both in Settings; the call language also for a single task." = "Beides lässt sich in den Einstellungen ändern, die Gesprächssprache auch für eine einzelne Aufgabe.";
 "Reports are written in" = "Berichtssprache";
 "Calls are usually in" = "Übliche Gesprächssprache";
 "Your name" = "Ihr Name";
@@ -265,7 +264,7 @@
 "Add to my list" = "Auf meine Liste";
 "This is on your list. Nothing else has to happen for it." = "Das steht auf Ihrer Liste. Dafür muss nichts weiter geschehen.";
 "Reading the document…" = "Dokument wird gelesen …";
-"Draft, waiting to be sent" = "Entwurf, noch nicht gesendet";
+"Draft for you to send" = "Ihr Entwurf zum Absenden";
 "The form so far" = "Das Formular bisher";
 "Written for you" = "Für Sie geschrieben";
 "Transcript" = "Mitschrift";
@@ -343,7 +342,7 @@
 "Yaver cannot be used right now." = "Yaver kann gerade nicht genutzt werden.";
 "Phone calls: Yaver’s server gives Retell AI (USA) the number, your request and your name. Retell’s AI holds the conversation and records it, so the voices and everything said are processed there. Yaver has the call deleted there right after it ends." = "Anrufe: Der Yaver-Server gibt Retell AI (USA) die Nummer, Ihr Anliegen und Ihren Namen. Die KI von Retell führt das Gespräch und zeichnet es auf – die Stimmen und alles Gesagte werden dort verarbeitet. Gleich nach dem Anruf lässt Yaver ihn dort löschen.";
 "Phone calls: %@ (USA) connects the call, turns what is said into text and gives Yaver its voice. It gets the number and hears the conversation. The text of the conversation, your request and your name go to Claude, the AI of Anthropic (USA), which decides what Yaver says." = "Anrufe: %@ (USA) verbindet den Anruf, wandelt das Gesagte in Text um und gibt Yaver eine Stimme. Der Dienst bekommt die Nummer und hört das Gespräch. Der Text des Gesprächs, Ihr Auftrag und Ihr Name gehen an Claude, die KI von Anthropic (USA), die entscheidet, was Yaver sagt.";
-"Reports, letters and messages: Yaver’s server sends your request, the conversation or the document’s text to Claude, the AI of Anthropic (USA), which checks the request and writes the text." = "Berichte, Briefe und Nachrichten: Der Yaver-Server sendet Ihren Auftrag, das Gespräch oder den Text des Dokuments an Claude, die KI von Anthropic (USA), die den Auftrag prüft und den Text verfasst.";
+"Reports, letters and messages: Yaver’s server sends your request, your name, the conversation and the document’s text to Claude, the AI of Anthropic (USA), which checks the request and writes the text." = "Berichte, Briefe und Nachrichten: Der Yaver-Server sendet Ihren Auftrag, Ihren Namen, das Gespräch und den Text des Dokuments an Claude, die KI von Anthropic (USA), die den Auftrag prüft und den Text verfasst.";
 "%@ (phone calls)" = "%@ (Anrufe)";
 "Yaver passes this on only to do what you ask for. If your request says something about your health, your permission covers that too. You can withdraw it in Settings." = "Yaver gibt das nur weiter, um zu erledigen, worum Sie bitten. Steht in Ihrem Auftrag etwas über Ihre Gesundheit, gilt Ihre Erlaubnis auch dafür. Sie können sie in den Einstellungen widerrufen.";
 "Yaver’s server keeps what you write, so that it stays in your list. It goes to no AI service." = "Der Yaver-Server speichert, was Sie schreiben, damit es in Ihrer Liste bleibt. An einen KI-Dienst geht es nicht.";
@@ -387,7 +386,65 @@
 "Delete everything" = "Alles löschen";
 "Delete what is stored, too?" = "Auch das Gespeicherte löschen?";
 "Keep it" = "Behalten";
-"Your permission is withdrawn: nothing is passed on until you allow it again." = "Ihre Erlaubnis ist widerrufen: Es wird nichts weitergegeben, bis Sie es wieder erlauben.";
+"Your permission is withdrawn: nothing new is passed on until you allow it again. What is already under way is finished first." = "Ihre Erlaubnis ist widerrufen: Es wird nichts Neues weitergegeben, bis Sie es wieder erlauben. Was gerade schon läuft, wird noch zu Ende geführt.";
 "Your name, all tasks, conversations and reports are deleted for good, on the server and on this iPhone." = "Ihr Name, alle Aufgaben, Gespräche und Berichte werden endgültig gelöscht – auf dem Server und auf diesem iPhone.";
 "Imprint" = "Impressum";
 "Only how many calls and letters you have used stays until the month is over." = "Nur wie viele Anrufe und Briefe Sie verbraucht haben, bleibt bis zum Ende des Monats gespeichert.";
+
+/* Der Auftrag: Entwürfe, Uhrzeiten, Notruf, was beim Senden im Weg steht. */
+"You wrote this earlier and have not sent it yet." = "Das haben Sie früher geschrieben und noch nicht gesendet.";
+"Empty the form" = "Formular leeren";
+"Back to my text" = "Zurück zu meinem Text";
+"In an emergency, call %@ yourself." = "Rufen Sie im Notfall selbst %@ an.";
+"This is an emergency number." = "Das ist eine Notrufnummer.";
+"Yaver does not make emergency calls: call it yourself." = "Yaver setzt keine Notrufe ab: Rufen Sie dort selbst an.";
+"No calls at this hour" = "Um diese Zeit keine Anrufe";
+"Yaver calls between %1$@ and %2$@, by the time of the country called." = "Yaver ruft zwischen %1$@ und %2$@ Uhr an, nach der Zeit des Landes, in das angerufen wird.";
+"You can already write your request: it stays here until you send it." = "Sie können Ihren Auftrag schon schreiben: Er bleibt hier, bis Sie ihn senden.";
+"Used up for now" = "Vorerst aufgebraucht";
+"Try again later." = "Versuchen Sie es später noch einmal.";
+"A call lasts at most %d minutes." = "Ein Anruf dauert höchstens %d Minuten.";
+"Yaver says at the start of every real call on whose behalf it is calling." = "Yaver sagt zu Beginn jedes echten Anrufs, in wessen Auftrag es anruft.";
+"Write what Yaver should do." = "Schreiben Sie, was Yaver tun soll.";
+"Add the number to call." = "Geben Sie die Nummer an, die Yaver anrufen soll.";
+"The number is not complete yet." = "Die Nummer ist noch nicht vollständig.";
+"This number has too many digits." = "Diese Nummer hat zu viele Ziffern.";
+"Add your name." = "Geben Sie Ihren Namen an.";
+"Only the first %d characters are sent." = "Es werden nur die ersten %d Zeichen gesendet.";
+"The time you chose is already over. Choose a later one." = "Der gewählte Zeitpunkt ist schon vorbei. Wählen Sie einen späteren.";
+"Checking your request…" = "Ihr Auftrag wird geprüft …";
+"Sending…" = "Wird gesendet …";
+"What does this letter want from me, and by when?" = "Was will dieser Brief von mir, und bis wann?";
+"Write to my landlord: the heating in the bathroom is broken." = "Meinem Vermieter schreiben: Die Heizung im Bad ist kaputt.";
+"Fill in this form for me. I moved here on 1 March." = "Dieses Formular für mich ausfüllen. Ich bin am 1. März eingezogen.";
+"Send the form back to the health insurance." = "Das Formular an die Krankenkasse zurückschicken.";
+"Explain this letter to me." = "Diesen Brief für mich erklären.";
+"Several pages? Photograph them one after the other, then tap Save." = "Mehrere Seiten? Fotografieren Sie sie nacheinander und tippen Sie dann auf „Sichern“.";
+"Another page?" = "Noch eine Seite?";
+"Yaver has already read a document for this task. Add this page to it, or replace it?" = "Für diese Aufgabe ist schon ein Dokument eingelesen. Soll diese Seite dazukommen oder es ersetzen?";
+"Add this page" = "Diese Seite anfügen";
+"Replace" = "Ersetzen";
+
+/* Was zu einem Anruf oder einer Verbindung nicht passt. */
+"This number has been called several times in the last 24 hours. Try again %@." = "Diese Nummer wurde in den letzten 24 Stunden schon mehrmals angerufen. Versuchen Sie es %@ wieder.";
+"All of Yaver’s lines are in use right now. Try again %@." = "Gerade sind alle Leitungen von Yaver belegt. Versuchen Sie es %@ noch einmal.";
+"All of Yaver’s lines are in use right now. Try again in a few minutes." = "Gerade sind alle Leitungen von Yaver belegt. Versuchen Sie es in ein paar Minuten noch einmal.";
+"Too many requests have come from your internet connection today. Switch to mobile data or another Wi-Fi, or try again tomorrow." = "Von Ihrem Internetanschluss kamen heute zu viele Anfragen. Wechseln Sie zu mobilen Daten oder in ein anderes WLAN, oder versuchen Sie es morgen noch einmal.";
+"The phone company did not connect this call. This number cannot be called with Yaver at the moment." = "Die Telefongesellschaft hat den Anruf nicht verbunden. Diese Nummer lässt sich mit Yaver zurzeit nicht anrufen.";
+"The secure connection to the server failed." = "Die sichere Verbindung zum Server ist fehlgeschlagen.";
+"The server’s certificate is not valid, or the iPhone’s date and time are wrong. Check both, then try again." = "Das Zertifikat des Servers ist ungültig, oder Datum und Uhrzeit des iPhone stimmen nicht. Prüfen Sie beides und versuchen Sie es dann noch einmal.";
+"The secure connection failed. Check that the iPhone’s date and time are right, or try another network." = "Die sichere Verbindung ist fehlgeschlagen. Prüfen Sie, ob Datum und Uhrzeit des iPhone stimmen, oder versuchen Sie es in einem anderen Netz.";
+"Real phone calls are not possible yet." = "Echte Anrufe sind noch nicht möglich.";
+
+/* Der Bericht: absenden, kopieren, erinnern. Die Liste, die Einführung, der Übersetzer. */
+"Yaver does not send it: copy it or share it, for example with Mail." = "Yaver sendet es nicht: Kopieren oder teilen Sie es, zum Beispiel mit Mail.";
+"Copy" = "Kopieren";
+"Copied" = "Kopiert";
+"Share" = "Teilen";
+"Remind me" = "Erinnern";
+"To do" = "Zu erledigen";
+"Your tasks are loading…" = "Ihre Aufgaben werden geladen …";
+"Real calls need it; you can also add it later." = "Für echte Anrufe wird er gebraucht; Sie können ihn auch später eintragen.";
+"It is followed by the notice that the call is recorded or written down." = "Danach folgt der Hinweis, dass das Gespräch aufgezeichnet oder mitgeschrieben wird.";
+"Your user number: %@. Give it if you write to us about your data." = "Ihre Nutzernummer: %@. Geben Sie sie an, wenn Sie uns wegen Ihrer Daten schreiben.";
+"Could not be translated. Tap to try again." = "Konnte nicht übersetzt werden. Zum erneuten Versuch tippen.";

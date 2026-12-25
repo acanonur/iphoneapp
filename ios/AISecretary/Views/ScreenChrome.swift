@@ -8,8 +8,7 @@ struct HeaderBar<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             content
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: Modernist.headerHeight)
+                .frame(maxWidth: .infinity, minHeight: Modernist.headerHeight, alignment: .leading)
             Rule()
         }
         .padding(.horizontal, Modernist.gutter)
@@ -84,14 +83,28 @@ struct TranscriptRow: View {
     /// True while a translation is on its way for this line.
     var isTranslating = false
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// With very large text there is no room for two columns: the speaker
+    /// stands above what they said.
+    private var isStacked: Bool { typeSize.isAccessibilitySize }
+
+    private var layout: AnyLayout {
+        isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 10) {
+            layout {
                 Text(speaker.displayUppercased)
                     .typeStyle(.kickerRailLabel)
                     .foregroundStyle(line.isAI ? Modernist.Accent.s700 : Modernist.Neutral.s700)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
                     .padding(.top, 3)
-                    .frame(width: 84, alignment: .leading)
+                    .frame(width: isStacked ? nil : 84, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(line.text)

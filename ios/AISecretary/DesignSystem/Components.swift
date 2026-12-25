@@ -12,7 +12,8 @@ enum ModernistButtonVariant {
         switch self {
         case .primary: return Modernist.bg
         case .secondary, .icon: return Modernist.text
-        case .ghost: return Modernist.accent
+        // Text needs the darker of the two reds to be read easily.
+        case .ghost: return Modernist.Accent.s700
         }
     }
 
@@ -34,6 +35,7 @@ struct ModernistButtonStyle: ButtonStyle {
     var variant: ModernistButtonVariant = .secondary
     /// Full width with a flush-left label — the `.btn-block` pattern.
     var block = false
+    /// At the least: with larger text, a button is as tall as its label needs.
     var height: CGFloat?
     var fontSize: CGFloat = 14
     var horizontalPadding: CGFloat?
@@ -57,24 +59,27 @@ struct ModernistButtonStyle: ButtonStyle {
     /// nested type of that name would be inferred as the conformance's witness.
     private struct StyledLabel: View {
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.dynamicTypeSize) private var typeSize
 
         let style: ModernistButtonStyle
         let configuration: ButtonStyleConfiguration
 
+        private var font: Font {
+            TypeStyle(size: style.fontSize, weight: .extrabold).scaled(for: typeSize).font
+        }
+
         var body: some View {
             configuration.label
-                .font(Archivo.font(size: style.fontSize, weight: .extrabold))
+                .font(font)
+                .multilineTextAlignment(style.block ? .leading : .center)
                 .foregroundStyle(style.foreground ?? style.variant.foreground)
                 .padding(.horizontal, style.horizontalPadding ?? style.defaultHorizontalPadding)
-                .padding(
-                    .vertical,
-                    style.verticalPadding ?? (style.height == nil ? Modernist.Space.s2 : 0)
-                )
+                .padding(.vertical, style.verticalPadding ?? Modernist.Space.s2)
                 .frame(
                     maxWidth: style.block ? .infinity : nil,
                     alignment: style.block ? .leading : .center
                 )
-                .frame(height: style.height)
+                .frame(minHeight: style.height)
                 // Stops at the safe area: a button at the foot of a screen must
                 // not bleed down under the home indicator.
                 .background(
@@ -149,7 +154,7 @@ enum TagVariant {
         switch self {
         case .accent: return Modernist.Accent.s800
         case .neutral: return Modernist.Neutral.s800
-        case .outline: return Modernist.accent
+        case .outline: return Modernist.Accent.s700
         }
     }
 
@@ -207,6 +212,18 @@ struct Kicker: View {
 
 // MARK: - Fields
 
+private struct FieldLabelKey: EnvironmentKey {
+    static let defaultValue = ""
+}
+
+extension EnvironmentValues {
+    /// What the control in a field is about, for VoiceOver to say with it.
+    var fieldLabel: String {
+        get { self[FieldLabelKey.self] }
+        set { self[FieldLabelKey.self] = newValue }
+    }
+}
+
 /// A labelled form field — `.field` plus its `label`.
 struct Field<Content: View>: View {
     let label: String
@@ -217,7 +234,10 @@ struct Field<Content: View>: View {
             Text(label)
                 .typeStyle(TypeStyle(size: 12, weight: .regular, lineHeight: 1.4))
                 .foregroundStyle(Modernist.text.opacity(0.70))
+                // Said by the control itself, and not a second time here.
+                .accessibilityHidden(true)
             content
+                .environment(\.fieldLabel, label)
         }
     }
 }
@@ -252,15 +272,20 @@ struct DSTextField: View {
     var keyboard: UIKeyboardType = .default
     var textContentType: UITextContentType?
 
+    @Environment(\.fieldLabel) private var label
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField(placeholder, text: $text)
+        TextField(
+            label.isEmpty ? placeholder : label, text: $text,
+            prompt: Text(placeholder).foregroundStyle(Modernist.Neutral.s700)
+        )
             .textFieldStyle(.plain)
             .focused($focused)
             .keyboardType(keyboard)
             .textContentType(textContentType)
-            .font(Archivo.font(size: fontSize, weight: .regular, tabularNumbers: tabularNumbers))
+            .font(TypeStyle(size: fontSize, tabularNumbers: tabularNumbers).scaled(for: typeSize).font)
             .foregroundStyle(Modernist.text)
             .tint(Modernist.accent)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,6 +307,8 @@ struct DSTextEditor: View {
     var minHeight: CGFloat = 128
     var fontSize: CGFloat = 16
 
+    @Environment(\.fieldLabel) private var label
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var focused: Bool
 
     private var style: TypeStyle {
@@ -293,15 +320,19 @@ struct DSTextEditor: View {
             if text.isEmpty {
                 Text(placeholder)
                     .typeStyle(style)
-                    .foregroundStyle(Modernist.Neutral.s600)
+                    .foregroundStyle(Modernist.Neutral.s700)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 8)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
+            let scaled = style.scaled(for: typeSize)
             TextEditor(text: $text)
                 .focused($focused)
-                .font(style.font)
-                .lineSpacing(style.lineSpacing)
+                .accessibilityLabel(label)
+                .accessibilityHint(text.isEmpty ? placeholder : "")
+                .font(scaled.font)
+                .lineSpacing(scaled.lineSpacing)
                 .foregroundStyle(Modernist.text)
                 .tint(Modernist.accent)
                 .scrollContentBackground(.hidden)
@@ -325,6 +356,8 @@ struct SegmentedControl<Value: Hashable, Content: View>: View {
     var padding: EdgeInsets = EdgeInsets(top: 11, leading: 12, bottom: 11, trailing: 12)
     @ViewBuilder var content: (Value, Bool) -> Content
 
+    @Environment(\.fieldLabel) private var label
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(values.enumerated()), id: \.element) { index, value in
@@ -334,9 +367,15 @@ struct SegmentedControl<Value: Hashable, Content: View>: View {
                     selection = value
                 } label: {
                     content(value, isSelected)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .padding(padding)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(height: height)
+                        // As tall as the tallest of them, so that the colour of
+                        // the chosen one fills the whole control.
+                        .frame(
+                            maxWidth: .infinity, minHeight: height, maxHeight: .infinity,
+                            alignment: .leading
+                        )
                         .foregroundStyle(isSelected ? Modernist.bg : Modernist.text)
                         .background(isSelected ? Modernist.accent : .clear)
                         .contentShape(Rectangle())
@@ -345,9 +384,12 @@ struct SegmentedControl<Value: Hashable, Content: View>: View {
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .overlay {
             Rectangle().strokeBorder(Modernist.divider, lineWidth: Modernist.hairlineWidth)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
     }
 }
 

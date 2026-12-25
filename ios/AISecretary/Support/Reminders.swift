@@ -38,10 +38,19 @@ enum Reminders {
         content.body = text
         content.sound = .default
 
-        let moment = Calendar.current.dateComponents(
-            [.year, .month, .day, .hour, .minute], from: date
-        )
-        let trigger = UNCalendarNotificationTrigger(dateMatching: moment, repeats: false)
+        let trigger: UNNotificationTrigger
+        if date.timeIntervalSinceNow < 60 {
+            // A calendar trigger goes by whole minutes: one for the minute
+            // that has already begun would never ring.
+            trigger = UNTimeIntervalNotificationTrigger(
+                timeInterval: max(1, date.timeIntervalSinceNow), repeats: false
+            )
+        } else {
+            let moment = Calendar.current.dateComponents(
+                [.year, .month, .day, .hour, .minute], from: date
+            )
+            trigger = UNCalendarNotificationTrigger(dateMatching: moment, repeats: false)
+        }
         do {
             try await center.add(
                 UNNotificationRequest(identifier: name(id), content: content, trigger: trigger)

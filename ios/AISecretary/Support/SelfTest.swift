@@ -396,11 +396,23 @@ final class SelfTest {
         try? await Task.sleep(for: .seconds(3))
         await server.refreshSession()
         let used = server.session?.usage?.calls.used ?? -1
+        check(
+            "knows the number the user is found by",
+            server.session?.userNumber?.isEmpty == false,
+            "number=\(server.session?.userNumber ?? "none")"
+        )
+        let draft = Draft(goal: "Write to the landlord about the heating")
+        let isKept = Drafts.keep(draft, for: .message) && Drafts.load(.message) == draft
         let problem = await model.deleteEverything()
         check(
             "deletes everything about the user",
             problem == nil && model.tasks.isEmpty && server.session == nil,
             problem ?? "\(model.tasks.count) task(s) left"
+        )
+        check(
+            "keeps what is typed until it is sent — or everything is deleted",
+            isKept && Drafts.load(.message) == nil,
+            "kept=\(isKept) left=\(Drafts.load(.message) != nil)"
         )
         await model.refresh()
         check(

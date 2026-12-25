@@ -402,6 +402,19 @@ struct TranslatorView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 14)
+        } else if translator.hasFailed(entry.original, entry.pair) {
+            Button {
+                translator.retry(entry.original, entry.pair)
+            } label: {
+                Text(L("Could not be translated. Tap to try again."))
+                    .typeStyle(.smallTight)
+                    .foregroundStyle(Modernist.Accent.s700)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 14)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         } else {
             waitingCell(pendingNote(for: entry.pair))
         }

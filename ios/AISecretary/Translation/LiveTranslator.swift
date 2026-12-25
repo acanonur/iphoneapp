@@ -90,6 +90,7 @@ final class LiveTranslator {
     private static let cacheLimit = 600
     private static let partialLimit = 40
     private static let batchSize = 8
+    private static let triesPerText = 2
 
     private func key(_ text: String, _ pair: TranslationPair) -> String {
         "\(pair.source.rawValue)>\(pair.target.rawValue)|\(text)"
@@ -120,7 +121,7 @@ final class LiveTranslator {
                 store(known, for: trimmed, pair)
                 continue
             }
-            guard !queue.contains(trimmed), (failures[entry] ?? 0) < 2 else { continue }
+            guard !queue.contains(trimmed), (failures[entry] ?? 0) < Self.triesPerText else { continue }
             queue.append(trimmed)
         }
         queues[pair] = queue
@@ -160,6 +161,19 @@ final class LiveTranslator {
     func prepare(_ pair: TranslationPair) {
         guard pair.source != pair.target else { return }
         open(pair)
+    }
+
+    /// This text has been tried and given up on.
+    func hasFailed(_ text: String, _ pair: TranslationPair) -> Bool {
+        let entry = key(text.trimmingCharacters(in: .whitespacesAndNewlines), pair)
+        return results[entry] == nil && (failures[entry] ?? 0) >= Self.triesPerText
+    }
+
+    /// Tries one piece of text again. The lane it is on works: nothing else
+    /// has to be translated a second time.
+    func retry(_ text: String, _ pair: TranslationPair) {
+        failures[key(text.trimmingCharacters(in: .whitespacesAndNewlines), pair)] = nil
+        request([text], pair)
     }
 
     /// Tries a lane again — after the user declined a download, say.
@@ -249,10 +263,11 @@ final class LiveTranslator {
                        let text = batch.first, let translated = translation(of: text, pair) {
                         live[pair] = translated
                     }
-                    settle(batch, pair, translated: true)
+                    settle(next, pair, translated: true)
                 } catch {
                     if Task.isCancelled || error is CancellationError { return }
-                    settle(batch, pair, translated: false)
+                    settle(next, pair, translated: false)
+                    try? await Task.sleep(for: .milliseconds(500))
                 }
             }
         }
@@ -336,12 +351,17 @@ final class LiveTranslator {
         let turn: Int?
     }
 
-    /// What to translate next: finished text first, a few pieces at a time;
-    /// then the newest version of whatever is still changing.
+    /// What to translate next: finished text first, a few pieces at a time —
+    /// what has failed before by itself; then the newest version of whatever
+    /// is still changing.
     private func nextBatch(_ pair: TranslationPair) -> Batch? {
         let waiting = (queues[pair] ?? []).filter { results[key($0, pair)] == nil }
-        if !waiting.isEmpty {
-            return Batch(texts: Array(waiting.prefix(Self.batchSize)), turn: nil)
+        let fresh = waiting.filter { failures[key($0, pair)] == nil }
+        if !fresh.isEmpty {
+            return Batch(texts: Array(fresh.prefix(Self.batchSize)), turn: nil)
+        }
+        if let failed = waiting.first {
+            return Batch(texts: [failed], turn: nil)
         }
         if let latest = volatile[pair], translation(of: latest, pair) == nil {
             return Batch(texts: [latest], turn: turns[pair, default: 0])
@@ -349,12 +369,18 @@ final class LiveTranslator {
         return nil
     }
 
-    private func settle(_ batch: [String], _ pair: TranslationPair, translated: Bool) {
-        queues[pair]?.removeAll { batch.contains($0) }
-        if let latest = volatile[pair], batch.contains(latest) { volatile[pair] = nil }
+    private func settle(_ batch: Batch, _ pair: TranslationPair, translated: Bool) {
+        queues[pair]?.removeAll { batch.texts.contains($0) }
+        if let latest = volatile[pair], batch.texts.contains(latest) { volatile[pair] = nil }
         guard !translated else { return }
-        // Remember the failure so the same text is not tried forever.
-        for text in batch { failures[key(text, pair), default: 0] += 1 }
+        for text in batch.texts {
+            // Remember the failure so the same text is not tried forever.
+            let tries = failures[key(text, pair), default: 0] + 1
+            failures[key(text, pair)] = tries
+            // Finished text gets another chance: the fault may have been in
+            // one of the others.
+            if batch.turn == nil, tries < Self.triesPerText { queues[pair, default: []].append(text) }
+        }
     }
 
     private func store(_ translation: String, for text: String, _ pair: TranslationPair) {
@@ -469,7 +495,7 @@ final class LiveTranslator {
         guard source != target else { return false }
         let pair = TranslationPair(source: source, target: target)
         let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard results[key(text, pair)] == nil, (failures[key(text, pair)] ?? 0) < 2 else {
+        guard results[key(text, pair)] == nil, (failures[key(text, pair)] ?? 0) < Self.triesPerText else {
             return false
         }
         switch state(pair) {

@@ -18,7 +18,9 @@ struct Stage {
     var onboardingStep = 0
     /// Settings opens scrolled down to "Answer my calls".
     var settingsShowsAnswering = false
-    /// The brief opens with the question about AI services on screen.
+    /// What is in the form when it opens.
+    var briefDraft: Draft?
+    /// The form opens with the question about AI services on screen.
     var briefAsksConsent = false
 
     static func requested() -> Stage? {
@@ -320,9 +322,9 @@ enum Fixtures {
                 documentText: nil,
                 transcript: nil,
                 summary: text(
-                    "The email is written and waiting for you to approve it.",
-                    "Die E-Mail ist geschrieben und wartet auf Ihre Freigabe.",
-                    "E-posta yazıldı ve onayınızı bekliyor."
+                    "The email is written. Read it, then send it yourself.",
+                    "Die E-Mail ist geschrieben. Lesen Sie sie und senden Sie sie dann selbst ab.",
+                    "E-posta yazıldı. Okuyun, sonra kendiniz gönderin."
                 ),
                 result: nil,
                 todo: nil,
@@ -493,7 +495,9 @@ enum Fixtures {
         case "offline":
             return make(.home, tasks: [], server: server(.unreachable(.notRunning)))
         case "brief":
-            return make(.brief(.call), tasks: settled)
+            var stage = make(.brief(.call), tasks: settled)
+            stage.briefDraft = Draft(goal: callGoal, phone: number)
+            return stage
         case "used-up":
             return make(.brief(.call), tasks: settled, server: server(callsUsed: 10))
         case "call":
@@ -518,6 +522,7 @@ enum Fixtures {
             return stage
         case "consent":
             var stage = make(.brief(.call), tasks: settled)
+            stage.briefDraft = Draft(goal: callGoal, phone: number)
             stage.briefAsksConsent = true
             return stage
         default:

@@ -227,7 +227,9 @@ struct SettingsView: View {
         details.append(
             server.isSimulated
                 ? L("Calls are simulated — no real phone call is made.")
-                : L("Real phone calls are switched on.")
+                : server.session?.ready == false
+                    ? L("Real phone calls are not possible yet.")
+                    : L("Real phone calls are switched on.")
         )
         if let session = server.session {
             details.append(
@@ -402,6 +404,7 @@ struct SettingsView: View {
                     Text(isOn ? L("On") : L("Off"))
                         .typeStyle(TypeStyle(size: 14, weight: .regular, lineHeight: 1.2))
                 }
+                .environment(\.fieldLabel, L("Answer my calls"))
                 .disabled(isSavingAnswer)
                 .padding(.top, 14)
                 .onChange(of: answering) { _, enabled in
@@ -578,15 +581,24 @@ struct SettingsView: View {
                 if let days = server.session?.keepDays {
                     dataText(Lf("Finished tasks are deleted by themselves after %d days.", days))
                 }
+                // Whoever writes to the publisher about their data is found by
+                // it: there is no account, and nothing else to go by.
+                if let number = server.session?.userNumber {
+                    dataText(Lf("Your user number: %@. Give it if you write to us about your data.", number))
+                        .textSelection(.enabled)
+                        .padding(.top, 8)
+                }
                 if canDeleteEverything {
                     dataButton(isDeleting ? L("Deleting…") : L("Delete all my data"), ink: Modernist.Accent.s700) {
                         hasJustWithdrawn = false
                         confirmingDeletion = true
                     }
                     .disabled(isDeleting)
-                    .confirmationDialog(
+                    // An alert, not a sheet of buttons: after a permission has
+                    // been taken back, the question must be seen in any case.
+                    .alert(
                         hasJustWithdrawn ? L("Delete what is stored, too?") : L("Delete all your data?"),
-                        isPresented: $confirmingDeletion, titleVisibility: .visible
+                        isPresented: $confirmingDeletion
                     ) {
                         Button(L("Delete everything"), role: .destructive, action: deleteEverything)
                         Button(hasJustWithdrawn ? L("Keep it") : L("Cancel"), role: .cancel) {}
@@ -607,7 +619,7 @@ struct SettingsView: View {
         let gone = L("Your name, all tasks, conversations and reports are deleted for good, on the server and on this iPhone.")
         guard server.isForEverybody else { return gone }
         let withdrawn = hasJustWithdrawn
-            ? L("Your permission is withdrawn: nothing is passed on until you allow it again.") + " " : ""
+            ? L("Your permission is withdrawn: nothing new is passed on until you allow it again. What is already under way is finished first.") + " " : ""
         return withdrawn + gone + " " + L("Only how many calls and letters you have used stays until the month is over.")
     }
 
@@ -695,7 +707,7 @@ struct SettingsView: View {
         AIConsent.withdrawAll()
         allowedServices = []
         if answering, !server.isSimulated { answering = false }
-        if server.isForEverybody, !model.tasks.isEmpty {
+        if server.isForEverybody {
             hasJustWithdrawn = true
             confirmingDeletion = true
         }

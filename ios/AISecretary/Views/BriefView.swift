@@ -4,26 +4,30 @@ import SwiftUI
 /// One form for every kind of task. Pick what it is, say what you want in your
 /// own words, and add whatever that kind needs — a number for a call, a
 /// photograph for a letter or a form.
+///
+/// What is typed and not sent yet stays on the iPhone (see `BriefForm`): calls
+/// are placed by day only, and a request may well be written at night.
 struct BriefView: View {
     @Environment(SecretaryViewModel.self) private var model
-
-    let kind: TaskKind
-    let userName: String
-    let reportLanguage: Language
-    @Binding var callLanguage: Language
-    var onCancel: () -> Void
-    var onCreated: (SecretaryTask) -> Void
-
-    @State private var briefType: TaskKind
-    @State private var goal = ""
-    @State private var phone = ""
-    @State private var documentText = ""
-    @State private var isSubmitting = false
-    @State private var errorMessage: String?
-    /// What the user wrote sounds like an emergency: the message then comes
-    /// with the emergency number, one tap away.
-    @State private var isEmergency = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+
+    @Binding private var userName: String
+    private let reportLanguage: Language
+    private let onCancel: () -> Void
+    private let onCreated: (SecretaryTask) -> Void
+    /// Screenshots only: open with the permission question on screen.
+    private let asksConsentAtOnce: Bool
+
+    @State private var form: BriefForm
+    /// The language of this one task. What Settings says stays as it is.
+    @State private var language: Language
+    @State private var isSubmitting = false
+    @State private var refusal: Refusal?
+    @State private var showsRefusal = false
+    /// The name was missing when the form was opened. Its field then stays,
+    /// rather than vanish with the first letter that is typed.
+    @State private var asksName = false
     @State private var notificationsOff = false
     @State private var pendingCreated: SecretaryTask?
     @State private var showingCamera = false
@@ -35,10 +39,23 @@ struct BriefView: View {
     @State private var isReadingDocument = false
     /// Set when a photo was taken but no text could be read from it.
     @State private var documentUnreadable = false
+    /// A page that was read while there is one already: added, or instead?
+    @State private var secondPage: String?
+    @State private var asksAboutPage = false
     /// The AI services this task would go to that the user has not allowed yet.
     @State private var consentAsked: [AIService]?
-    /// Screenshots only: open with the permission question on screen.
-    private let asksConsentAtOnce: Bool
+
+    /// Why the task was not sent, and what can be done now.
+    private struct Refusal {
+        let title: String
+        let message: String
+        /// With the emergency number one tap away.
+        var offersEmergencyCall = false
+    }
+
+    /// What the server accepts.
+    private static let goalLimit = 2_000
+    private static let documentLimit = 20_000
 
     /// The name as the server takes it: trimmed, of a sensible length, or none.
     private static func cleanName(_ name: String) -> String? {
@@ -46,46 +63,47 @@ struct BriefView: View {
         return trimmed.isEmpty ? nil : String(trimmed.prefix(80))
     }
 
-    /// What the server accepts.
-    private static let goalLimit = 2_000
-    private static let documentLimit = 20_000
-
-    private static var exampleGoal: String {
-        L("Call my dentist and book a check-up appointment for next week, mornings preferred.")
-    }
-
-    /// A number nobody has: Berlin keeps some free for films.
-    private static let examplePhone = "+49 30 23125042"
-
+    /// - Parameter prefilled: what the form opens with, where that comes from
+    ///   somewhere else in the app: the "still to do" of a report.
     init(
         kind: TaskKind,
-        userName: String,
+        prefilled: Draft = Draft(),
+        userName: Binding<String>,
         reportLanguage: Language,
-        callLanguage: Binding<Language>,
+        callLanguage: Language,
         onCancel: @escaping () -> Void,
         onCreated: @escaping (SecretaryTask) -> Void,
         asksConsentAtOnce: Bool = false
     ) {
-        self.asksConsentAtOnce = asksConsentAtOnce
-        self.kind = kind
-        self.userName = userName
+        _userName = userName
         self.reportLanguage = reportLanguage
-        _callLanguage = callLanguage
         self.onCancel = onCancel
         self.onCreated = onCreated
-        _briefType = State(initialValue: kind)
+        self.asksConsentAtOnce = asksConsentAtOnce
+        _form = State(initialValue: BriefForm(kind: kind, prefilled: prefilled))
+        _language = State(initialValue: callLanguage)
     }
 
-    private var isCall: Bool { briefType == .call }
+    // MARK: - What the form says about itself
+
+    private var isCall: Bool { form.kind == .call }
+
+    /// The number as the server wants it: international, digits only.
+    private var number: String { PhoneNumber.international(form.words.phone) }
 
     /// The server acts this call out: nobody is rung, whatever it does with
     /// other numbers.
-    private var isPractice: Bool { isCall && model.server.isPractice(normalizedPhone) }
+    private var isPractice: Bool { isCall && model.server.isPractice(number) }
+
+    /// Somebody's phone will ring.
+    private var isRealCall: Bool {
+        isCall && !isPractice && model.server.isConnected && !model.server.isSimulated
+    }
 
     /// A letter, message or form is worked on by Claude on the server. Where
     /// the server has no key for it, say so before anything is typed.
     private var writerMissing: Bool {
-        guard briefType == .letter || briefType == .message || briefType == .form else {
+        guard form.kind == .letter || form.kind == .message || form.kind == .form else {
             return false
         }
         guard model.server.isConnected, let session = model.server.session else { return false }
@@ -93,11 +111,8 @@ struct BriefView: View {
     }
 
     /// A real call says at once on whose behalf the AI is calling — never for
-    /// "a client" nobody can name. The name is set once, in Settings.
-    private var nameMissing: Bool {
-        isCall && !isPractice && model.server.isConnected && !model.server.isSimulated
-            && Self.cleanName(userName) == nil
-    }
+    /// "a client" nobody can name.
+    private var nameMissing: Bool { isRealCall && Self.cleanName(userName) == nil }
 
     /// Why nothing of this kind can be asked for at the moment, whatever is
     /// typed: this month's share of the server for everybody is used up, or it
@@ -107,13 +122,15 @@ struct BriefView: View {
         if isCall, !session.ready {
             return (
                 L("Yaver cannot place calls right now."),
-                L("Letters, messages and forms work as usual. Try calling again later.")
+                session.reports == "claude"
+                    ? L("Letters, messages and forms work as usual. Try calling again later.")
+                    : L("Try again later.")
             )
         }
         guard let usage = session.usage else { return nil }
         let count: ServerUsage.Count
         let title: String
-        switch briefType {
+        switch form.kind {
         case .call:
             (count, title) = (usage.calls, L("Your calls for this month are used up."))
         case .letter, .message, .form:
@@ -121,9 +138,45 @@ struct BriefView: View {
         case .followup, .reminder:
             return nil
         }
-        guard count.isUsedUp else { return nil }
-        let day = usage.resetDate.map(DateFormatting.day)
-        return (title, day.map { Lf("It goes on again on %@.", $0) } ?? "")
+        if count.isUsedUp {
+            return (
+                title,
+                usage.resetDate.map { Lf("It goes on again on %@.", DateFormatting.day($0)) } ?? ""
+            )
+        }
+        // The share all users have together, which they may use up before
+        // this one user has had theirs.
+        guard let ends = count.pauseEnds, ends > Date() else { return nil }
+        return (
+            L("Used up for now"),
+            Lf(
+                "Yaver has reached the limit for all its users together. It goes on again on %@.",
+                DateFormatting.day(ends)
+            )
+        )
+    }
+
+    /// It is night where the call would go. Nothing is refused for that yet:
+    /// what is written now can be sent in the morning.
+    private var night: (title: String, message: String)? {
+        guard isRealCall, pause == nil, let session = model.server.session,
+              let hours = session.callingHours, session.opensAgain(for: number) != nil
+        else { return nil }
+        let open = Lf(
+            "Yaver calls between %1$@ and %2$@, by the time of the country called.",
+            DateFormatting.hour(hours.from), DateFormatting.hour(hours.until)
+        )
+        return (
+            L("No calls at this hour"),
+            form.staysUntilSent
+                ? open + " " + L("You can already write your request: it stays here until you send it.")
+                : open
+        )
+    }
+
+    /// A call that cannot be placed now may have been meant for an emergency.
+    private var emergencyHint: String {
+        Lf("In an emergency, call %@ yourself.", Emergency.number)
     }
 
     /// How much of the month is left, while there is something left.
@@ -131,7 +184,7 @@ struct BriefView: View {
         guard !isPractice, pause == nil, model.server.isConnected, let usage = model.server.session?.usage else {
             return nil
         }
-        switch briefType {
+        switch form.kind {
         case .call:
             return Lf("%1$d of %2$d calls used this month", usage.calls.used, usage.calls.limit)
         case .letter, .message, .form:
@@ -141,81 +194,57 @@ struct BriefView: View {
         }
     }
 
-    private var canSubmit: Bool {
-        guard !isSubmitting, !isReadingDocument, !writerMissing, !nameMissing, pause == nil,
-              goal.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
-        else {
-            return false
-        }
-        guard isCall else { return true }
-        guard phoneProblem == nil else { return false }
-        return normalizedPhone.hasPrefix("+") && normalizedPhone.count >= 8
-    }
-
-    /// The number as the server wants it: international, digits only.
-    /// "+49 (0)30 123 45 67" and "0049 30 1234567" are both +49301234567.
-    private var normalizedPhone: String {
-        // The "(0)" some people write after the country code is not dialled.
-        let cleaned = phone.replacingOccurrences(of: "(0)", with: "")
-        var digits = cleaned.filter { ($0.isASCII && $0.isNumber) || $0 == "+" }
-        if digits.hasPrefix("00") { digits = "+" + digits.dropFirst(2) }
-        // "+49 0151 …": the 0 a number starts with inside the country is
-        // dropped once the country code stands in front. (Not everywhere —
-        // Italy keeps it — so only for the countries where that is the rule.)
-        for code in Self.trunkZeroCodes where digits.hasPrefix(code + "0") {
-            digits = code + digits.dropFirst(code.count + 1)
-            break
-        }
-        return digits
-    }
-
-    private static let trunkZeroCodes = ["+49", "+90", "+44", "+43", "+41", "+31", "+33", "+32"]
-
-    /// The international prefixes of the countries a number is most likely
-    /// meant for, by the region the iPhone is set to.
-    private static let callingCodes = [
-        "DE": "49", "TR": "90", "AT": "43", "CH": "41", "GB": "44", "NL": "31",
-        "FR": "33", "BE": "32", "US": "1", "CA": "1",
-    ]
-
-    /// A number typed the way it is dialled inside a country ("0151 2345678"),
-    /// with the country the iPhone is set to put in front. The country a
-    /// number belongs to is not ours to assume — so this is offered for one
-    /// tap, not applied.
-    private var suggestedPhone: String? {
-        let digits = normalizedPhone
-        guard isCall, !digits.hasPrefix("+"), !digits.contains("+"),
-              let region = Locale.current.region?.identifier,
-              let code = Self.callingCodes[region]
-        else { return nil }
-        let national: Substring
-        if code == "1" {
-            guard digits.count == 10 else { return nil }
-            national = digits[...]
-        } else {
-            guard digits.hasPrefix("0"), digits.count >= 7 else { return nil }
-            national = digits.dropFirst()
-        }
-        let candidate = "+" + code + national
-        let allowed = model.server.session?.allowedCountryPrefixes ?? []
-        guard allowed.isEmpty || allowed.contains(where: { candidate.hasPrefix($0) }) else {
-            return nil
-        }
-        return candidate
-    }
+    /// 112 and the like, typed as the number to call.
+    private var emergencyNumber: String? { isCall ? Emergency.typed(number) : nil }
 
     /// Why the number cannot be called, if the server would refuse it.
     private var phoneProblem: String? {
-        guard isCall, !isPractice, !phone.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        guard normalizedPhone.hasPrefix("+") else {
+        guard isCall, !isPractice, emergencyNumber == nil,
+              !form.words.phone.trimmingCharacters(in: .whitespaces).isEmpty
+        else { return nil }
+        guard number.hasPrefix("+") else {
             return L("Write the number with its country code in place of the first 0 — for example +49 for Germany or +90 for Türkiye.")
         }
         let allowed = model.server.session?.allowedCountryPrefixes ?? []
-        if !allowed.isEmpty, !allowed.contains(where: { normalizedPhone.hasPrefix($0) }) {
+        if !allowed.isEmpty, !allowed.contains(where: { number.hasPrefix($0) }) {
             return Lf("Yaver only calls numbers starting with %@.", allowed.joined(separator: ", "))
         }
-        return nil
+        return PhoneNumber.isTooLong(number) ? L("This number has too many digits.") : nil
     }
+
+    private var suggestedNumber: String? {
+        guard isCall, emergencyNumber == nil else { return nil }
+        return PhoneNumber.suggestion(
+            for: number, region: Locale.current.region?.identifier,
+            allowed: model.server.session?.allowedCountryPrefixes ?? []
+        )
+    }
+
+    /// What the form still lacks, in the order of its fields.
+    private var missing: String? {
+        if form.words.goal.trimmingCharacters(in: .whitespacesAndNewlines).count < 4 {
+            return L("Write what Yaver should do.")
+        }
+        guard isCall else { return nil }
+        if form.words.phone.trimmingCharacters(in: .whitespaces).isEmpty {
+            return L("Add the number to call.")
+        }
+        if phoneProblem == nil, !PhoneNumber.isComplete(number) {
+            return L("The number is not complete yet.")
+        }
+        return nameMissing ? L("Add your name.") : nil
+    }
+
+    /// Something else on the screen says already why nothing can be sent.
+    private var isExplained: Bool {
+        pause != nil || writerMissing || emergencyNumber != nil || phoneProblem != nil
+    }
+
+    private var canSubmit: Bool {
+        !isSubmitting && !isReadingDocument && !isExplained && missing == nil
+    }
+
+    // MARK: - The screen
 
     var body: some View {
         VStack(spacing: 0) {
@@ -230,71 +259,32 @@ struct BriefView: View {
             }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    typeField
-                    if let pause {
-                        Notice(title: pause.title, message: pause.message, tone: .accent)
-                    }
-                    if writerMissing {
-                        Notice(
-                            title: CallProblem.reportsOff.title,
-                            message: CallProblem.reportsOff.explanation(
-                                forEverybody: model.server.isForEverybody
-                            ),
-                            tone: .accent
-                        )
-                    }
-                    goalField
-                    if isCall {
-                        phoneField
-                    }
-                    if nameMissing {
-                        Notice(
-                            title: L("Your name is missing."),
-                            message: L("Yaver says at the start of every real call on whose behalf it is calling. Add your name in Settings, then come back."),
-                            tone: .accent
-                        )
-                    }
-                    if briefType == .followup {
-                        dueField
-                    } else {
-                        callLanguageField
-                    }
-                    if briefType.takesDocument {
-                        documentButton
-                    }
-                    if isCall, model.server.isConnected, model.server.isSimulated {
-                        Notice(
-                            title: L("Calls are simulated"),
-                            message: model.server.isForEverybody
-                                ? L("No real phone call is made for now. You can try everything.")
-                                : L("Your server is not connected to a phone service yet, so this call will be acted out, not placed.")
-                        )
-                    }
-                    if isPractice, !model.server.isSimulated {
-                        Notice(
-                            title: L("Practice call"),
-                            message: L("Nobody is rung: Yaver acts out an example, so that you can see how a call goes. It does not count as one of your calls.")
-                        )
-                    }
-                    exampleButton
-                    disclosureNote
-                }
-                .padding(.horizontal, Modernist.gutter)
-                .padding(.top, 16)
-                .padding(.bottom, 20)
+                fields
+                    // What is being sent is what is on the screen.
+                    .disabled(isSubmitting)
+                    .padding(.horizontal, Modernist.gutter)
+                    .padding(.top, 16)
+                    .padding(.bottom, 20)
             }
             .scrollDismissesKeyboard(.interactively)
 
-            FooterBar {
-                Button(action: submit) {
-                    ButtonLabel(title: submitLabel, icon: submitIcon)
-                }
-                .buttonStyle(
-                    ModernistButtonStyle(variant: .primary, block: true, height: 56, fontSize: 16)
-                )
-                .disabled(!canSubmit)
-            }
+            FooterBar { footer }
+        }
+        .onAppear {
+            form.open()
+        }
+        // Once the typing rests, and whenever the form is left: iOS may end
+        // the app without another word.
+        .task(id: form.words) {
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { form.keep() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { form.keep() }
+        }
+        .onDisappear { form.keep() }
+        .onChange(of: nameMissing, initial: true) { _, isMissing in
+            if isMissing { asksName = true }
         }
         .fullScreenCover(isPresented: $showingCamera) {
             // Reading the text takes a few seconds after the camera has gone:
@@ -304,10 +294,7 @@ struct BriefView: View {
                     isReadingDocument = true
                     documentUnreadable = false
                 },
-                onFinish: { text in
-                    isReadingDocument = false
-                    keepDocument(text)
-                }
+                onFinish: { text in Task { await take(text) } }
             )
             .ignoresSafeArea()
         }
@@ -328,24 +315,24 @@ struct BriefView: View {
             documentUnreadable = false
             Task {
                 let text = await DocumentText.recognize(in: item)
-                keepDocument(text)
                 photoItem = nil
-                isReadingDocument = false
+                await take(text)
             }
         }
-        .alert(
-            isEmergency ? L("Call for help yourself") : L("Could not send the task"),
-            isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )
-        ) {
-            if isEmergency {
-                Button(Lf("Call %@", Emergency.number)) { openURL(Emergency.url) }
+        .alert(refusal?.title ?? "", isPresented: $showsRefusal, presenting: refusal) { refusal in
+            if refusal.offersEmergencyCall {
+                Button(Lf("Call %@", Emergency.number)) { openURL(Emergency.url(Emergency.number)) }
             }
-            Button(L("OK"), role: .cancel) { errorMessage = nil }
-        } message: {
-            Text(errorMessage ?? "")
+            Button(L("OK"), role: .cancel) {}
+        } message: { refusal in
+            Text(refusal.message)
+        }
+        .alert(L("Another page?"), isPresented: $asksAboutPage, presenting: secondPage) { page in
+            Button(L("Add this page")) { form.words.documentText += "\n\n" + page }
+            Button(L("Replace")) { form.words.documentText = page }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(L("Yaver has already read a document for this task. Add this page to it, or replace it?"))
         }
         .alert(L("Saved, but it will not ring"), isPresented: $notificationsOff) {
             Button(L("OK")) {
@@ -356,13 +343,72 @@ struct BriefView: View {
         }
     }
 
+    private var fields: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            typeField
+            if let pause {
+                Notice(title: pause.title, message: withEmergencyHint(pause.message), tone: .accent)
+            }
+            if let night {
+                Notice(title: night.title, message: withEmergencyHint(night.message))
+            }
+            if writerMissing {
+                Notice(
+                    title: CallProblem.reportsOff.title,
+                    message: CallProblem.reportsOff.explanation(
+                        forEverybody: model.server.isForEverybody
+                    ),
+                    tone: .accent
+                )
+            }
+            if form.isFromEarlier { earlierNote }
+            goalField
+            if isCall { phoneField }
+            if isCall, asksName, !isPractice { nameField }
+            if form.kind == .followup { dueField } else { languageField }
+            if form.kind.takesDocument { documentField }
+            if isCall, model.server.isConnected, model.server.isSimulated {
+                Notice(
+                    title: L("Calls are simulated"),
+                    message: model.server.isForEverybody
+                        ? L("No real phone call is made for now. You can try everything.")
+                        : L("Your server is not connected to a phone service yet, so this call will be acted out, not placed.")
+                )
+            }
+            if isPractice, !model.server.isSimulated {
+                Notice(
+                    title: L("Practice call"),
+                    message: L("Nobody is rung: Yaver acts out an example, so that you can see how a call goes. It does not count as one of your calls.")
+                )
+            }
+            exampleButton
+            smallPrint
+        }
+    }
+
+    private func withEmergencyHint(_ message: String) -> String {
+        guard isCall else { return message }
+        return [message, emergencyHint].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     // MARK: - Fields
+
+    /// A small action beside a field, set as text.
+    private static let link = ModernistButtonStyle(
+        variant: .ghost, fontSize: 14, horizontalPadding: 0, verticalPadding: 8, hitSlop: 6
+    )
+
+    private func hint(_ text: String, ink: Color = Modernist.Neutral.s700) -> some View {
+        Text(text)
+            .typeStyle(.captionSmall)
+            .foregroundStyle(ink)
+    }
 
     private var typeField: some View {
         Field(label: L("Type")) {
             SegmentedControl(
                 values: TaskKind.briefable,
-                selection: $briefType,
+                selection: Binding(get: { form.kind }, set: { form.change(to: $0) }),
                 padding: EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8)
             ) { kind, _ in
                 VStack(alignment: .leading, spacing: 10) {
@@ -370,9 +416,30 @@ struct BriefView: View {
                     Text(kind.briefLabel)
                         .typeStyle(TypeStyle(size: 11, weight: .regular, lineHeight: 1.15))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.6)
                 }
             }
+        }
+    }
+
+    private var earlierNote: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L("You wrote this earlier and have not sent it yet."))
+                .typeStyle(.smallTight)
+                .foregroundStyle(Modernist.Neutral.s800)
+            Button(L("Empty the form")) { form.empty() }
+                .buttonStyle(Self.link)
+        }
+    }
+
+    /// What somebody might write here, for each kind of task.
+    private var goalExample: String {
+        switch form.kind {
+        case .call: return BriefForm.example.goal
+        case .letter: return L("What does this letter want from me, and by when?")
+        case .message: return L("Write to my landlord: the heating in the bathroom is broken.")
+        case .form: return L("Fill in this form for me. I moved here on 1 March.")
+        case .followup, .reminder: return L("Send the form back to the health insurance.")
         }
     }
 
@@ -380,15 +447,16 @@ struct BriefView: View {
         Field(label: L("What should Yaver do?")) {
             VStack(alignment: .leading, spacing: 6) {
                 DSTextEditor(
-                    placeholder: Lf("e.g. %@", Self.exampleGoal),
-                    text: $goal,
+                    placeholder: Lf("e.g. %@", goalExample),
+                    text: $form.words.goal,
                     minHeight: 128,
                     fontSize: 16
                 )
+                if form.words.goal.count > Self.goalLimit {
+                    hint(Lf("Only the first %d characters are sent.", Self.goalLimit), ink: Modernist.Accent.s700)
+                }
                 if isCall {
-                    Text(L("Write only what the other side needs to know."))
-                        .typeStyle(.captionSmall)
-                        .foregroundStyle(Modernist.Neutral.s700)
+                    hint(L("Write only what the other side needs to know."))
                 }
             }
         }
@@ -398,8 +466,8 @@ struct BriefView: View {
         VStack(alignment: .leading, spacing: 6) {
             Field(label: L("Who to call")) {
                 DSTextField(
-                    placeholder: Self.examplePhone,
-                    text: $phone,
+                    placeholder: BriefForm.example.phone,
+                    text: $form.words.phone,
                     minHeight: 48,
                     fontSize: 17,
                     tabularNumbers: true,
@@ -408,34 +476,54 @@ struct BriefView: View {
                 )
             }
             if let phoneProblem {
-                Text(phoneProblem)
-                    .typeStyle(.captionSmall)
-                    .foregroundStyle(Modernist.Accent.s700)
+                hint(phoneProblem, ink: Modernist.Accent.s700)
             }
-            if let suggestedPhone {
+            if let suggestedNumber {
                 Button {
-                    phone = suggestedPhone
+                    form.words.phone = suggestedNumber
                 } label: {
-                    HStack(spacing: 6) {
-                        Text(Lf("Use %@", suggestedPhone))
-                        Icon(glyph: .arrowRight, size: 14)
-                    }
+                    ButtonLabel(title: Lf("Use %@", suggestedNumber), icon: .arrowRight, iconSize: 14, gap: 6)
+                }
+                .buttonStyle(Self.link)
+            }
+            if let emergencyNumber {
+                Notice(
+                    title: L("This is an emergency number."),
+                    message: L("Yaver does not make emergency calls: call it yourself."),
+                    tone: .accent
+                )
+                Button {
+                    openURL(Emergency.url(emergencyNumber))
+                } label: {
+                    ButtonLabel(title: Lf("Call %@", emergencyNumber), icon: .phone, iconSize: 16)
                 }
                 .buttonStyle(
-                    ModernistButtonStyle(
-                        variant: .ghost, fontSize: 14, horizontalPadding: 0, verticalPadding: 8,
-                        hitSlop: 6
-                    )
+                    ModernistButtonStyle(variant: .secondary, block: true, height: 48, fontSize: 15)
                 )
             }
         }
     }
 
-    private var callLanguageField: some View {
+    private var nameField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Field(label: L("Your name")) {
+                DSTextField(
+                    placeholder: "",
+                    text: $userName,
+                    minHeight: 48,
+                    fontSize: 17,
+                    textContentType: .name
+                )
+            }
+            hint(L("Yaver says at the start of every real call on whose behalf it is calling."))
+        }
+    }
+
+    private var languageField: some View {
         Field(label: isCall ? L("Call language") : L("Language to write in")) {
             SegmentedControl(
                 values: Language.allCases,
-                selection: $callLanguage,
+                selection: $language,
                 padding: EdgeInsets(top: 11, leading: 12, bottom: 11, trailing: 12)
             ) { language, _ in
                 Text(language.displayName)
@@ -461,8 +549,10 @@ struct BriefView: View {
         }
     }
 
+    // MARK: - The document
+
     /// Photographs the letter or form and keeps only the text it reads.
-    private var documentButton: some View {
+    private var documentField: some View {
         VStack(alignment: .leading, spacing: Modernist.Space.s2) {
             Button {
                 if DocumentCamera.isSupported { showingCamera = true } else { showingPhotoPicker = true }
@@ -475,79 +565,153 @@ struct BriefView: View {
             .disabled(isReadingDocument)
 
             if documentUnreadable {
-                Text(L("No text could be read from the photo. Try again, flat and in good light."))
-                    .typeStyle(.captionSmall)
-                    .foregroundStyle(Modernist.Accent.s700)
-            } else if !documentText.isEmpty {
-                Text(L("Only the text is sent — the photograph stays on your phone."))
-                    .typeStyle(.captionSmall)
-                    .foregroundStyle(Modernist.Neutral.s700)
+                hint(
+                    L("No text could be read from the photo. Try again, flat and in good light."),
+                    ink: Modernist.Accent.s700
+                )
+            } else if !form.words.documentText.isEmpty {
+                if form.words.documentText.count > Self.documentLimit {
+                    hint(
+                        Lf("Only the first %d characters are sent.", Self.documentLimit),
+                        ink: Modernist.Accent.s700
+                    )
+                }
+                hint(L("Only the text is sent — the photograph stays on your phone."))
+            } else if DocumentCamera.isSupported {
+                hint(L("Several pages? Photograph them one after the other, then tap Save."))
             }
-        }
-    }
-
-    /// Takes the text read from a photo — or says that there was none, rather
-    /// than leaving the screen looking as if nothing had happened.
-    private func keepDocument(_ text: String) {
-        if text.isEmpty {
-            documentUnreadable = true
-        } else {
-            documentText = text
-            documentUnreadable = false
         }
     }
 
     private var documentButtonTitle: String {
         if isReadingDocument { return L("Reading the document…") }
-        return documentText.isEmpty
+        return form.words.documentText.isEmpty
             ? L("Add a photo of the document")
-            : Lf("Document read · %d characters", documentText.count)
+            : Lf("Document read · %d characters", form.words.documentText.count)
     }
+
+    /// Takes the text read from a photo — or says that there was none, rather
+    /// than leaving the screen looking as if nothing had happened.
+    private func take(_ text: String) async {
+        defer { isReadingDocument = false }
+        guard !text.isEmpty else {
+            documentUnreadable = true
+            return
+        }
+        guard form.words.documentText.isEmpty else {
+            // A question cannot come up while the camera is still leaving.
+            var tries = 0
+            while showingCamera || showingPhotoPicker, tries < 30 {
+                try? await Task.sleep(for: .milliseconds(100))
+                tries += 1
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+            secondPage = text
+            asksAboutPage = true
+            return
+        }
+        form.words.documentText = text
+        // Most people who photograph a letter want to know what it says.
+        if form.kind == .letter,
+           form.words.goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            form.words.goal = L("Explain this letter to me.")
+        }
+    }
+
+    // MARK: - The example
 
     /// Calls are real here, but there is one that rings nobody.
     private var offersPractice: Bool {
         !model.server.isSimulated && model.server.session?.practiceNumber != nil
     }
 
+    @ViewBuilder
     private var exampleButton: some View {
-        Button {
-            briefType = .call
-            goal = Self.exampleGoal
-            // The example goes to a number nobody has: the server acts the
-            // call out. One that does not know that number, and places real
-            // calls, would dial it: then it is left for the user to type.
-            let simulated = model.server.session?.simulated ?? model.server.health?.simulated ?? false
-            phone = simulated || model.server.session?.practiceNumber != nil ? Self.examplePhone : ""
-        } label: {
-            Text(offersPractice ? L("Try a practice call") : L("Use an example brief"))
+        if form.hasOwnWords || !form.showsExample {
+            Button {
+                if form.hasOwnWords { form.backToOwnWords() } else { showExample() }
+            } label: {
+                Text(
+                    form.hasOwnWords
+                        ? L("Back to my text")
+                        : offersPractice ? L("Try a practice call") : L("Use an example brief")
+                )
+            }
+            .buttonStyle(ModernistButtonStyle(variant: .ghost))
+            .padding(.top, -8)
+            .padding(.leading, -4)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(ModernistButtonStyle(variant: .ghost))
-        .padding(.top, -8)
-        .padding(.leading, -4)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var disclosureNote: some View {
+    private func showExample() {
+        // The example goes to a number nobody has: the server acts the call
+        // out. One that does not know that number, and places real calls,
+        // would dial it: then it is left for the user to type.
+        let simulated = model.server.session?.simulated ?? model.server.health?.simulated ?? false
+        form.showExample(withNumber: simulated || model.server.session?.practiceNumber != nil)
+    }
+
+    // MARK: - The small print
+
+    /// How long a call may take. Whoever expects a long one should know.
+    private var callLimit: String? {
+        guard isRealCall, let minutes = model.server.session?.maxCallMinutes, minutes >= 1 else {
+            return nil
+        }
+        return Lf("A call lasts at most %d minutes.", Int(minutes))
+    }
+
+    private var smallPrint: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Rule()
-                .padding(.bottom, 12)
-            Text(
-                L("Yaver says at once that it is an AI calling on your behalf. This disclosure is required by law and cannot be turned off.")
-            )
-            .typeStyle(.smallTight)
-            .foregroundStyle(Modernist.Neutral.s700)
-            if let usageLine {
-                Text(usageLine)
+            if isCall || usageLine != nil {
+                Rule()
+                    .padding(.bottom, 12)
+            }
+            if isCall {
+                Text(
+                    L("Yaver says at once that it is an AI calling on your behalf. This disclosure is required by law and cannot be turned off.")
+                )
+                .typeStyle(.smallTight)
+                .foregroundStyle(Modernist.Neutral.s700)
+                .padding(.bottom, 10)
+            }
+            ForEach([callLimit, usageLine].compactMap { $0 }, id: \.self) { line in
+                Text(line)
                     .typeStyle(TypeStyle(size: 13, weight: .regular, lineHeight: 1.4, tabularNumbers: true))
                     .foregroundStyle(Modernist.Neutral.s700)
-                    .padding(.top, 10)
             }
         }
     }
 
-    // MARK: - Submitting
+    // MARK: - Sending
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: Modernist.Space.s2) {
+            if let missing, !isExplained {
+                Text(missing)
+                    .typeStyle(.smallTight)
+                    .foregroundStyle(Modernist.Neutral.s700)
+                    // The button says it to whoever cannot see it.
+                    .accessibilityHidden(true)
+            }
+            Button(action: submit) {
+                ButtonLabel(title: submitLabel, icon: isSubmitting ? nil : submitIcon)
+            }
+            .buttonStyle(
+                ModernistButtonStyle(variant: .primary, block: true, height: 56, fontSize: 16)
+            )
+            .disabled(!canSubmit)
+            .accessibilityHint(isExplained ? "" : missing ?? "")
+        }
+    }
 
     private var submitLabel: String {
+        if isSubmitting {
+            // With a server for everybody, Claude reads a request before
+            // anybody's phone rings. That takes a few seconds.
+            return isRealCall && model.server.isForEverybody ? L("Checking your request…") : L("Sending…")
+        }
         if isPractice, !model.server.isSimulated { return L("Start the practice call") }
         return isCall ? L("Place the call") : L("Send to Yaver")
     }
@@ -556,44 +720,55 @@ struct BriefView: View {
     /// arrow; a message or follow-up submits with the label alone.
     private var submitIcon: Lucide? {
         if isCall { return .phone }
-        return briefType.takesDocument ? .arrowRight : nil
+        return form.kind.takesDocument ? .arrowRight : nil
+    }
+
+    private var request: NewTaskRequest {
+        let kind = form.kind
+        return NewTaskRequest(
+            kind: kind,
+            goal: String(
+                form.words.goal.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.goalLimit)
+            ),
+            phoneNumber: isCall ? number : nil,
+            // For a call this is the language spoken; for a letter or a
+            // message it is the language the other side reads.
+            language: language,
+            summaryLanguage: reportLanguage,
+            userName: Self.cleanName(userName),
+            // Only the kinds that work from a document take one along; a scan
+            // made before the type was changed stays behind.
+            documentText: kind.takesDocument && !form.words.documentText.isEmpty
+                ? String(form.words.documentText.prefix(Self.documentLimit))
+                : nil,
+            todoWhen: kind == .followup ? DateFormatting.due(dueDate) : nil,
+            dueAt: kind == .followup ? dueDate.ISO8601Format() : nil
+        )
     }
 
     private func submit() {
         guard canSubmit else { return }
+        if form.kind == .followup, dueDate <= Date() {
+            refuse(
+                Refusal(
+                    title: L("Could not send the task"),
+                    message: L("The time you chose is already over. Choose a later one.")
+                )
+            )
+            return
+        }
+        let request = request
         isSubmitting = true
         Task {
             defer { isSubmitting = false }
             do {
-                let missing = try await model.consentMissing(
-                    for: briefType, to: isCall ? normalizedPhone : nil
-                )
+                let missing = try await model.consentMissing(for: request.kind, to: request.phoneNumber)
                 guard missing.isEmpty else {
                     consentAsked = missing
                     return
                 }
-                let created = try await model.create(
-                    NewTaskRequest(
-                        kind: briefType,
-                        goal: String(
-                            goal.trimmingCharacters(in: .whitespacesAndNewlines)
-                                .prefix(Self.goalLimit)
-                        ),
-                        phoneNumber: isCall ? normalizedPhone : nil,
-                        // For a call this is the language spoken; for a letter
-                        // or a message it is the language the other side reads.
-                        language: callLanguage,
-                        summaryLanguage: reportLanguage,
-                        userName: Self.cleanName(userName),
-                        // Only the kinds that work from a document take one
-                        // along; a scan made before the type was changed stays behind.
-                        documentText: briefType.takesDocument && !documentText.isEmpty
-                            ? String(documentText.prefix(Self.documentLimit))
-                            : nil,
-                        todoWhen: briefType == .followup ? DateFormatting.due(dueDate) : nil,
-                        dueAt: briefType == .followup ? dueDate.ISO8601Format() : nil
-                    )
-                )
+                let created = try await model.create(request)
+                form.sent()
                 if created.kind == .followup {
                     let scheduled = await Reminders.schedule(
                         id: created.id, text: created.goal, at: dueDate
@@ -606,10 +781,27 @@ struct BriefView: View {
                     }
                 }
                 onCreated(created)
+            } catch is CancellationError {
+                // The form is gone, and nobody is waiting for an answer.
             } catch {
-                isEmergency = (error as? APIError)?.isEmergency == true
-                errorMessage = error.localizedDescription
+                let problem = error as? APIError
+                let isEmergency = problem?.isEmergency == true
+                let isNotNow = isRealCall && problem?.isNotNow == true
+                refuse(
+                    Refusal(
+                        title: isEmergency ? L("Call for help yourself") : L("Could not send the task"),
+                        message: isNotNow
+                            ? error.localizedDescription + " " + emergencyHint
+                            : error.localizedDescription,
+                        offersEmergencyCall: isEmergency || isNotNow
+                    )
+                )
             }
         }
+    }
+
+    private func refuse(_ reason: Refusal) {
+        refusal = reason
+        showsRefusal = true
     }
 }

@@ -17,12 +17,17 @@ struct NotConnected: LocalizedError {
 final class SecretaryViewModel {
     private(set) var tasks: [SecretaryTask] = []
     var isLoading = false
+    /// The server has said which tasks there are. Until then an empty list
+    /// means that nobody knows yet, not that there is nothing.
+    private(set) var hasLoaded: Bool
     /// The last thing that went wrong, in words for the user. Cleared by the
     /// next thing that works.
     var errorMessage: String?
 
     let server: ServerStore
     private var pollTask: Task<Void, Never>?
+    /// When the whole list was last asked for.
+    private var listedAt = Date.distantPast
     /// Set when the screens are fed from fixtures and nothing may touch the network.
     private let isStaged: Bool
     /// Handed-back tasks whose report the user has opened. Kept on the phone:
@@ -31,6 +36,29 @@ final class SecretaryViewModel {
     /// Tasks the user has just deleted. A list that was asked for before that
     /// can still arrive afterwards, and must not bring them back.
     private var deletedTaskIDs: Set<String> = []
+
+    /// A request that went out without anybody knowing whether it arrived.
+    private struct OpenRequest {
+        let request: NewTaskRequest
+        /// The tasks there were before it was sent for the first time.
+        var known: Set<String>
+        let sentAt = Date()
+        /// The same words a day later are a new request.
+        var isRecent: Bool { Date().timeIntervalSince(sentAt) < 24 * 3600 }
+
+        /// Whether this is the task it made on the server: the same kind,
+        /// wording and number, and new since then. (The two clocks may differ.)
+        func made(_ task: SecretaryTask) -> Bool {
+            !known.contains(task.id)
+                && task.kind == request.kind
+                && task.goal.trimmingCharacters(in: .whitespacesAndNewlines)
+                    == request.goal.trimmingCharacters(in: .whitespacesAndNewlines)
+                && task.phoneNumber == request.phoneNumber
+                && (task.createdDate.map { $0 > sentAt.addingTimeInterval(-300) } ?? false)
+        }
+    }
+
+    private var openRequest: OpenRequest?
 
     private static let seenKey = "yaver.seenTasks"
 
@@ -50,6 +78,7 @@ final class SecretaryViewModel {
     init(server: ServerStore? = nil, staged tasks: [SecretaryTask]? = nil) {
         self.server = server ?? .shared
         isStaged = tasks != nil
+        hasLoaded = tasks != nil
         self.tasks = tasks ?? []
         seenTaskIDs = tasks == nil
             ? Set(UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? [])
@@ -97,6 +126,8 @@ final class SecretaryViewModel {
     /// Every list that comes from the server goes through here.
     private func show(_ fresh: [SecretaryTask]) {
         tasks = fresh.filter { !deletedTaskIDs.contains($0.id) }
+        hasLoaded = true
+        listedAt = Date()
     }
 
     // MARK: - Loading
@@ -126,6 +157,8 @@ final class SecretaryViewModel {
     /// computer may simply have a new address — and say what is wrong if it
     /// cannot be found.
     private func handle(_ error: Error) async {
+        // The screen that asked was left meanwhile. Nothing is wrong.
+        if error is CancellationError { return }
         guard let apiError = error as? APIError else {
             errorMessage = error.localizedDescription
             return
@@ -156,40 +189,66 @@ final class SecretaryViewModel {
         return AIConsent.missing(for: kind, server: server)
     }
 
+    /// Sends a task to the server — once, also when the answer gets lost.
+    ///
+    /// - Parameter earlier: the task this one repeats, if the user asked for
+    ///   exactly that. It is then not taken for the new one.
     @discardableResult
-    func create(_ request: NewTaskRequest) async throws -> SecretaryTask {
+    func create(
+        _ request: NewTaskRequest, repeating earlier: SecretaryTask? = nil
+    ) async throws -> SecretaryTask {
         if !server.isConnected { _ = await server.connect() }
-        let known = Set(tasks.map(\.id))
-        let task: SecretaryTask
+        var open = OpenRequest(request: request, known: Set(tasks.map(\.id)))
+        if let doubtful = openRequest, doubtful.request == request, doubtful.isRecent {
+            // This very request went out before, and nobody knows what became
+            // of it. Ringing somebody twice is worse than a moment's wait: so
+            // look first — and where nobody can look, send nothing.
+            open = doubtful
+            if let earlier { open.known.insert(earlier.id) }
+            if let made = try await taskMade(by: open) { return added(made) }
+        }
+        openRequest = open
         do {
-            task = try await api.createTask(request)
-        } catch let error as APIError where error.isConnectionFailure {
+            return added(try await api.createTask(request))
+        } catch where error is CancellationError || (error as? APIError)?.leavesOpen == true {
             // The answer got lost — which does not mean the request did. A
             // call may be ringing by now, and "could not reach the server"
             // would invite a second one. Look before saying so.
-            guard let placed = await taskCreated(by: request, besides: known) else { throw error }
-            task = placed
+            guard let made = try? await taskMade(by: open) else { throw error }
+            return added(made)
+        } catch {
+            openRequest = nil
+            throw error
         }
+    }
+
+    /// The task a request made on the server, if it made one. Throws where the
+    /// server cannot be asked: then nobody knows.
+    private func taskMade(by open: OpenRequest) async throws -> SecretaryTask? {
+        let fresh = try await api.listTasks()
+        show(fresh)
+        return fresh.first(where: open.made)
+    }
+
+    private func added(_ task: SecretaryTask) -> SecretaryTask {
+        openRequest = nil
         tasks.removeAll { $0.id == task.id }
         tasks.insert(task, at: 0)
         managePolling()
         return task
     }
 
-    /// The task a request made on the server, if it made one: the same kind,
-    /// wording and number, new since the request was sent.
-    private func taskCreated(
-        by request: NewTaskRequest, besides known: Set<String>
-    ) async -> SecretaryTask? {
-        guard let fresh = try? await api.listTasks() else { return nil }
-        show(fresh)
-        return fresh.first { task in
-            !known.contains(task.id)
-                && task.kind == request.kind
-                && task.goal.trimmingCharacters(in: .whitespacesAndNewlines)
-                    == request.goal.trimmingCharacters(in: .whitespacesAndNewlines)
-                && task.phoneNumber == request.phoneNumber
-                && (task.createdDate.map { Date().timeIntervalSince($0) < 300 } ?? false)
+    /// Does something on the server — and once more, connected afresh, should
+    /// it turn out not to know this phone any more: it may have been set up
+    /// anew. Every further tap would only get the same refusal.
+    private func reconnecting<Answer>(
+        _ work: @MainActor () async throws -> Answer
+    ) async throws -> Answer {
+        do {
+            return try await work()
+        } catch let error as APIError where error.isAboutTheKey {
+            guard await server.connect() else { throw NotConnected(trouble: server.trouble) }
+            return try await work()
         }
     }
 
@@ -198,7 +257,7 @@ final class SecretaryViewModel {
     @discardableResult
     func endCall(_ task: SecretaryTask) async -> String? {
         do {
-            let ended = try await api.cancelTask(id: task.id)
+            let ended = try await reconnecting { try await api.cancelTask(id: task.id) }
             replace(ended)
             return nil
         } catch {
@@ -228,28 +287,30 @@ final class SecretaryViewModel {
         }
     }
 
-    /// Turns a report's "still to do" line into a reminder of its own, which is
-    /// what the design's *Add reminder* button does.
+    /// Puts a report's "still to do" line on the list, as an entry of its own.
+    /// It has no time and does not ring; for that there is the follow-up.
     /// Returns nil when it is done, or the reason it could not be.
     @discardableResult
     func addReminder(for task: SecretaryTask) async -> String? {
         guard let todo = task.todo, !todo.isEmpty else { return nil }
         do {
-            try await create(
-                NewTaskRequest(
-                    kind: .reminder,
-                    goal: todo,
-                    summaryLanguage: task.summaryLanguage,
-                    todoWhen: task.todoWhen
+            _ = try await reconnecting {
+                try await create(
+                    NewTaskRequest(
+                        kind: .reminder,
+                        goal: todo,
+                        summaryLanguage: task.summaryLanguage,
+                        todoWhen: task.todoWhen
+                    )
                 )
-            )
+            }
             return nil
         } catch {
             return error.localizedDescription
         }
     }
 
-    /// True once a reminder exists for this task's outstanding item.
+    /// True once this task's outstanding item is on the list.
     func hasReminder(for task: SecretaryTask) -> Bool {
         guard let todo = task.todo else { return false }
         return tasks.contains { $0.kind == .reminder && $0.goal == todo }
@@ -262,9 +323,10 @@ final class SecretaryViewModel {
     /// Returns nil when it is done, or the reason it could not be.
     func delete(_ task: SecretaryTask) async -> String? {
         do {
-            try await api.deleteTask(id: task.id)
-        } catch APIError.server(404, _, _, _) {
-            // Already gone. That is what was wanted.
+            try await reconnecting { try await api.deleteTask(id: task.id) }
+        } catch let APIError.server(404, code, _, _) where code == "not_found" || !server.isForEverybody {
+            // Already gone. That is what was wanted. (Only Yaver itself can
+            // say so: a company that hosts a server has a "not found", too.)
         } catch {
             return error.localizedDescription
         }
@@ -280,7 +342,7 @@ final class SecretaryViewModel {
     /// Returns nil when it is done, or the reason it could not be.
     func deleteEverything() async -> String? {
         if !server.isConnected { await server.connect() }
-        guard server.isConnected else {
+        guard server.isConnected || server.isTurnedAwayAsUser else {
             return NotConnected(trouble: server.trouble).localizedDescription
         }
         do {
@@ -293,8 +355,10 @@ final class SecretaryViewModel {
         stopPolling()
         Reminders.cancelAll()
         AIConsent.withdrawAll()
+        Drafts.removeAll()
         deletedTaskIDs.formUnion(tasks.map(\.id))
         tasks = []
+        openRequest = nil
         seenTaskIDs = []
         UserDefaults.standard.removeObject(forKey: Self.seenKey)
         errorMessage = nil
@@ -399,6 +463,38 @@ final class SecretaryViewModel {
     // live), slowly while only paperwork is in flight, and now and then when
     // the secretary is answering calls and one could come in at any time.
 
+    /// The one task there is something to hear about, if it is just one.
+    private var onlyOneToFollow: SecretaryTask? {
+        let followed = tasks.filter(Self.isFollowed)
+        return followed.count == 1 ? followed[0] : nil
+    }
+
+    /// It is being worked on, or its report is still being written.
+    private static func isFollowed(_ task: SecretaryTask) -> Bool {
+        task.status.isActive || task.isAwaitingReport
+    }
+
+    /// Asks what is new. While a single call goes on, only that call is asked
+    /// about: the list holds every letter and every conversation there is, far
+    /// too much for every second. It comes every twenty seconds all the same —
+    /// another call may have been answered meanwhile — and once when the call
+    /// and its report are done.
+    private func look() async throws {
+        guard let task = onlyOneToFollow, Date().timeIntervalSince(listedAt) < 20 else {
+            return show(try await api.listTasks())
+        }
+        let fresh: SecretaryTask
+        do {
+            fresh = try await api.getTask(id: task.id)
+        } catch APIError.server(404, _, _, _) {
+            return show(try await api.listTasks())
+        }
+        // Deleted while the question was on its way: then it stays deleted.
+        guard let index = tasks.firstIndex(where: { $0.id == fresh.id }) else { return }
+        if tasks[index] != fresh { tasks[index] = fresh }
+        if !Self.isFollowed(fresh) { show(try await api.listTasks()) }
+    }
+
     private var pollInterval: Duration? {
         if hasActiveCall { return .milliseconds(1_200) }
         // The call is over; its report is still being written.
@@ -417,7 +513,7 @@ final class SecretaryViewModel {
                 try? await Task.sleep(for: interval)
                 if Task.isCancelled { break }
                 do {
-                    self.show(try await self.api.listTasks())
+                    try await self.look()
                     self.errorMessage = nil
                     misses = 0
                 } catch {

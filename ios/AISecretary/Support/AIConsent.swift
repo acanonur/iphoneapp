@@ -64,9 +64,9 @@ struct AIService: Hashable, Identifiable {
             // is said is decided by Claude.
             return Lf("Phone calls: %@ (USA) connects the call, turns what is said into text and gives Yaver its voice. It gets the number and hears the conversation. The text of the conversation, your request and your name go to Claude, the AI of Anthropic (USA), which decides what Yaver says.", phoneServiceName)
         case (.writing, false):
-            return L("Reports, letters and messages: your server sends the conversation or the document’s text to Claude, the AI of Anthropic (USA), which writes them.")
+            return L("Reports, letters and messages: your server sends your request, your name, the conversation and the document’s text to Claude, the AI of Anthropic (USA), which writes them.")
         case (.writing, true):
-            return L("Reports, letters and messages: Yaver’s server sends your request, the conversation or the document’s text to Claude, the AI of Anthropic (USA), which checks the request and writes the text.")
+            return L("Reports, letters and messages: Yaver’s server sends your request, your name, the conversation and the document’s text to Claude, the AI of Anthropic (USA), which checks the request and writes the text.")
         }
     }
 

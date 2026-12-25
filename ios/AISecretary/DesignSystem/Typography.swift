@@ -70,11 +70,59 @@ struct TypeStyle {
     }
 }
 
+// MARK: - The text size set on the iPhone
+
+extension TypeStyle {
+    /// The same style at the text size somebody has set on their iPhone. The
+    /// design's own sizes are those of the system's default setting.
+    @MainActor
+    func scaled(for setting: DynamicTypeSize) -> TypeStyle {
+        guard setting != .large else { return self }
+        var style = self
+        style.size = UIFontMetrics(forTextStyle: systemStyle).scaledValue(
+            for: size,
+            compatibleWith: UITraitCollection(
+                preferredContentSizeCategory: UIContentSizeCategory(setting)
+            )
+        )
+        return style
+    }
+
+    /// The system's style of about this size: large text grows less than
+    /// small text does.
+    private var systemStyle: UIFont.TextStyle {
+        switch size {
+        case ..<11.5: return .caption2
+        case ..<12.5: return .caption1
+        case ..<13.5: return .footnote
+        case ..<15.5: return .subheadline
+        case ..<16.5: return .callout
+        case ..<19.5: return .body
+        case ..<21.5: return .title3
+        case ..<27: return .title2
+        case ..<34: return .title1
+        default: return .largeTitle
+        }
+    }
+}
+
+private struct ScaledType: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var setting
+
+    let style: TypeStyle
+
+    func body(content: Content) -> some View {
+        let scaled = style.scaled(for: setting)
+        content
+            .font(scaled.font)
+            .tracking(scaled.tracking * scaled.size)
+            .lineSpacing(scaled.lineSpacing)
+    }
+}
+
 extension View {
     func typeStyle(_ style: TypeStyle) -> some View {
-        self.font(style.font)
-            .tracking(style.tracking * style.size)
-            .lineSpacing(style.lineSpacing)
+        modifier(ScaledType(style: style))
     }
 }
 

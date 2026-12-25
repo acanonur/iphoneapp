@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// What came of a task: the verdict and the summary at the top, the facts in a
 /// four-cell grid, anything still on the user's plate, and the record below.
@@ -9,14 +10,20 @@ struct ReportView: View {
     let taskID: String
     let reportLanguage: Language
     var goHome: () -> Void
-    /// Opens another task — the new call when a failed one is tried again.
+    /// Opens another task — the new one when a failed one is tried again.
     var openTask: (SecretaryTask) -> Void = { _ in }
+    /// Opens the form for a follow-up with this text in it.
+    var openFollowUp: (String) -> Void = { _ in }
 
     @State private var isAddingReminder = false
     @State private var reminderError: String?
+    /// The same question before something goes on the user's list.
+    @State private var listConsentAsked: [AIService]?
+    /// The draft has just been copied.
+    @State private var hasCopied = false
     @State private var isRetrying = false
     @State private var retryError: String?
-    /// The AI services a new call would go to that the user has not allowed yet.
+    /// The AI services a new try would go to that the user has not allowed yet.
     @State private var consentAsked: [AIService]?
     @State private var confirmingDeletion = false
     @State private var isDeleting = false
@@ -113,7 +120,7 @@ struct ReportView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Kicker(
-                    text: "\(task.kindLabel) · \(task.status.label) · \(task.whenLabel)",
+                    text: "\(task.kindLabel) · \(task.statusLabel) · \(task.whenLabel)",
                     tabularNumbers: true
                 )
                 .padding(.bottom, 12)
@@ -179,7 +186,7 @@ struct ReportView: View {
         if let problem = task.problem {
             return problem.explanation(forEverybody: model.server.isForEverybody)
         }
-        if task.status == .failed {
+        if task.status == .failed, task.kind == .call {
             return L("The call could not be completed. Nothing was agreed.")
         }
         if task.status.isActive { return L("Yaver is still working on this.") }
@@ -237,7 +244,7 @@ struct ReportView: View {
                     TypeStyle(size: 15, weight: .regular, lineHeight: 1.3, tabularNumbers: tabular)
                 )
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12)
@@ -271,34 +278,41 @@ struct ReportView: View {
     // MARK: - Trying again
 
     /// A call the secretary placed that did not get through — and that the
-    /// user did not end themselves — is worth another go.
+    /// user did not end themselves — is worth another go. So is a letter, a
+    /// message or a form that could not be written.
     private func canRetry(_ task: SecretaryTask) -> Bool {
-        task.kind == .call && !task.isInbound && task.status == .failed
-            && task.problem != .cancelled && task.phoneNumber != nil
+        guard task.status == .failed, !task.isInbound else { return false }
+        switch task.kind {
+        case .call: return task.problem != .cancelled && task.phoneNumber != nil
+        case .letter, .message, .form: return true
+        case .followup, .reminder: return false
+        }
     }
 
-    /// Places the same call once more — after asking, if this server would
+    /// Asks for the same once more — after a question, if this server would
     /// now send it to an AI service the user has not allowed.
-    private func callAgain(_ task: SecretaryTask) {
+    private func tryAgain(_ task: SecretaryTask) {
         isRetrying = true
         retryError = nil
         Task {
             defer { isRetrying = false }
             do {
-                let missing = try await model.consentMissing(for: .call, to: task.phoneNumber)
+                let missing = try await model.consentMissing(for: task.kind, to: task.phoneNumber)
                 guard missing.isEmpty else {
                     consentAsked = missing
                     return
                 }
                 let again = try await model.create(
                     NewTaskRequest(
-                        kind: .call,
+                        kind: task.kind,
                         goal: task.goal,
                         phoneNumber: task.phoneNumber,
                         language: task.language,
                         summaryLanguage: task.summaryLanguage,
-                        userName: task.userName
-                    )
+                        userName: task.userName,
+                        documentText: task.documentText
+                    ),
+                    repeating: task
                 )
                 openTask(again)
             } catch {
@@ -310,16 +324,20 @@ struct ReportView: View {
     private func retryBlock(_ task: SecretaryTask) -> some View {
         VStack(spacing: 0) {
             Button {
-                callAgain(task)
+                tryAgain(task)
             } label: {
-                ButtonLabel(title: L("Call again"), icon: .phone, iconSize: 16)
+                if task.kind == .call {
+                    ButtonLabel(title: L("Call again"), icon: .phone, iconSize: 16)
+                } else {
+                    ButtonLabel(title: L("Try again"), icon: .refresh, iconSize: 16)
+                }
             }
             .buttonStyle(
                 ModernistButtonStyle(variant: .secondary, block: true, height: 48, fontSize: 15)
             )
             .disabled(isRetrying)
             .padding(.vertical, 14)
-            .aiConsentQuestion($consentAsked, onAllow: { callAgain(task) })
+            .aiConsentQuestion($consentAsked, onAllow: { tryAgain(task) })
             if let retryError {
                 Notice(title: L("That did not work."), message: retryError, tone: .accent)
                     .padding(.bottom, 14)
@@ -334,41 +352,49 @@ struct ReportView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Kicker(text: L("Still to do"))
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(todo)
-                            .typeStyle(TypeStyle(size: 15, weight: .semibold, lineHeight: 1.3))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if let when = task.todoWhen, !when.isEmpty {
-                            Text(when)
-                                .typeStyle(
-                                    TypeStyle(
-                                        size: 12, weight: .regular,
-                                        lineHeight: 1.4, tabularNumbers: true
-                                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(todo)
+                        .typeStyle(TypeStyle(size: 15, weight: .semibold, lineHeight: 1.3))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let when = task.todoWhen, !when.isEmpty {
+                        Text(when)
+                            .typeStyle(
+                                TypeStyle(
+                                    size: 12, weight: .regular,
+                                    lineHeight: 1.4, tabularNumbers: true
                                 )
-                                .foregroundStyle(Modernist.Neutral.s700)
-                        }
-                    }
-
-                    if model.hasReminder(for: task) {
-                        Tag(title: L("On your list"), variant: .accent)
-                    } else if task.kind != .followup, task.kind != .reminder {
-                        Button {
-                            isAddingReminder = true
-                            reminderError = nil
-                            Task {
-                                reminderError = await model.addReminder(for: task)
-                                isAddingReminder = false
-                            }
-                        } label: {
-                            Text(L("Add to my list"))
-                        }
-                        .buttonStyle(ModernistButtonStyle(variant: .secondary, height: 40))
-                        .disabled(isAddingReminder)
+                            )
+                            .foregroundStyle(Modernist.Neutral.s700)
                     }
                 }
                 .padding(.top, 10)
+
+                if task.kind != .followup, task.kind != .reminder {
+                    HStack(spacing: Modernist.Space.s2) {
+                        if model.hasReminder(for: task) {
+                            Tag(title: L("On your list"), variant: .accent)
+                                .frame(maxWidth: .infinity)
+                        } else {
+                            Button {
+                                addToList(task)
+                            } label: {
+                                Text(L("Add to my list"))
+                            }
+                            .buttonStyle(ModernistButtonStyle(variant: .secondary, block: true, height: 44))
+                            .disabled(isAddingReminder)
+                            .aiConsentQuestion($listConsentAsked, onAllow: { addToList(task) })
+                        }
+                        // At a time the user picks: the list itself never rings.
+                        Button {
+                            openFollowUp(followUpText(task, todo: todo))
+                        } label: {
+                            Text(L("Remind me"))
+                        }
+                        .buttonStyle(ModernistButtonStyle(variant: .secondary, block: true, height: 44))
+                    }
+                    .padding(.top, 12)
+                }
 
                 if let reminderError {
                     Notice(title: L("That did not work."), message: reminderError, tone: .accent)
@@ -378,6 +404,31 @@ struct ReportView: View {
             .padding(.vertical, 14)
             Rule()
         }
+    }
+
+    /// Keeps the open point on the user's list — with the server for everybody
+    /// only after they have said yes to its keeping what they write.
+    private func addToList(_ task: SecretaryTask) {
+        isAddingReminder = true
+        reminderError = nil
+        Task {
+            defer { isAddingReminder = false }
+            do {
+                let missing = try await model.consentMissing(for: .reminder)
+                guard missing.isEmpty else {
+                    listConsentAsked = missing
+                    return
+                }
+                reminderError = await model.addReminder(for: task)
+            } catch {
+                reminderError = error.localizedDescription
+            }
+        }
+    }
+
+    private func followUpText(_ task: SecretaryTask, todo: String) -> String {
+        guard let when = task.todoWhen, !when.isEmpty else { return todo }
+        return "\(todo) (\(when))"
     }
 
     // MARK: - What the secretary wrote
@@ -396,15 +447,49 @@ struct ReportView: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 10)
+
+                HStack(spacing: Modernist.Space.s2) {
+                    Button {
+                        copy(draft)
+                    } label: {
+                        if hasCopied {
+                            ButtonLabel(title: L("Copied"), icon: .check, iconSize: 16)
+                        } else {
+                            Text(L("Copy"))
+                        }
+                    }
+                    .buttonStyle(ModernistButtonStyle(variant: .secondary, block: true, height: 44))
+                    ShareLink(item: draft) {
+                        ButtonLabel(title: L("Share"), icon: .share, iconSize: 16)
+                    }
+                    .buttonStyle(ModernistButtonStyle(variant: .secondary, block: true, height: 44))
+                }
+                .padding(.top, 14)
+
+                Text(L("Yaver does not send it: copy it or share it, for example with Mail."))
+                    .typeStyle(.smallTight)
+                    .foregroundStyle(Modernist.Neutral.s700)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 10)
             }
             .padding(.vertical, 14)
             Rule()
         }
     }
 
+    private func copy(_ draft: String) {
+        UIPasteboard.general.string = draft
+        hasCopied = true
+        UIAccessibility.post(notification: .announcement, argument: L("Copied"))
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            hasCopied = false
+        }
+    }
+
     private func draftTitle(_ task: SecretaryTask) -> String {
         switch task.kind {
-        case .message: return L("Draft, waiting to be sent")
+        case .message: return L("Draft for you to send")
         case .form: return L("The form so far")
         default: return L("Written for you")
         }

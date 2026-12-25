@@ -59,8 +59,12 @@ struct ServerUsage: Decodable, Equatable {
     struct Count: Decodable, Equatable {
         var used: Int
         var limit: Int
+        /// Nothing goes for anybody until then: what all users have together
+        /// is used up.
+        var pausedUntil: String?
 
         var isUsedUp: Bool { used >= limit }
+        var pauseEnds: Date? { pausedUntil.flatMap(ISO8601DateFormatter.date(fromServer:)) }
     }
 
     /// Conversations: a call nobody answered is not one.
@@ -86,6 +90,16 @@ struct ServerSession: Decodable, Equatable {
     var answerNumber: String?
     var reachable = false
     var allowedCountryPrefixes: [String] = []
+    /// Between which hours phones may ring, by the clock of the place that is
+    /// called. Nil where the server calls at any hour.
+    struct CallingHours: Decodable, Equatable {
+        var from: Int
+        var until: Int
+    }
+    var callingHours: CallingHours?
+    /// Where no phone may ring just now — by the prefix of the numbers there —
+    /// and from when on it may again.
+    var closedUntil: [String: String] = [:]
     var maxCallMinutes: Double?
     var maxCallsPerDay: Int?
     var callsToday: Int?
@@ -96,6 +110,9 @@ struct ServerSession: Decodable, Equatable {
     var usage: ServerUsage?
     /// After how many days a finished task is deleted by itself.
     var keepDays: Int?
+    /// What a server for everybody calls this user by. Whoever runs it needs
+    /// it to find somebody's data; it knows its users by nothing else.
+    var userNumber: String?
     /// Tasks, and everything else about this user, can be deleted from the app.
     var canDelete = false
     var addresses: [String] = []
@@ -103,8 +120,8 @@ struct ServerSession: Decodable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case provider, callRecord, simulated, ready, reports, canAnswerCalls, answerNumber, reachable
-        case allowedCountryPrefixes, maxCallMinutes, maxCallsPerDay, callsToday, practiceNumber
-        case usage, keepDays, canDelete, addresses, profile
+        case allowedCountryPrefixes, callingHours, closedUntil, maxCallMinutes, maxCallsPerDay
+        case callsToday, practiceNumber, usage, keepDays, userNumber, canDelete, addresses, profile
     }
 
     init() {}
@@ -121,15 +138,33 @@ struct ServerSession: Decodable, Equatable {
         reachable = try values.decodeIfPresent(Bool.self, forKey: .reachable) ?? false
         allowedCountryPrefixes =
             try values.decodeIfPresent([String].self, forKey: .allowedCountryPrefixes) ?? []
+        callingHours = try values.decodeIfPresent(CallingHours.self, forKey: .callingHours)
+        closedUntil = try values.decodeIfPresent([String: String].self, forKey: .closedUntil) ?? [:]
         maxCallMinutes = try values.decodeIfPresent(Double.self, forKey: .maxCallMinutes)
         maxCallsPerDay = try values.decodeIfPresent(Int.self, forKey: .maxCallsPerDay)
         callsToday = try values.decodeIfPresent(Int.self, forKey: .callsToday)
         practiceNumber = try values.decodeIfPresent(String.self, forKey: .practiceNumber)
         usage = try values.decodeIfPresent(ServerUsage.self, forKey: .usage)
         keepDays = try values.decodeIfPresent(Int.self, forKey: .keepDays)
+        userNumber = try values.decodeIfPresent(String.self, forKey: .userNumber)
         canDelete = try values.decodeIfPresent(Bool.self, forKey: .canDelete) ?? false
         addresses = try values.decodeIfPresent([String].self, forKey: .addresses) ?? []
         profile = try values.decodeIfPresent(ServerProfile.self, forKey: .profile) ?? ServerProfile()
+    }
+
+    /// From when on this number may be rung again, if it is too early or too
+    /// late for that now. As long as the number does not say which country it
+    /// is in, that has to be so in every country the server calls.
+    func opensAgain(for number: String, now: Date = Date()) -> Date? {
+        let closed = closedUntil
+            .compactMapValues(ISO8601DateFormatter.date(fromServer:))
+            .filter { $0.value > now }
+        let country = allowedCountryPrefixes
+            .filter { number.hasPrefix($0) }
+            .max { $0.count < $1.count }
+        if let country { return closed[country] }
+        guard allowedCountryPrefixes.allSatisfy({ closed[$0] != nil }) else { return nil }
+        return closed.values.min()
     }
 }
 
@@ -202,6 +237,10 @@ final class ServerStore {
     /// scanned — and it did not work. What went wrong with *that* address is
     /// then worth keeping on screen, rather than replacing it by a search.
     private(set) var lastAttemptWasExplicit = false
+    /// The same for an app that works with the server for everybody: that one
+    /// goes on as before, so its own state says nothing about what went wrong
+    /// with the address somebody gave.
+    private(set) var failedAttempt: Trouble?
 
     private let defaults: UserDefaults
     private let persists: Bool
@@ -272,17 +311,19 @@ final class ServerStore {
 
     /// What is wrong with the connection — the same words on every screen.
     /// Nil while all is well, or while nobody knows yet.
-    var trouble: Trouble? {
+    var trouble: Trouble? { Self.trouble(status, forEverybody: isForEverybody) }
+
+    private static func trouble(_ status: Status, forEverybody: Bool) -> Trouble? {
         switch status {
         case .unknown, .checking, .connected:
             return nil
         case let .turnedAway(reason):
             return Trouble(title: L("Yaver cannot be used right now."), advice: reason)
-        case let .unreachable(problem) where isForEverybody:
+        case let .unreachable(problem) where forEverybody:
             return Trouble(title: problem.sharedTitle, advice: problem.sharedAdvice)
         case let .unreachable(problem):
             return Trouble(title: problem.title, advice: problem.advice)
-        case .needsKey where isForEverybody, .wrongKey where isForEverybody:
+        case .needsKey where forEverybody, .wrongKey where forEverybody:
             // The app sees to the key by itself; that it did not work out is
             // nothing the user could do anything about.
             return Trouble(
@@ -300,6 +341,13 @@ final class ServerStore {
                 advice: L("Scan the code the server shows again, with the iPhone’s Camera.")
             )
         }
+    }
+
+    /// The server for everybody does not take this phone in now, but knows it:
+    /// what it has of this user can be deleted all the same.
+    var isTurnedAwayAsUser: Bool {
+        guard case .turnedAway = status else { return false }
+        return !userKey.isEmpty
     }
 
     // MARK: - Connecting
@@ -607,11 +655,20 @@ final class ServerStore {
     @discardableResult
     func use(address: String, key: String?) async -> Bool {
         await waitForRunningAttempt()
+        failedAttempt = nil
+        let before = (place: place, status: status, detail: failureDetail)
         let attempt = Task { await self.switchTo(address: address, key: key) }
         connecting = attempt
         let result = await attempt.value
         if connecting == attempt { connecting = nil }
-        lastAttemptWasExplicit = !result
+        if !result, isForEverybody, place == before.place {
+            // The server for everybody has nothing to do with it, and must
+            // not look as if it were down.
+            failedAttempt = Self.trouble(status, forEverybody: false)
+            (status, failureDetail) = (before.status, before.detail)
+        } else {
+            lastAttemptWasExplicit = !result
+        }
         return result
     }
 
