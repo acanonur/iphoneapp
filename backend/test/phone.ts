@@ -77,7 +77,7 @@ export interface Company {
   refusal(kind: 'invalid_number' | 'account' | 'blocked'): Answer;
   /** The report about a call, signed as the company signs it. */
   report(
-    what: 'answered' | 'completed' | 'busy' | 'no_answer' | 'declined' | 'invalid_number' | 'technical',
+    what: 'placed' | 'answered' | 'completed' | 'busy' | 'no_answer' | 'declined' | 'invalid_number' | 'technical',
     options?: {
       index?: number;
       taskId?: string;
@@ -182,7 +182,8 @@ export function telnyx(): TelnyxCompany {
     },
     report(what, options = {}) {
       const dialled = company.dialled(options.index);
-      const ending = {
+      const details = {
+        placed: { direction: 'outgoing', state: 'parked' },
         answered: {},
         completed: { hangup_cause: 'normal_clearing', hangup_source: 'callee', sip_hangup_cause: '200' },
         busy: { hangup_cause: 'user_busy', sip_hangup_cause: '486' },
@@ -194,14 +195,14 @@ export function telnyx(): TelnyxCompany {
       const payload = JSON.stringify({
         data: {
           record_type: 'event',
-          event_type: what === 'answered' ? 'call.answered' : 'call.hangup',
+          event_type: { placed: 'call.initiated', answered: 'call.answered' }[what as string] ?? 'call.hangup',
           id: '0ccc7b54-4df3-4bca-a65a-3da1ecc777f0',
           occurred_at: '2026-12-25T12:00:00.000000Z',
           payload: {
             call_control_id: options.callId ?? company.callId(options.index),
             connection_id: 'application-1',
             client_state: Buffer.from(options.taskId ?? dialled.taskId).toString('base64'),
-            ...ending,
+            ...details,
             ...(options.fromHere ? { hangup_source: 'caller' } : {}),
           },
         },
@@ -289,6 +290,7 @@ export function twilio(): Company {
       const target = new URL(options.url ?? company.dialled(options.index).eventsUrl);
       if (options.taskId) target.searchParams.set('task', options.taskId);
       const [status, sip] = {
+        placed: ['initiated', undefined],
         answered: ['in-progress', undefined],
         completed: ['completed', '200'],
         busy: ['busy', '486'],

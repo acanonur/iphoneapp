@@ -178,7 +178,15 @@ describe('what Telnyx reports', () => {
       taskId: 'task-1',
       event: { type: 'answered' },
     });
-    expect(line.read(delivery({ event_type: 'call.initiated', payload }))).toBeNull();
+    expect(line.read(delivery({ event_type: 'call.initiated', payload }))).toEqual({
+      callId: 'v3:x',
+      taskId: 'task-1',
+      event: { type: 'placed' },
+    });
+    // Somebody calls the number: no call of this server's.
+    const incoming = { call_control_id: 'v3:y', client_state: null, direction: 'incoming' };
+    expect(line.read(delivery({ event_type: 'call.initiated', payload: incoming }))).toBeNull();
+    expect(line.read(delivery({ event_type: 'call.speak.ended', payload }))).toBeNull();
     expect(line.read(delivery({ event_type: 'call.answered' }))).toBeNull();
   });
 

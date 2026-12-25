@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
-import { connect } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -441,6 +441,96 @@ describe.each([
     expect(phone.hangUps()).toEqual([phone.callId()]);
     expect(states).toEqual(['completed', 'technical']);
     await until(() => line.ended === 'closed');
+  });
+
+  it('does not ring on when the server is stopped, whoever is still connected to it', async () => {
+    const phone = company();
+    const { app: built, order } = await ready(phone, [], { options: { lastAnswersMs: 60 } });
+    await order();
+    // Somebody has begun a request, and never finishes it.
+    const { port } = built.fastify.server.address() as AddressInfo;
+    const stranger = connect({ port, host: '127.0.0.1' });
+    stranger.on('error', () => {});
+    stranger.write('POST /api/devices HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 50\r\n\r\n{');
+    await pause(30);
+    await built.fastify.close();
+    app = null;
+    expect(phone.hangUps()).toEqual([phone.callId()]);
+  });
+
+  it('nor when it is stopped while the call is being placed', async () => {
+    const phone = company();
+    phone.instead = async (asked) => {
+      if (phone.dials().includes(asked)) await pause(150);
+      return null;
+    };
+    const { app: built, order, api } = await ready(phone);
+    const ordering = order();
+    await until(() => phone.dials().length === 1);
+    const stopped = built.fastify.close();
+    app = null;
+    expect(await ordering).toMatchObject({ status: 'failed', errorCode: 'technical' });
+    await stopped;
+    expect(phone.hangUps()).toEqual([phone.callId()]);
+    expect(phone.dials()).toHaveLength(1);
+  });
+
+  it('is followed even if the answer to the request for it gets lost', async () => {
+    const phone = company();
+    let lose = () => {};
+    phone.instead = async (asked) => {
+      if (!phone.dials().includes(asked)) return null;
+      await new Promise<void>((resolve) => (lose = resolve));
+      throw new TypeError('fetch failed: the connection was reset');
+    };
+    const { order, report, pickUp, over } = await ready(phone, ['Ich rufe wegen eines Termins an.']);
+    const ordering = order();
+    await until(() => phone.dials().length === 1);
+    // The phone company is dialling, and says so. Its answer never arrives.
+    expect((await report('placed')).statusCode).toBe(204);
+    lose();
+    const { id, status } = await ordering;
+    expect(status).toBe('dialing');
+
+    const line = await pickUp();
+    line.says('Praxis Müller, guten Tag.');
+    await until(() => line.spoken.length === 1);
+    line.close();
+    await report('completed');
+    expect(await over(id)).toMatchObject({ status: 'completed' });
+    expect(phone.dials()).toHaveLength(1);
+  });
+
+  it('is ended at once if it turns up after its request has failed', async () => {
+    const phone = company();
+    phone.instead = (asked) => {
+      if (phone.dials().includes(asked)) throw new TypeError('fetch failed: the connection was reset');
+      return null;
+    };
+    const { api, report } = await ready(phone);
+    expect((await api('POST', '/api/tasks', callBody)).statusCode).toBe(502);
+    expect((await report('placed')).statusCode).toBe(204);
+    await until(() => phone.hangUps().length === 1);
+    expect(phone.hangUps()).toEqual([phone.callId()]);
+  });
+
+  it('is ended as soon as it has a name if the user has hung up by then', async () => {
+    const phone = company();
+    let answer = () => {};
+    phone.instead = async (asked) => {
+      if (phone.dials().includes(asked)) await new Promise<void>((resolve) => (answer = resolve));
+      return null;
+    };
+    const { app: built, order, report, api } = await ready(phone);
+    const ordering = order();
+    await until(() => phone.dials().length === 1);
+    const [{ id }] = (await api('GET', '/api/tasks')).json();
+    expect((await api('POST', `/api/tasks/${id}/cancel`)).statusCode).toBe(200);
+    await report('placed');
+    await until(() => phone.hangUps().length === 1);
+    answer();
+    expect(await ordering).toMatchObject({ errorCode: 'cancelled' });
+    expect(built.store.get(id)).toMatchObject({ errorCode: 'cancelled' });
   });
 
   it('never rings a number again that said so on the phone', async () => {

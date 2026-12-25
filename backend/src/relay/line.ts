@@ -44,8 +44,12 @@ export interface LineEnding {
   fromHere?: boolean;
 }
 
-/** What the phone company reports about a call. */
-export type LineEvent = { type: 'answered' } | { type: 'over'; ending: LineEnding };
+/**
+ * What the phone company reports about a call. `placed`: it has begun to
+ * dial — which is how the call becomes known when the answer to the request
+ * for it gets lost.
+ */
+export type LineEvent = { type: 'placed' } | { type: 'answered' } | { type: 'over'; ending: LineEnding };
 
 /** A report as it came in. */
 export interface Delivery {

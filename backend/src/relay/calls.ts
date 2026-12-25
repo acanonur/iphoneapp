@@ -56,6 +56,8 @@ interface LiveCall {
   task: SecretaryTask;
   token: string;
   callId: string | null;
+  /** Settles once the phone company has said whether it places the call. */
+  placing: Promise<unknown>;
   answeredAt: number | null;
   conversation: Conversation | null;
   socket: RelaySocket | null;
@@ -117,6 +119,7 @@ export class RelayCalls implements CallProvider {
   private readonly byTask = new Map<string, LiveCall>();
   private readonly byCallId = new Map<string, LiveCall>();
   private readonly lastWords: LastWords;
+  private stopping = false;
 
   constructor(private readonly options: RelayCallsOptions) {
     this.lastWords = new LastWords({
@@ -141,12 +144,14 @@ export class RelayCalls implements CallProvider {
       throw new Error('This server has no public address, so the phone company cannot reach it');
     }
     if (!task.phoneNumber) throw new Error('There is no number to call');
+    if (this.stopping) throw new Error('This server is being stopped');
 
     const call: LiveCall = {
       task,
       // Whoever knows it can take part in the call: nobody can guess it.
       token: randomBytes(32).toString('base64url'),
       callId: null,
+      placing: Promise.resolve(),
       answeredAt: null,
       conversation: null,
       socket: null,
@@ -160,17 +165,19 @@ export class RelayCalls implements CallProvider {
     this.byToken.set(call.token, call);
     this.byTask.set(task.id, call);
 
+    const dialling = this.options.line.dial({
+      taskId: task.id,
+      to: task.phoneNumber,
+      language: task.language,
+      relayUrl: `${base.replace(/^http/, 'ws')}${RELAY_PATH}${call.token}`,
+      eventsUrl,
+      ringSeconds: RING_SECONDS,
+      maxSeconds: this.options.maxCallMinutes * 60,
+    });
+    call.placing = dialling.catch(() => null);
     let callId: string;
     try {
-      callId = await this.options.line.dial({
-        taskId: task.id,
-        to: task.phoneNumber,
-        language: task.language,
-        relayUrl: `${base.replace(/^http/, 'ws')}${RELAY_PATH}${call.token}`,
-        eventsUrl,
-        ringSeconds: RING_SECONDS,
-        maxSeconds: this.options.maxCallMinutes * 60,
-      });
+      callId = await dialling;
     } catch (error) {
       // An event may have named it meanwhile: then there is a call after all.
       if (!call.callId) this.forget(call);
@@ -217,6 +224,7 @@ export class RelayCalls implements CallProvider {
 
   /** The server is being stopped: nobody is left on the line with nobody. */
   async shutDown(): Promise<void> {
+    this.stopping = true;
     const running = [...this.byTask.values()].filter((call) => !call.closed);
     // Nobody can be asked any more what they meant by their last words. That
     // is done after the next start.
@@ -224,6 +232,8 @@ export class RelayCalls implements CallProvider {
     const ended = running.map(async (call) => {
       this.close(call, 'technical', 'The server was stopped during the call');
       this.hearOut(call);
+      // Still being placed: it can be ended as soon as it has a name.
+      if (!call.callId) await call.placing;
       if (call.callId) await this.options.line.hangUp(call.callId).catch(() => {});
     });
     await Promise.race([
@@ -249,7 +259,7 @@ export class RelayCalls implements CallProvider {
       // failed, or this server has been started anew since. Nobody here will
       // say a word on it, so nobody is to stand there listening to nothing.
       if (callId && event.type !== 'over') {
-        this.options.log('A call was answered that nobody here is holding; ended');
+        this.options.log(`A call was ${event.type} that nobody here is holding; ended`);
         void this.hangUp(callId);
       }
       return;
@@ -262,8 +272,10 @@ export class RelayCalls implements CallProvider {
       return;
     }
     if (call.closed) return;
-    if (event.type === 'answered') this.answered(call);
-    else this.lineIsDown(call, event.ending);
+    if (event.type === 'over') this.lineIsDown(call, event.ending);
+    else if (event.type === 'answered') this.answered(call);
+    // Hung up by the user before it had a name: it has one now.
+    else if (call.cancelled && call.callId) void this.hangUp(call.callId);
   }
 
   private answered(call: LiveCall): void {

@@ -161,6 +161,10 @@ describe('who is asking', () => {
     // The last one of a list is what the proxy next to this server has seen.
     expect(from('1.1.1.1, 198.51.100.4')).toBe('198.51.100.4');
     expect(from(['1.1.1.1', '198.51.100.4'])).toBe('198.51.100.4');
+    // Behind it stand the hosting company's own machines.
+    expect(from('1.1.1.1, 198.51.100.4, 10.0.0.3, 172.17.0.1')).toBe('198.51.100.4');
+    expect(from(['1.1.1.1, 198.51.100.4', '10.0.0.3'])).toBe('198.51.100.4');
+    expect(from('10.0.0.7, 10.0.0.3')).toBeNull();
     expect(from('198.51.100.4:51234')).toBe('198.51.100.4');
     expect(from('[2001:db8:0:1200::1]:443')).toBe('2001:0db8:0000:12');
     expect(from('[2001:db8:0:1200::1]')).toBe('2001:0db8:0000:12');

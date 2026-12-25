@@ -37,7 +37,11 @@ describe('asking Twilio for a call', () => {
     expect(asked!.headers.get('authorization')).toBe(
       `Basic ${Buffer.from(`${TWILIO_SID}:twilio_token_test`).toString('base64')}`,
     );
-    expect(new URLSearchParams(asked!.raw).getAll('StatusCallbackEvent')).toEqual(['answered', 'completed']);
+    expect(new URLSearchParams(asked!.raw).getAll('StatusCallbackEvent')).toEqual([
+      'initiated',
+      'answered',
+      'completed',
+    ]);
     const { Twiml, ...fields } = asked!.body;
     expect(fields).toEqual({
       To: '+493012345678',
@@ -196,7 +200,8 @@ describe('what Twilio reports', () => {
       });
     };
     expect(read('in-progress')).toEqual({ callId: 'CA1', taskId: '0f2a', event: { type: 'answered' } });
-    expect(read('ringing')).toBeNull();
+    expect(read('initiated')).toEqual({ callId: 'CA1', taskId: '0f2a', event: { type: 'placed' } });
+    expect(read('queued')).toBeNull();
   });
 });
 

@@ -323,6 +323,9 @@ export class TelnyxLine implements PhoneLine {
       taskId: Buffer.from(text(payload.client_state), 'base64').toString('utf8') || null,
     };
     switch (data?.event_type) {
+      case 'call.initiated':
+        // Also reported when somebody calls the number: that is not our call.
+        return about.taskId ? { ...about, event: { type: 'placed' } } : null;
       case 'call.answered':
         return { ...about, event: { type: 'answered' } };
       case 'call.hangup':

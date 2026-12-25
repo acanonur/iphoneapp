@@ -131,13 +131,26 @@ NOT_ON_THE_INTERNET.addAddress('::1', 'ipv6');
 NOT_ON_THE_INTERNET.addSubnet('fc00::', 7, 'ipv6');
 NOT_ON_THE_INTERNET.addSubnet('fe80::', 10, 'ipv6');
 
-/** One address as proxies write it: the last of a list, perhaps in brackets, perhaps with a port. */
-function addressIn(value: string): string {
-  const last = value.split(',').at(-1)!.trim();
-  return last
-    .replace(/^\[(.+)\](?::\d+)?$/, '$1')
-    .replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, '$1')
-    .replace(/^::ffff:(?=\d+\.)/i, '');
+function isOnTheInternet(address: string): boolean {
+  const kind = isIP(address);
+  return kind !== 0 && !NOT_ON_THE_INTERNET.check(address, kind === 4 ? 'ipv4' : 'ipv6');
+}
+
+/**
+ * The address a request came from, as proxies write it: perhaps in brackets,
+ * perhaps with a port, perhaps as a list. Everybody on the way adds to the
+ * end of the list, so what a stranger has invented is at its beginning, and
+ * the hosting company's own machines are at its end.
+ */
+function addressIn(value: string): string | null {
+  const addresses = value.split(',').map((entry) =>
+    entry
+      .trim()
+      .replace(/^\[(.+)\](?::\d+)?$/, '$1')
+      .replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, '$1')
+      .replace(/^::ffff:(?=\d+\.)/i, ''),
+  );
+  return addresses.reverse().find(isOnTheInternet) ?? null;
 }
 
 /**
@@ -152,10 +165,8 @@ export function connectionOf(
   addressHeader: string | null,
 ): string | null {
   const given = addressHeader ? headers[addressHeader] : socketAddress;
-  const plain = addressIn((Array.isArray(given) ? given.at(-1) : given) ?? '');
-  const kind = isIP(plain);
-  if (kind === 0 || NOT_ON_THE_INTERNET.check(plain, kind === 4 ? 'ipv4' : 'ipv6')) return null;
-  if (kind === 4) return plain;
+  const plain = addressIn((Array.isArray(given) ? given.join(',') : given) ?? '');
+  if (plain === null || isIP(plain) === 4) return plain;
   // One home has a whole range of IPv6 networks to itself, and a phone changes
   // its address all the time; the first 56 bits say which connection it is.
   const [head = '', tail] = plain.toLowerCase().split('%')[0]!.split('::');

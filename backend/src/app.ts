@@ -104,6 +104,8 @@ const BODY_LIMIT = 256 * 1024;
 const REPORT_LIMIT = 64 * 1024;
 /** Somebody who has begun a request has to finish it. */
 const REQUEST_WITHIN_MS = 30_000;
+/** The server is being stopped: how long requests under way are waited for. Hanging up takes up to three seconds more. */
+const LAST_ANSWERS_MS = 4_000;
 /** Less room than this on the disk, and the owner is told. */
 const LITTLE_ROOM = 200 * 1024 * 1024;
 
@@ -196,6 +198,8 @@ export interface AppOptions {
   /** Overrides when Claude is asked again about somebody's last words (used by tests). */
   relayAskAgainMs?: number[];
   relayReasonAtMostMs?: number;
+  /** How long requests under way are waited for when the server is stopped (used by tests). */
+  lastAnswersMs?: number;
   /** Receives one plain sentence for each thing a person would want to know happened. */
   announce?: (line: string) => void;
   /** When to ask the phone service for a finished call's summary (used by tests). */
@@ -576,6 +580,12 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     const door = openRelayDoor(fastify.server, relay, (message) => fastify.log.warn(message));
     fastify.addHook('preClose', async () => door.close());
   }
+  // The server is being stopped. Requests under way are waited for, but not
+  // for long: whoever is being called is hung up only after them, and no phone
+  // is to ring for a conversation that will not take place.
+  fastify.addHook('preClose', async () => {
+    setTimeout(() => fastify.server.closeAllConnections(), options.lastAnswersMs ?? LAST_ANSWERS_MS).unref();
+  });
   // Whoever was on the line when the server stopped may have said last that they
   // do not want to be called again. The same goes for those nobody got to ask about.
   const lastWords = new Set((store.getSetting(LAST_WORDS_SETTING) ?? '').split(',').filter(Boolean));

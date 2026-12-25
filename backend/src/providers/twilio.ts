@@ -230,6 +230,7 @@ export class TwilioLine implements PhoneLine {
         ['TimeLimit', String(Math.round(request.maxSeconds))],
         ['StatusCallback', reports.href],
         ['StatusCallbackMethod', 'POST'],
+        ['StatusCallbackEvent', 'initiated'],
         ['StatusCallbackEvent', 'answered'],
         ['StatusCallbackEvent', 'completed'],
       ]);
@@ -297,6 +298,9 @@ export class TwilioLine implements PhoneLine {
       taskId: new URL(delivery.url).searchParams.get(TASK_FIELD),
     };
     switch (status) {
+      case 'initiated':
+      case 'ringing':
+        return about.taskId ? { ...about, event: { type: 'placed' } } : null;
       case 'in-progress':
         return { ...about, event: { type: 'answered' } };
       case 'completed':
