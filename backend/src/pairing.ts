@@ -63,6 +63,37 @@ export function landingPage(): string {
   );
 }
 
+/**
+ * `/` on a server for everybody. Its users never see it — the app knows the
+ * way — but its owner does, right after setting it up: it says in one look
+ * whether everything is there.
+ */
+export function hostedPage(state: {
+  address: string;
+  phone: 'ready' | 'not_ready' | 'simulated';
+  letters: boolean;
+}): string {
+  const phone = {
+    ready: 'Phone calls: ready',
+    not_ready: 'Phone calls: not ready yet — the server’s log says what is missing',
+    simulated: 'Phone calls: simulated — no real call is made (no RETELL_API_KEY)',
+  }[state.phone];
+  return page(
+    'Yaver',
+    `<h1>Yaver is running.</h1>
+<p><span class="ok"></span>This is the server of the Yaver app. There is nothing to do here: open the app on the iPhone.</p>
+<p class="muted">Dies ist der Server der App Yaver. Hier gibt es nichts zu tun: Öffnen Sie die App auf dem iPhone.</p>
+<p class="muted">Bu, Yaver uygulamasının sunucusudur. Burada yapmanız gereken bir şey yok: iPhone’da uygulamayı açın.</p>
+<div class="box">
+<span class="muted">Address for the app</span><br><code>${state.address}</code>
+</div>
+<div class="box">
+${phone}<br>
+Letters and reports: ${state.letters ? 'ready' : 'not set up (no ANTHROPIC_API_KEY)'}
+</div>`,
+  );
+}
+
 /** `/pair` — one button that opens the app with this server's address. */
 export function pairPage(): string {
   return page(

@@ -13,127 +13,15 @@
 import '../src/env.js';
 import Retell from 'retell-sdk';
 import {
-  AGENT_PROMPT_TEMPLATE,
-  INBOUND_PROMPT_TEMPLATE,
-  disclosureLine,
-  greetingLine,
-} from '../src/prompt.js';
-import {
-  ANSWERED_CALLS_KEPT_DAYS,
-  WEBHOOK_EVENTS,
-  describeError,
-} from '../src/providers/retell.js';
+  INBOUND_AGENT,
+  INBOUND_LLM,
+  OUTBOUND_AGENT,
+  OUTBOUND_LLM,
+  pickVoice,
+  upsertAgent,
+} from '../src/phone-setup.js';
+import { describeError } from '../src/providers/retell.js';
 import { ask, saveToEnv, say } from './terminal.js';
-
-const END_CALL_TOOL: Retell.LlmCreateParams.EndCallTool = {
-  type: 'end_call',
-  name: 'end_call',
-  description:
-    'End the call when the task is done and goodbyes are said, when the other side cannot help, when it is a wrong number, when a mailbox answered, or when they refuse to talk to an AI.',
-};
-
-/** What the agent that places calls is told. Per-call values replace the defaults. */
-const OUTBOUND_LLM: Retell.LlmCreateParams = {
-  general_prompt: AGENT_PROMPT_TEMPLATE,
-  start_speaker: 'agent',
-  begin_message: '{{disclosure}}',
-  general_tools: [END_CALL_TOOL],
-  default_dynamic_variables: {
-    user_name: 'the client',
-    language_name: 'English',
-    goal: 'Ask politely whether this is a good time to talk, then end the call.',
-    disclosure: disclosureLine('en', null),
-  },
-};
-
-/** What the agent that answers calls is told. */
-const INBOUND_LLM: Retell.LlmCreateParams = {
-  general_prompt: INBOUND_PROMPT_TEMPLATE,
-  start_speaker: 'agent',
-  begin_message: '{{greeting}}',
-  general_tools: [END_CALL_TOOL],
-  default_dynamic_variables: {
-    greeting: greetingLine('en', null),
-    owner_name: 'the person you called',
-    owner_language: 'English',
-    owner_note: 'No special instructions.',
-  },
-};
-
-type AgentSettings = Omit<Retell.AgentCreateParams, 'response_engine' | 'voice_id'>;
-
-const SHARED_AGENT: AgentSettings = {
-  timezone: 'Europe/Berlin',
-  max_call_duration_ms: 600_000,
-  end_call_after_silence_ms: 90_000,
-  // Automatic deletion as a safety net; the backend deletes each call sooner.
-  data_storage_retention_days: 1,
-  webhook_events: [...WEBHOOK_EVENTS],
-};
-
-const OUTBOUND_AGENT: AgentSettings = {
-  ...SHARED_AGENT,
-  agent_name: 'Yaver — places calls',
-  language: 'de-DE',
-  voicemail_option: { action: { type: 'hangup' } },
-};
-
-const INBOUND_AGENT: AgentSettings = {
-  ...SHARED_AGENT,
-  agent_name: 'Yaver — answers calls',
-  // Calls are answered while the server is off, too: a message has to wait
-  // for it longer than a day. The server deletes each call once it has it.
-  data_storage_retention_days: ANSWERED_CALLS_KEPT_DAYS,
-  // Callers may speak any of the three; the agent follows the caller.
-  language: ['de-DE', 'tr-TR', 'en-US'],
-};
-
-function pickVoice(voices: Retell.VoiceListResponse, wanted: string | undefined): Retell.VoiceResponse {
-  if (wanted) {
-    const chosen = voices.find((voice) => voice.voice_id === wanted);
-    if (chosen) return chosen;
-    say(`  ! The voice "${wanted}" (RETELL_VOICE_ID) is not in this account; choosing another.`);
-  }
-  // Retell does not say which language a voice speaks. ElevenLabs and OpenAI
-  // voices are multilingual, so they are the safe choice for German and Turkish.
-  const preferred =
-    voices.find((voice) => voice.provider === 'elevenlabs') ??
-    voices.find((voice) => voice.provider === 'openai') ??
-    voices[0];
-  if (!preferred) throw new Error('This Retell account has no voices to choose from.');
-  return preferred;
-}
-
-async function upsertAgent(
-  client: Retell,
-  existingId: string | undefined,
-  llm: Retell.LlmCreateParams,
-  settings: AgentSettings,
-  voiceId: string,
-): Promise<{ agentId: string; created: boolean }> {
-  if (existingId) {
-    try {
-      const agent = await client.agent.retrieve(existingId);
-      const engine = agent.response_engine;
-      if (engine.type === 'retell-llm') {
-        await client.llm.update(engine.llm_id, llm);
-        await client.agent.update(existingId, { ...settings, voice_id: voiceId });
-        return { agentId: existingId, created: false };
-      }
-      say(`  ! Agent ${existingId} is not a single-prompt agent; creating a new one.`);
-    } catch (error) {
-      if (!(error instanceof Retell.NotFoundError)) throw error;
-      say(`  ! Agent ${existingId} no longer exists; creating a new one.`);
-    }
-  }
-  const created = await client.llm.create(llm);
-  const agent = await client.agent.create({
-    ...settings,
-    voice_id: voiceId,
-    response_engine: { type: 'retell-llm', llm_id: created.llm_id },
-  });
-  return { agentId: agent.agent_id, created: true };
-}
 
 async function main(): Promise<void> {
   let apiKey = process.env.RETELL_API_KEY?.trim();
@@ -164,7 +52,7 @@ async function main(): Promise<void> {
 
   say('Checking the key and listing voices…');
   const voices = await client.voice.list();
-  const voice = pickVoice(voices, process.env.RETELL_VOICE_ID?.trim());
+  const voice = pickVoice(voices, process.env.RETELL_VOICE_ID?.trim(), say);
   say(`  Voice: ${voice.voice_name} (${voice.provider}, id ${voice.voice_id})`);
   if (voice.preview_audio_url) say(`  Listen: ${voice.preview_audio_url}`);
 
@@ -175,6 +63,7 @@ async function main(): Promise<void> {
     OUTBOUND_LLM,
     OUTBOUND_AGENT,
     voice.voice_id,
+    say,
   );
   say(`  ${outbound.created ? 'Created' : 'Updated'} ${outbound.agentId}`);
 
@@ -185,6 +74,7 @@ async function main(): Promise<void> {
     INBOUND_LLM,
     INBOUND_AGENT,
     voice.voice_id,
+    say,
   );
   say(`  ${inbound.created ? 'Created' : 'Updated'} ${inbound.agentId}`);
 

@@ -1,6 +1,8 @@
 import './env.js';
+import { statSync } from 'node:fs';
+import { dirname } from 'node:path';
 import qrcode from 'qrcode-terminal';
-import { API_VERSION, buildApp } from './app.js';
+import { API_VERSION, buildApp, type App } from './app.js';
 import { loadConfig, type Config } from './config.js';
 import { advertise, lanUrls } from './discovery.js';
 import { pairingLink } from './pairing.js';
@@ -12,6 +14,11 @@ function announce(line: string): void {
   const now = new Date();
   const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   console.log(`  ${clock}  ${line}`);
+}
+
+/** A hosting service puts its own time next to every line of its log. */
+function announceWithoutClock(line: string): void {
+  console.log(line);
 }
 
 /** Says in plain words why the server cannot start, and stops. */
@@ -39,6 +46,80 @@ async function alreadyRunning(port: number): Promise<boolean> {
   }
 }
 
+const RULE = '────────────────────────────────────────────────────────';
+
+/**
+ * The start of a server for everybody. Nobody stands next to it: what it says
+ * goes to the log page of a hosting service, and is read by its owner — when
+ * they set it up, and when something is wrong.
+ */
+function startForEverybody(app: App, config: Config, cleanups: Array<() => void>): void {
+  const hosted = config.hosted!;
+  const used = app.allowance!.totals();
+  const real = config.provider === 'retell';
+  console.log(
+    [
+      '',
+      RULE,
+      '  Yaver is running — one server for everybody who uses the app',
+      '',
+      `  Address for the app:  ${new URL(config.publicBaseUrl!).host}`,
+      '',
+      real
+        ? `  Calls:                real phone calls (Retell), at most ${config.maxCallMinutes} minutes each`
+        : '  Calls:                simulated — no real call is made (no RETELL_API_KEY)',
+      config.anthropicApiKey
+        ? `  Letters and reports:  written by Claude (${config.anthropicModel})`
+        : '  Letters and reports:  off (no ANTHROPIC_API_KEY)',
+      `  Each user, a month:   ${hosted.callsPerUser} calls and ${hosted.lettersPerUser} letters`,
+      `  Everybody, a month:   ${hosted.minutesPerMonth} minutes of calls and ${hosted.lettersPerMonth} letters` +
+        (config.maxCallsPerDay > 0 ? `, at most ${config.maxCallsPerDay} calls a day` : ''),
+      `  Used this month:      ${used.minutes} minutes and ${used.letters} letters`,
+      `  Users so far:         ${used.users}`,
+      `  Kept for:             ${hosted.keepDays} days, then tasks are deleted`,
+      RULE,
+      '',
+    ].join('\n'),
+  );
+  if (process.env.RENDER && !onItsOwnDisk(config.dbPath)) {
+    announceWithoutClock(
+      `! ${dirname(config.dbPath)} is not a lasting disk: everything is lost at the next restart. In Render, open this service → Disks → Add disk, mount path ${dirname(config.dbPath)}.`,
+    );
+  }
+
+  // The phone side sets itself up. Until it is there — no number bought yet,
+  // say — it is looked at again every minute, so nobody has to restart this.
+  let said = '';
+  let timer: NodeJS.Timeout | null = null;
+  let stopped = false;
+  const look = async () => {
+    const state = await app.setUpPhone();
+    if (stopped || !state) return;
+    if (state.ready) {
+      announceWithoutClock(`Real calls are ready. They are placed from ${state.fromNumber}.`);
+      return;
+    }
+    if (state.detail !== said) announceWithoutClock(`! No real calls yet. ${state.detail}`);
+    said = state.detail;
+    // Waits for a new setting, and a new setting restarts the server.
+    if (state.problem !== 'no_checker') timer = setTimeout(() => void look(), 60_000);
+  };
+  cleanups.push(() => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  });
+  void look();
+}
+
+/** Whether the data is on a disk of its own, rather than inside the container. */
+function onItsOwnDisk(path: string): boolean {
+  try {
+    return statSync(dirname(path)).dev !== statSync('/').dev;
+  } catch {
+    return false;
+  }
+}
+
 async function main(config: Config): Promise<void> {
   // Before anything touches the data: a second server on the same folder
   // would take the first one's calls for leftovers of a crash and end them.
@@ -49,7 +130,7 @@ async function main(config: Config): Promise<void> {
     ]);
   }
 
-  const app = buildApp(config, { announce });
+  const app = buildApp(config, { announce: config.hosted ? announceWithoutClock : announce });
   const { fastify } = app;
 
   // Things to shut down with the server. Collected here because Fastify takes
@@ -74,6 +155,11 @@ async function main(config: Config): Promise<void> {
       ]);
     }
     throw error;
+  }
+
+  if (config.hosted) {
+    startForEverybody(app, config, cleanups);
+    return;
   }
 
   let publicUrl = config.publicBaseUrl;
@@ -123,7 +209,7 @@ async function main(config: Config): Promise<void> {
   // Plain text, not a log line: this is the part a person reads.
   const lines = [
     '',
-    '────────────────────────────────────────────────────────',
+    RULE,
     '  Yaver server is running',
     '',
     config.provider === 'retell'
@@ -149,7 +235,7 @@ async function main(config: Config): Promise<void> {
     '',
     '  If the Mac asks whether "node" may accept incoming connections,',
     '  click Allow. Keep this window open; press Ctrl-C to stop the server.',
-    '────────────────────────────────────────────────────────',
+    RULE,
     '',
   ];
   console.log(lines.join('\n'));

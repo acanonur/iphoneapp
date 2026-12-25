@@ -104,6 +104,8 @@ export class CallEngine {
 
   /** Told whenever a task moves on — for the line a person reads in the server's window. */
   private readonly onProgress: ((task: SecretaryTask) => void) | null;
+  /** Told once per call, when it is over, with how long the line was open. */
+  private readonly onCallOver: ((task: SecretaryTask, seconds: number) => void) | null;
 
   constructor(deps: {
     store: TaskStore;
@@ -112,6 +114,7 @@ export class CallEngine {
     claude: ClaudeSettings | null;
     webhookSecret: string;
     onProgress?: (task: SecretaryTask) => void;
+    onCallOver?: (task: SecretaryTask, seconds: number) => void;
     /** When to ask for a finished call's summary; shortened by tests. */
     analysisDelaysMs?: number[];
   }) {
@@ -119,6 +122,7 @@ export class CallEngine {
     this.config = deps.config;
     this.log = deps.log;
     this.onProgress = deps.onProgress ?? null;
+    this.onCallOver = deps.onCallOver ?? null;
     this.analysisDelaysMs = deps.analysisDelaysMs ?? ANALYSIS_DELAYS_MS;
     this.claude = deps.claude;
     this.webhookSecret = deps.webhookSecret;
@@ -142,7 +146,12 @@ export class CallEngine {
    * The one place a task's state changes, whoever reports it. Guards the
    * invariants: a finished task stays finished, and a transcript only grows.
    */
-  applyUpdate = (taskId: string, patch: Partial<SecretaryTask>): void => {
+  applyUpdate = (
+    taskId: string,
+    patch: Partial<SecretaryTask>,
+    /** How long the line was open, where the provider said so: a mailbox costs money, too. */
+    { lineOpenSeconds }: { lineOpenSeconds?: number } = {},
+  ): void => {
     const current = this.store.get(taskId);
     if (!current) return;
 
@@ -167,10 +176,13 @@ export class CallEngine {
       }
     }
 
+    let openFor = 0;
     if (current.kind === 'call') {
       if (effective.status === 'in_progress' && current.status !== 'in_progress') {
         this.answeredAt.set(taskId, Date.now());
       }
+      const pickedUp = this.answeredAt.get(taskId);
+      if (pickedUp) openFor = Math.max(0, Math.round((Date.now() - pickedUp) / 1000));
       if (
         effective.status === 'completed' &&
         current.durationSeconds == null &&
@@ -189,6 +201,9 @@ export class CallEngine {
 
     const updated = this.store.update(taskId, effective);
     if (!updated) return;
+    if (updated.kind === 'call' && !wasTerminal && TERMINAL_STATUSES.includes(updated.status)) {
+      this.onCallOver?.(updated, lineOpenSeconds ?? updated.durationSeconds ?? openFor);
+    }
     if (updated.status !== current.status) this.onProgress?.(updated);
     if (!wasTerminal && updated.status === 'completed' && updated.kind === 'call') {
       void this.finalizeCall(updated.id);
@@ -283,7 +298,10 @@ export class CallEngine {
     const over = event === 'call_ended' || event === 'call_analyzed';
     const task = this.taskFor(call, { over });
     if (!task) {
-      this.warnOnce(`unknown:${call.call_id}`, `Webhook for a call this server does not know (${call.call_id})`);
+      // The last word on a call whose task has just been deleted is no surprise.
+      if (!this.store.wasDeleted(call.call_id)) {
+        this.warnOnce(`unknown:${call.call_id}`, `Webhook for a call this server does not know (${call.call_id})`);
+      }
       return { ok: true, ignored: true };
     }
 
@@ -346,6 +364,11 @@ export class CallEngine {
     const known = this.store.findByProviderCallId(callId);
     if (known) return known;
     if (call.direction !== 'inbound') return undefined;
+    // A server for everybody answers for nobody: whose call would it be? It
+    // must never end up in the list of whoever saved their name last.
+    if (this.config.hosted) return undefined;
+    // Its owner has read the note and deleted it; a late event does not bring it back.
+    if (this.store.wasDeleted(callId)) return undefined;
 
     const owner = this.store.inboundOwner();
     // A call that is only heard of later is filed under the time it came in.
@@ -425,29 +448,39 @@ export class CallEngine {
     });
     const duration = callDurationSeconds(call);
 
+    const line = duration === null ? {} : { lineOpenSeconds: duration };
+
     // The user hung up: that is why the call ended, whatever reason the line
     // gives for it. What was said is kept, and reported on if anyone spoke.
     if (fresh.errorCode === 'cancelled') {
       const spoke = otherPartySpoke(lines);
-      this.applyUpdate(task.id, {
-        status: spoke ? 'completed' : 'failed',
-        ...(lines.length > 0 ? { lines } : {}),
-        errorCode: 'cancelled',
-        error: 'Ended by the user',
-        ...(duration !== null && spoke ? { durationSeconds: duration } : {}),
-      });
+      this.applyUpdate(
+        task.id,
+        {
+          status: spoke ? 'completed' : 'failed',
+          ...(lines.length > 0 ? { lines } : {}),
+          errorCode: 'cancelled',
+          error: 'Ended by the user',
+          ...(duration !== null && spoke ? { durationSeconds: duration } : {}),
+        },
+        line,
+      );
       this.awaitAnalysis(task.id, call);
       return;
     }
 
-    this.applyUpdate(task.id, {
-      status: ending.status,
-      ...(lines.length > 0 ? { lines } : {}),
-      errorCode: fresh.errorCode ?? ending.errorCode,
-      error: ending.error,
-      ...(ending.outcome ? { outcome: ending.outcome } : {}),
-      ...(duration !== null && ending.status === 'completed' ? { durationSeconds: duration } : {}),
-    });
+    this.applyUpdate(
+      task.id,
+      {
+        status: ending.status,
+        ...(lines.length > 0 ? { lines } : {}),
+        errorCode: fresh.errorCode ?? ending.errorCode,
+        error: ending.error,
+        ...(ending.outcome ? { outcome: ending.outcome } : {}),
+        ...(duration !== null && ending.status === 'completed' ? { durationSeconds: duration } : {}),
+      },
+      line,
+    );
     this.awaitAnalysis(task.id, call);
   }
 
@@ -511,7 +544,9 @@ export class CallEngine {
   private inboundReply(): Record<string, unknown> {
     return {
       call_inbound: {
-        dynamic_variables: buildInboundVariables(this.store.inboundOwner()),
+        dynamic_variables: buildInboundVariables(
+          this.config.hosted ? undefined : this.store.inboundOwner(),
+        ),
         metadata: { direction: 'inbound' },
       },
     };
@@ -644,7 +679,13 @@ export class CallEngine {
         if (this.stopped) break;
         const callId = entry.call_id;
         if (!callId || entry.direction !== 'inbound') continue;
-        if (this.cleaned.has(callId) || this.store.findByProviderCallId(callId)) continue;
+        if (
+          this.cleaned.has(callId) ||
+          this.store.wasDeleted(callId) ||
+          this.store.findByProviderCallId(callId)
+        ) {
+          continue;
+        }
         const over = ENDED_STATUSES.includes(entry.call_status ?? '');
         // Just over: its summary is still being written over there. Next time.
         if (
@@ -812,6 +853,15 @@ export class CallEngine {
 
   // MARK: - Housekeeping at the provider
 
+  /**
+   * The task is about to be deleted. What the phone service still has of the
+   * call goes with it: now rather than in two minutes, and also where calls
+   * are otherwise kept there — whoever deletes a call means all of it.
+   */
+  forget(task: SecretaryTask): void {
+    if (task.providerCallId && !task.simulated) this.runCleanup(task.providerCallId, true);
+  }
+
   /** Removes the call at the provider — the recording included — after a grace period. */
   private scheduleCleanup(callId: string): void {
     if (!this.retell || !this.config.retell?.deleteAfterCall) return;
@@ -821,12 +871,13 @@ export class CallEngine {
     this.cleanupTimers.set(callId, timer);
   }
 
-  private runCleanup(callId: string): void {
+  private runCleanup(callId: string, asked = false): void {
     const timer = this.cleanupTimers.get(callId);
     if (timer) clearTimeout(timer);
     this.cleanupTimers.delete(callId);
     const retell = this.retell;
-    if (!retell || !this.config.retell?.deleteAfterCall || this.cleaned.has(callId)) return;
+    if (!retell || this.cleaned.has(callId)) return;
+    if (!asked && !this.config.retell?.deleteAfterCall) return;
     if (this.cleaned.size > 5_000) this.cleaned.clear();
     this.cleaned.add(callId);
     retell.deleteCall(callId).catch((error: unknown) => {

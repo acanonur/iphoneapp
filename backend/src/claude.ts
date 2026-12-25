@@ -3,6 +3,8 @@ import Anthropic from '@anthropic-ai/sdk';
 export interface ClaudeSettings {
   apiKey: string;
   model: string;
+  /** Replaces the network layer in tests. */
+  fetch?: typeof fetch;
 }
 
 export interface JsonRequest {
@@ -14,6 +16,10 @@ export interface JsonRequest {
   effort: 'low' | 'medium' | 'high';
   /** Shown in the log when the request fails. */
   purpose: string;
+  /** For a question somebody is waiting on: how long one try may take ... */
+  timeoutMs?: number;
+  /** ... and how many more there may be. */
+  maxRetries?: number;
 }
 
 /**
@@ -45,7 +51,12 @@ export async function askForJson(
   settings: ClaudeSettings,
   request: JsonRequest,
 ): Promise<unknown | null> {
-  const client = new Anthropic({ apiKey: settings.apiKey, timeout: 90_000, maxRetries: 2 });
+  const client = new Anthropic({
+    apiKey: settings.apiKey,
+    timeout: request.timeoutMs ?? 90_000,
+    maxRetries: request.maxRetries ?? 2,
+    ...(settings.fetch ? { fetch: settings.fetch } : {}),
+  });
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: request.prompt }];
   const outputConfig = {
     effort: request.effort,
@@ -103,6 +114,9 @@ export async function askForJson(
       console.error(`Claude ${request.purpose} failed: rate limited`);
     } else if (error instanceof Anthropic.APIError) {
       console.error(`Claude ${request.purpose} failed (${error.status}): ${error.message}`);
+    } else if (error instanceof SyntaxError) {
+      // Its message quotes the answer — somebody's letter, or their call.
+      console.error(`Claude ${request.purpose} failed: the answer was not in the expected form`);
     } else {
       console.error(`Claude ${request.purpose} failed:`, error);
     }

@@ -64,7 +64,7 @@ export class RetellProvider implements CallProvider {
   private readonly client: Retell;
 
   constructor(cfg: RetellConfig, options: RetellProviderOptions) {
-    this.cfg = cfg;
+    this.cfg = { ...cfg };
     this.options = options;
     this.client = new Retell({
       apiKey: cfg.apiKey,
@@ -75,6 +75,12 @@ export class RetellProvider implements CallProvider {
       maxRetries: 1,
       ...(options.fetch ? { fetch: options.fetch } : {}),
     });
+  }
+
+  /** Which agent speaks, and from which number — once a server has set these up itself. */
+  use(setup: { agentId: string; fromNumber: string }): void {
+    this.cfg.agentId = setup.agentId;
+    this.cfg.fromNumber = setup.fromNumber;
   }
 
   private agentIdFor(task: SecretaryTask): string {

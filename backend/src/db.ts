@@ -20,6 +20,18 @@ interface Column {
   toSql(task: SecretaryTask): SqlValue;
 }
 
+const DAY_MS = 86_400_000;
+
+/** "2026-12-25", by the clock everybody shares. */
+export function dayOf(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/** "2026-12" */
+export function monthOf(date: Date): string {
+  return date.toISOString().slice(0, 7);
+}
+
 function parseLines(value: SqlValue | undefined): TranscriptLine[] {
   if (typeof value !== 'string' || !value) return [];
   try {
@@ -161,6 +173,22 @@ function rowToProfile(row: Row): Profile {
   };
 }
 
+/**
+ * One phone on a server for everybody. There is no name, no address and no
+ * password: the phone was given a random key when it first connected, and
+ * whoever has that key is this user. The key itself is not kept — only a
+ * fingerprint of it, which cannot be turned back into the key.
+ */
+export interface Account {
+  id: string;
+  /** Days, not times: enough to clean up by, and nothing more. */
+  createdOn: string;
+  seenOn: string;
+}
+
+/** Everybody together, where a counter otherwise belongs to one account. */
+export const EVERYBODY = '';
+
 export class TaskStore {
   private db: DatabaseSync;
   private closed = false;
@@ -170,6 +198,8 @@ export class TaskStore {
       mkdirSync(dirname(path), { recursive: true });
     }
     this.db = new DatabaseSync(path);
+    // What is deleted is overwritten, not just marked as free space.
+    this.db.exec('PRAGMA secure_delete = ON');
     this.migrate();
   }
 
@@ -217,6 +247,24 @@ export class TaskStore {
         answer_note TEXT,
         updated_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS accounts (
+        id TEXT PRIMARY KEY,
+        key_hash TEXT NOT NULL UNIQUE,
+        created_on TEXT NOT NULL,
+        seen_on TEXT NOT NULL,
+        wiped INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS counters (
+        account TEXT NOT NULL,
+        period TEXT NOT NULL,
+        name TEXT NOT NULL,
+        value INTEGER NOT NULL,
+        PRIMARY KEY (account, period, name)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS deleted_calls (
+        provider_call_id TEXT PRIMARY KEY,
+        deleted_on TEXT NOT NULL
+      );
     `);
     // Added after the table first shipped: an existing database gains the column.
     const profileColumns = this.db.prepare('PRAGMA table_info(profiles)').all() as Row[];
@@ -234,6 +282,7 @@ export class TaskStore {
   // MARK: Tasks
 
   create(task: SecretaryTask): void {
+    this.unwipe(task.deviceId);
     this.db
       .prepare(
         `INSERT INTO tasks (${COLUMNS.map((c) => c.name).join(', ')})
@@ -317,6 +366,17 @@ export class TaskStore {
     return row?.n ?? 0;
   }
 
+  /** Calls the secretary placed since `sinceIso`, whatever became of them. */
+  listCallsSince(sinceIso: string): SecretaryTask[] {
+    if (this.closed) return [];
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM tasks WHERE kind = 'call' AND direction = 'outbound' AND created_at >= ?",
+      )
+      .all(sinceIso) as unknown as Row[];
+    return rows.map(rowToTask);
+  }
+
   update(id: string, patch: Partial<SecretaryTask>): SecretaryTask | undefined {
     if (this.closed) return undefined;
     const current = this.get(id);
@@ -337,6 +397,199 @@ export class TaskStore {
       )
       .run(...MUTABLE_COLUMNS.map((c) => c.toSql(next)), id);
     return next;
+  }
+
+  /**
+   * Deletes a task for good. A call is remembered by the phone service's
+   * number for it — nothing else — so that a call answered while this server
+   * was away is not fetched and filed a second time.
+   */
+  deleteTask(id: string): boolean {
+    if (this.closed) return false;
+    const task = this.get(id);
+    if (!task) return false;
+    if (task.providerCallId && !task.simulated) {
+      this.db
+        .prepare('INSERT OR IGNORE INTO deleted_calls (provider_call_id, deleted_on) VALUES (?, ?)')
+        .run(task.providerCallId, dayOf(new Date()));
+    }
+    this.db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+    return true;
+  }
+
+  wasDeleted(providerCallId: string): boolean {
+    if (this.closed) return false;
+    return (
+      this.db
+        .prepare('SELECT 1 AS found FROM deleted_calls WHERE provider_call_id = ?')
+        .get(providerCallId) !== undefined
+    );
+  }
+
+  /** Every task of one owner, however many there are. */
+  listAllOf(deviceId: string): SecretaryTask[] {
+    return this.listByDevice(deviceId, -1);
+  }
+
+  /** Tasks nobody has touched since `beforeIso`. Nothing that is still going on. */
+  deleteTasksBefore(beforeIso: string): number {
+    if (this.closed) return 0;
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM tasks
+         WHERE updated_at < ? AND status NOT IN ('queued', 'dialing', 'in_progress')`,
+      )
+      .all(beforeIso) as unknown as { id: string }[];
+    for (const row of rows) this.deleteTask(row.id);
+    return rows.length;
+  }
+
+  countTasks(deviceId: string): number {
+    return this.countWhere('1 = 1', deviceId);
+  }
+
+  /** Calls that are being placed or held right now: one owner's, or everybody's. */
+  countActiveCalls(deviceId: string | null = null): number {
+    return this.countWhere(
+      "kind = 'call' AND status IN ('queued', 'dialing', 'in_progress')",
+      deviceId,
+    );
+  }
+
+  /** Letters, messages and forms that are waiting for the report writer. */
+  countQueuedDocuments(deviceId: string | null = null): number {
+    return this.countWhere(
+      "status = 'queued' AND kind IN ('letter', 'message', 'form')",
+      deviceId,
+    );
+  }
+
+  private countWhere(condition: string, deviceId: string | null): number {
+    if (this.closed) return 0;
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM tasks WHERE ${condition}${deviceId === null ? '' : ' AND device_id = ?'}`,
+      )
+      .get(...(deviceId === null ? [] : [deviceId])) as { n: number } | undefined;
+    return row?.n ?? 0;
+  }
+
+  // MARK: Accounts and counters (a server for everybody)
+
+  createAccount(id: string, keyHash: string, now = new Date()): Account {
+    const today = dayOf(now);
+    this.db
+      .prepare('INSERT INTO accounts (id, key_hash, created_on, seen_on) VALUES (?, ?, ?, ?)')
+      .run(id, keyHash, today, today);
+    return { id, createdOn: today, seenOn: today };
+  }
+
+  /** Whose key this is. Notes the day, so that a phone nobody uses any more can be forgotten. */
+  accountByKey(keyHash: string, now = new Date()): Account | undefined {
+    if (this.closed) return undefined;
+    const row = this.db
+      .prepare('SELECT id, created_on, seen_on FROM accounts WHERE key_hash = ?')
+      .get(keyHash) as { id: string; created_on: string; seen_on: string } | undefined;
+    if (!row) return undefined;
+    const today = dayOf(now);
+    if (row.seen_on !== today) {
+      this.db.prepare('UPDATE accounts SET seen_on = ? WHERE id = ?').run(today, row.id);
+    }
+    return { id: row.id, createdOn: row.created_on, seenOn: today };
+  }
+
+  countAccounts(): number {
+    if (this.closed) return 0;
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM accounts').get() as { n: number };
+    return row.n;
+  }
+
+  /**
+   * Deletes everything a user has here: tasks, conversations, name, settings.
+   * The random number the user goes by stays until the month is over, with
+   * how much of the monthly allowance is used up and nothing else — otherwise
+   * "delete my data" would be a way to get free calls without end.
+   */
+  wipe(accountId: string): void {
+    if (this.closed) return;
+    this.allOrNothing(() => this.wipeRows(accountId));
+  }
+
+  private wipeRows(accountId: string): void {
+    for (const task of this.listAllOf(accountId)) this.deleteTask(task.id);
+    this.db.prepare('DELETE FROM profiles WHERE device_id = ?').run(accountId);
+    this.db.prepare('UPDATE accounts SET wiped = 1 WHERE id = ?').run(accountId);
+  }
+
+  /** Several changes that belong together: all of them are made, or none. */
+  private allOrNothing(changes: () => void): void {
+    this.db.exec('BEGIN');
+    try {
+      changes();
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  /** The user is active again: the account is no longer one that waits to be removed. */
+  private unwipe(accountId: string): void {
+    this.db.prepare('UPDATE accounts SET wiped = 0 WHERE id = ? AND wiped = 1').run(accountId);
+  }
+
+  counter(account: string, period: string, name: string): number {
+    if (this.closed) return 0;
+    const row = this.db
+      .prepare('SELECT value FROM counters WHERE account = ? AND period = ? AND name = ?')
+      .get(account, period, name) as { value: number } | undefined;
+    return row?.value ?? 0;
+  }
+
+  addToCounter(account: string, period: string, name: string, amount = 1): void {
+    if (this.closed || amount === 0) return;
+    this.db
+      .prepare(
+        `INSERT INTO counters (account, period, name, value) VALUES (?, ?, ?, ?)
+         ON CONFLICT(account, period, name) DO UPDATE SET value = value + excluded.value`,
+      )
+      .run(account, period, name, Math.round(amount));
+  }
+
+  /**
+   * Forgets what is no longer needed: users' counters of months and days that
+   * are over, phones that deleted their data last month or have not been seen
+   * for a year, and the numbers of calls the phone service has long deleted
+   * itself. The totals of everybody together stay; they name nobody.
+   */
+  forgetTheOld(now = new Date()): void {
+    if (this.closed) return;
+    const today = dayOf(now);
+    const month = monthOf(now);
+    const yearAgo = dayOf(new Date(now.getTime() - 365 * DAY_MS));
+    const monthAgo = dayOf(new Date(now.getTime() - 31 * DAY_MS));
+
+    const gone = this.db
+      .prepare('SELECT id FROM accounts WHERE seen_on < ? OR (wiped = 1 AND seen_on < ?)')
+      .all(yearAgo, `${month}-01`) as unknown as { id: string }[];
+    for (const { id } of gone) {
+      this.allOrNothing(() => {
+        this.wipeRows(id);
+        this.db.prepare('DELETE FROM counters WHERE account = ?').run(id);
+        this.db.prepare('DELETE FROM accounts WHERE id = ?').run(id);
+      });
+    }
+    // "2026-12" is a month, "2026-12-25" a day: both sort by time.
+    this.db
+      .prepare(
+        `DELETE FROM counters
+         WHERE account != '' AND ((length(period) = 7 AND period < ?) OR (length(period) = 10 AND period < ?))`,
+      )
+      .run(month, today);
+    this.db
+      .prepare("DELETE FROM counters WHERE account = '' AND length(period) = 10 AND period < ?")
+      .run(monthAgo);
+    this.db.prepare('DELETE FROM deleted_calls WHERE deleted_on < ?').run(monthAgo);
   }
 
   // MARK: Settings
@@ -387,6 +640,7 @@ export class TaskStore {
       updatedAt: new Date().toISOString(),
     };
     if (this.closed) return saved;
+    this.unwipe(saved.deviceId);
     this.db
       .prepare(
         `INSERT INTO profiles

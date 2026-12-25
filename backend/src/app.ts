@@ -17,11 +17,22 @@ import {
   scheduleResult,
   unworkedDocumentResult,
 } from './documents.js';
-import { landingPage, pairPage } from './pairing.js';
+import {
+  Allowance,
+  connectionOf,
+  isRefusal,
+  maskedNumber,
+  shortNumber,
+  withoutNumbers,
+  type Refusal,
+} from './hosted.js';
+import { hostedPage, landingPage, pairPage } from './pairing.js';
+import { phoneProblem, preparePhone, type PhoneState } from './phone-setup.js';
 import { buildInboundVariables } from './prompt.js';
 import { MockProvider, type MockTimings } from './providers/mock.js';
 import { RetellProvider, describeError, type RetellWebhookBody } from './providers/retell.js';
 import { verifyRetellSignature } from './retell-signature.js';
+import { screenCall } from './screening.js';
 import { newTask } from './tasks.js';
 import {
   TASK_KINDS,
@@ -37,6 +48,12 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** The request body exactly as received; only kept for webhook routes. */
     rawBody?: Buffer | null;
+    /**
+     * Whose request this is, once it has been let in: the phone's own id on a
+     * server of one's own, the account its key belongs to on a server for
+     * everybody. Whatever a request reads or changes is this owner's.
+     */
+    owner: string;
   }
 }
 
@@ -132,6 +149,10 @@ export interface AppOptions {
   announce?: (line: string) => void;
   /** When to ask the phone service for a finished call's summary (used by tests). */
   analysisDelaysMs?: number[];
+  /** Replaces the network layer of the Claude client (used by tests). */
+  claudeFetch?: typeof fetch;
+  /** The time, for limits that run by the day and the month (used by tests). */
+  now?: () => Date;
 }
 
 function minutesAndSeconds(seconds: number): string {
@@ -199,6 +220,52 @@ function progressLine(task: SecretaryTask): string | null {
   }
 }
 
+/**
+ * The same for a server that strangers share. Its log is read by the owner,
+ * who has no business knowing who called whom — but has to be able to find
+ * the user somebody complains about, and to see what the month costs.
+ */
+function sharedProgressLine(task: SecretaryTask, allowance: Allowance): string | null {
+  const who = `${shortNumber(task.deviceId)} `;
+  const soFar = () => {
+    const { minutes, minutesLimit, letters, lettersLimit } = allowance.totals();
+    return `this month: ${minutes} of ${minutesLimit} minutes, ${letters} of ${lettersLimit} letters`;
+  };
+  if (task.kind !== 'call') {
+    if (task.kind === 'followup' || task.kind === 'reminder') return null;
+    switch (task.status) {
+      case 'completed':
+      case 'draft':
+      case 'needs_input':
+        return `${who}letter or message written — ${soFar()}`;
+      case 'failed':
+        return `${who}letter or message NOT written (${task.errorCode ?? 'no reason given'})`;
+      default:
+        return null;
+    }
+  }
+  switch (task.status) {
+    case 'dialing':
+      return `${who}calling ${maskedNumber(task.phoneNumber)}${task.simulated ? ' (simulated)' : ''}`;
+    case 'completed':
+      return `${who}call to ${maskedNumber(task.phoneNumber)} is over (${minutesAndSeconds(task.durationSeconds ?? 0)}) — ${soFar()}`;
+    case 'failed':
+      return `${who}call to ${maskedNumber(task.phoneNumber)} reached nobody (${task.errorCode ?? 'no reason given'})`;
+    default:
+      return null;
+  }
+}
+
+/** Trouble only the owner of the server can end, in words that say how. */
+const OWNER_ADVICE: Partial<Record<string, string>> = {
+  provider_account:
+    'Retell refused a call because of the account: check credit, payment and limits at dashboard.retellai.com → Billing.',
+  blocked:
+    'A call was refused on the way: the number you call from may not be allowed to call that country (dashboard.retellai.com → Phone Numbers).',
+  report_failed:
+    'Claude did not deliver a letter or message. If this keeps happening: check credit and limits at platform.claude.com → Billing.',
+};
+
 export interface App {
   fastify: FastifyInstance;
   store: TaskStore;
@@ -214,6 +281,11 @@ export interface App {
    * and tells the phone company where this server is now.
    */
   refreshCallAnswering(): Promise<void>;
+  /** On a server for everybody: whether real calls can be placed, and if not, why. */
+  phoneState(): PhoneState | null;
+  /** Finds the number and sets up the voice agent, on a server that does this itself. */
+  setUpPhone(): Promise<PhoneState | null>;
+  allowance: Allowance | null;
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -247,9 +319,22 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
                 return {
                   method: request.method,
                   url: redactUrl(request.url),
-                  remoteAddress: request.ip,
+                  // Strangers' internet addresses do not belong in a log.
+                  ...(config.hosted ? {} : { remoteAddress: request.ip }),
                 };
               },
+              // An error from the phone service quotes the number it is about.
+              ...(config.hosted
+                ? {
+                    err(error: Error) {
+                      return {
+                        type: error.name,
+                        message: withoutNumbers(describeError(error)),
+                        stack: withoutNumbers(error.stack ?? ''),
+                      };
+                    },
+                  }
+                : {}),
             },
           },
   });
@@ -262,7 +347,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     const status =
       typeof error.statusCode === 'number' && error.statusCode >= 400 ? error.statusCode : 500;
     if (status >= 500) {
-      request.log.error(error);
+      request.log.error({ err: error }, 'a request failed');
       return reply.code(status).send({ error: 'The server ran into a problem', code: 'internal' });
     }
     return reply
@@ -283,8 +368,21 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     : null;
 
   const claude: ClaudeSettings | null = config.anthropicApiKey
-    ? { apiKey: config.anthropicApiKey, model: config.anthropicModel }
+    ? {
+        apiKey: config.anthropicApiKey,
+        model: config.anthropicModel,
+        ...(options.claudeFetch ? { fetch: options.claudeFetch } : {}),
+      }
     : null;
+
+  const allowance = config.hosted
+    ? new Allowance(store, config, config.hosted, options.now)
+    : null;
+  /** What goes to the log. On a shared server it must not say who was called. */
+  const forLog = (message: string) => (config.hosted ? withoutNumbers(message) : message);
+  /** What went wrong at the phone service — in detail only for whoever has the account there. */
+  const forUser = (error: unknown) =>
+    config.hosted ? 'the phone service did not take the request' : describeError(error);
 
   const engine = new CallEngine({
     store,
@@ -293,15 +391,19 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     webhookSecret,
     ...(options.analysisDelaysMs ? { analysisDelaysMs: options.analysisDelaysMs } : {}),
     log: {
-      info: (message) => fastify.log.info(message),
-      warn: (message) => fastify.log.warn(message),
-      error: (message) => fastify.log.error(message),
+      info: (message) => fastify.log.info(forLog(message)),
+      warn: (message) => fastify.log.warn(forLog(message)),
+      error: (message) => fastify.log.error(forLog(message)),
     },
-    onProgress: (task) => {
-      const line = progressLine(task);
-      if (line) announce(line);
-    },
+    onProgress: (task) => tellProgress(task),
+    onCallOver: (task, seconds) => allowance?.callEnded(task, seconds),
   });
+  function tellProgress(task: SecretaryTask): void {
+    const line = allowance ? sharedProgressLine(task, allowance) : progressLine(task);
+    if (line) announce(line);
+    const advice = config.hosted && task.status === 'failed' && OWNER_ADVICE[task.errorCode ?? ''];
+    if (advice) announce(`! ${advice}`);
+  }
   /** Phones that have been let in since the server started. */
   const greeted = new Set<string>();
 
@@ -315,7 +417,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       webhookUrl: () => engine.webhookUrl(),
       maxCallMinutes: config.maxCallMinutes,
       fetch: options.retellFetch,
-      log: (message) => fastify.log.warn(message),
+      log: (message) => fastify.log.warn(forLog(message)),
     });
     provider = retell;
   } else {
@@ -327,6 +429,12 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     engine.startPolling();
   }
   engine.recoverAfterRestart();
+
+  /** Real calls on a shared server: possible once this says so. Null: nothing to set up. */
+  let phone: PhoneState | null = null;
+  if (config.hosted && retell) {
+    phone = phoneProblem(claude ? 'starting' : 'no_checker');
+  }
 
   // MARK: - Documents
 
@@ -352,6 +460,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       return;
     }
     const result = await processDocumentTask(claude, task);
+    allowance?.letterWritten(task.deviceId, result !== null);
     engine.applyUpdate(taskId, result ?? unworkedDocumentResult('report_failed'));
   }
 
@@ -381,6 +490,14 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     return match?.[1]?.trim() || null;
   }
 
+  function refuse(reply: FastifyReply, { status, ...refusal }: Refusal) {
+    return reply.code(status).send(refusal);
+  }
+
+  /** Where a phone gets its key on a server for everybody: the one door without one. */
+  const DEVICES_ROUTE = '/api/devices';
+  fastify.decorateRequest('owner', '');
+
   // Every /api route needs the access key (when one is required) and a device.
   //
   // Which routes those are is decided by the route that matched, never by the
@@ -389,6 +506,18 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
   fastify.addHook('onRequest', async (request, reply) => {
     const route = request.routeOptions.url ?? '';
     if (!route.startsWith('/api/')) return;
+    if (allowance) {
+      if (route === DEVICES_ROUTE) return;
+      // The key says who is asking — not a header anybody could write.
+      const key = presentedKey(request);
+      if (!key) {
+        return reply.code(401).send({ error: 'This server needs an access key', code: 'key_required' });
+      }
+      const account = allowance.recognise(key);
+      if (isRefusal(account)) return refuse(reply, account);
+      request.owner = account.id;
+      return;
+    }
     if (accessKey) {
       const key = presentedKey(request);
       if (!key) {
@@ -398,11 +527,13 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         return reply.code(401).send({ error: 'The access key is not correct', code: 'key_invalid' });
       }
     }
-    if (!deviceIdOf(request)) {
+    const deviceId = deviceIdOf(request);
+    if (!deviceId) {
       return reply
         .code(400)
         .send({ error: 'Missing or invalid X-Device-Id header', code: 'device_required' });
     }
+    request.owner = deviceId;
   });
 
   function profileFor(deviceId: string): Profile {
@@ -426,7 +557,9 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
 
   // MARK: - Open routes
 
-  const serverName = computerName();
+  // A shared server is not "somebody's MacBook", and its users need not know
+  // what its hosting service calls the machine.
+  const serverName = config.hosted ? 'Yaver' : computerName();
 
   function listeningPort(): number {
     const address = fastify.server.address();
@@ -455,24 +588,48 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       name: serverName,
       provider: provider.name,
       simulated: provider.simulated,
-      auth: accessKey ? 'key' : 'none',
+      // `register`: every phone gets a key of its own from this server.
+      auth: allowance ? 'register' : accessKey ? 'key' : 'none',
       reports: claude ? 'claude' : 'basic',
       ...(proof ? { proof } : {}),
     };
   });
 
   fastify.get('/', async (_request, reply) =>
-    reply.type('text/html; charset=utf-8').send(landingPage()),
+    reply.type('text/html; charset=utf-8').send(
+      config.hosted
+        ? hostedPage({
+            address: new URL(config.publicBaseUrl!).host,
+            phone: provider.simulated ? 'simulated' : phone && !phone.ready ? 'not_ready' : 'ready',
+            letters: claude !== null,
+          })
+        : landingPage(),
+    ),
   );
-  fastify.get('/pair', async (_request, reply) =>
-    reply.type('text/html; charset=utf-8').send(pairPage()),
-  );
+  if (!config.hosted) {
+    fastify.get('/pair', async (_request, reply) =>
+      reply.type('text/html; charset=utf-8').send(pairPage()),
+    );
+  }
+
+  // MARK: - Letting a phone in (a server for everybody)
+
+  if (allowance) {
+    const { addressHeader } = config.hosted!;
+    fastify.post(DEVICES_ROUTE, async (request, reply) => {
+      const connection = connectionOf(request.headers, request.socket.remoteAddress, addressHeader);
+      const admitted = allowance.admit(connection);
+      if (isRefusal(admitted)) return refuse(reply, admitted);
+      announce(`${shortNumber(admitted.account.id)} is a new user (${allowance.totals().users} so far)`);
+      return reply.code(201).send({ key: admitted.key });
+    });
+  }
 
   // MARK: - Session and profile
 
   fastify.get('/api/session', async (request) => {
-    const deviceId = deviceIdOf(request)!;
-    if (!greeted.has(deviceId)) {
+    const deviceId = request.owner;
+    if (!allowance && !greeted.has(deviceId)) {
       if (greeted.size > 1_000) greeted.clear();
       greeted.add(deviceId);
       announce('An iPhone connected — the app has found this server');
@@ -483,32 +640,41 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       provider: provider.name,
       simulated: provider.simulated,
       reports: claude ? 'claude' : 'basic',
+      /** One server for everybody: the app speaks of "Yaver", not of "your server". */
+      hosted: allowance !== null,
+      /** Whether real calls can be placed right now (a shared server sets itself up). */
+      ready: phone?.ready ?? true,
       /** Whether this server can pick up calls for its owner at all. */
-      canAnswerCalls: provider.simulated || (retell?.canAnswerCalls ?? false),
+      canAnswerCalls: !allowance && (provider.simulated || (retell?.canAnswerCalls ?? false)),
       /** The number to forward unanswered calls to. */
       answerNumber: retell?.canAnswerCalls ? (config.retell?.fromNumber ?? null) : null,
       /** Whether the phone company can reach this server (needed for live transcripts). */
       reachable: engine.publicBaseUrl !== null,
       allowedCountryPrefixes: config.allowedCountryPrefixes,
       maxCallMinutes: config.maxCallMinutes,
-      maxCallsPerDay: config.maxCallsPerDay,
-      callsToday: provider.simulated ? 0 : callsLast24Hours(),
+      // What all users of a shared server do together is not a user's business.
+      maxCallsPerDay: allowance ? 0 : config.maxCallsPerDay,
+      callsToday: allowance || provider.simulated ? 0 : callsLast24Hours(),
+      /** What this user has had this month, and may have. */
+      ...(allowance ? { usage: allowance.usage(deviceId), keepDays: config.hosted!.keepDays } : {}),
+      /** Tasks, and everything else of this owner, can be deleted from the app. */
+      canDelete: true,
       /** Other addresses this server answers on; the app keeps them as fallbacks. */
       addresses: [
         ...(engine.publicBaseUrl ? [engine.publicBaseUrl] : []),
-        ...lanUrls(listeningPort()),
+        ...(allowance ? [] : lanUrls(listeningPort())),
       ],
       profile: profileFor(deviceId),
     };
   });
 
-  fastify.get('/api/profile', async (request) => profileFor(deviceIdOf(request)!));
+  fastify.get('/api/profile', async (request) => profileFor(request.owner));
 
   fastify.put<{ Body: ProfileBody }>(
     '/api/profile',
     { schema: PROFILE_SCHEMA },
     async (request, reply) => {
-      const deviceId = deviceIdOf(request)!;
+      const deviceId = request.owner;
       const current = profileFor(deviceId);
       const body = request.body ?? {};
       const next = {
@@ -536,7 +702,12 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         next.language !== current.language ||
         next.callLanguage !== current.callLanguage ||
         next.answerNote !== current.answerNote;
-      if (retell && answeringChanged && next.answerCalls && !retell.canAnswerCalls) {
+      if (
+        answeringChanged &&
+        next.answerCalls &&
+        // One number is answered for one person, and a shared server has many.
+        (allowance || (retell && !retell.canAnswerCalls))
+      ) {
         return reply.code(409).send({
           error: 'Answering calls is not set up on this server yet',
           code: 'answering_not_set_up',
@@ -581,6 +752,47 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
   // MARK: - Tasks
 
   /**
+   * Why a call is not placed on a server for everybody, or null if it may be:
+   * whether calls can be placed at all, whether there is one left for this
+   * user and for the server, and whether it is a call that should be made.
+   * Counts as one of the user's tries for today.
+   */
+  async function refuseSharedCall(
+    owner: string,
+    number: string,
+    request: Pick<SecretaryTask, 'goal' | 'userName' | 'language'>,
+  ): Promise<Refusal | null> {
+    if (!allowance) return null;
+    if (provider.simulated) {
+      const refused = allowance.refuseCall(owner, number);
+      if (!refused) allowance.tries(owner);
+      return refused;
+    }
+    if (!claude || (phone && !phone.ready)) {
+      return { status: 503, code: 'not_ready', error: 'Calls cannot be placed yet' };
+    }
+    const refused = allowance.refuseCall(owner, number);
+    if (refused) return refused;
+    // Counted before the check, which costs something too.
+    allowance.tries(owner);
+    const verdict = await screenCall(claude, request);
+    if (verdict === 'emergency') {
+      return { status: 400, code: 'emergency', error: 'This sounds like an emergency' };
+    }
+    if (verdict === 'not_allowed') {
+      announce(`${shortNumber(owner)} asked for a call that is not made from here`);
+      return { status: 400, code: 'request_not_allowed', error: 'This call is not made' };
+    }
+    if (verdict === 'unavailable') {
+      announce(
+        '! A request could not be checked, so its call was not placed. If this keeps happening: check credit and limits at platform.claude.com → Billing.',
+      );
+      return { status: 503, code: 'check_failed', error: 'The request could not be checked' };
+    }
+    return null;
+  }
+
+  /**
    * Creates any kind of task. Calls go straight to the voice provider;
    * everything else is queued for the document worker.
    */
@@ -589,9 +801,17 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     reply: FastifyReply,
     defaultKind: TaskKind,
   ) {
-    const deviceId = deviceIdOf(request)!;
+    const deviceId = request.owner;
     const body = request.body;
     const kind = body.kind ?? defaultKind;
+    const goal = body.goal.trim();
+    const userName = cleanText(body.userName);
+    const language = body.language ?? 'de';
+    /** Only what is written needs a text to go by. */
+    const written = isDocumentKind(kind) && kind !== 'followup';
+
+    const full = allowance?.refuseTask(deviceId);
+    if (full) return refuse(reply, full);
 
     if (kind === 'call') {
       const number = body.phoneNumber;
@@ -622,13 +842,21 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       }
       // A real call says at once on whose behalf the AI is calling. Nobody
       // should be rung by an AI for "a client" they cannot name.
-      if (!provider.simulated && !cleanText(body.userName)) {
+      if (!provider.simulated && !userName) {
         return reply.code(400).send({
           error: 'A real call needs the name of the person it is made for (userName)',
           code: 'name_required',
         });
       }
-      if (
+      if (allowance) {
+        const refused =
+          (await refuseSharedCall(deviceId, number, { goal, userName, language })) ??
+          // Checking took a moment, and another request of the same user may
+          // have come in meanwhile. From here on nothing can come between
+          // this look and the call being written down.
+          allowance.refuseCall(deviceId, number, { triesCounted: true });
+        if (refused) return refuse(reply, refused);
+      } else if (
         !provider.simulated &&
         config.maxCallsPerDay > 0 &&
         callsLast24Hours() >= config.maxCallsPerDay
@@ -639,24 +867,27 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
           limit: config.maxCallsPerDay,
         });
       }
+    } else if (written) {
+      const refused = allowance?.refuseLetter(deviceId);
+      if (refused) return refuse(reply, refused);
     }
 
-    const goal = body.goal.trim();
     const task = newTask({
       deviceId,
       kind,
       goal,
       phoneNumber: kind === 'call' ? (body.phoneNumber ?? null) : null,
-      language: body.language ?? 'de',
+      language,
       summaryLanguage: body.summaryLanguage ?? 'en',
-      userName: cleanText(body.userName),
+      userName,
       status: kind === 'reminder' ? 'scheduled' : 'queued',
       simulated: kind === 'call' && provider.simulated,
-      documentText: cleanText(body.documentText),
+      documentText: written ? cleanText(body.documentText) : null,
       todo: kind === 'reminder' ? goal : null,
       todoWhen: cleanText(body.todoWhen),
     });
     store.create(task);
+    if (task.kind === 'call') allowance?.callStarts(deviceId, task.phoneNumber!);
 
     // A reminder is just a note the app asked us to keep; it is already done.
     if (kind === 'reminder') {
@@ -693,6 +924,9 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       return reply.code(201).send(updated);
     } catch (error) {
       request.log.error({ err: error }, 'provider startCall failed');
+      if (allowance) {
+        announce(`! Retell did not place a call: ${withoutNumbers(describeError(error))}`);
+      }
       // The request failed — but did the call? An event may have named it
       // while the request was still waiting: then it exists, whatever became
       // of the answer. Calling that "failed" would leave a call running that
@@ -723,7 +957,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         // Hung up before there was a call: that, not the phone service, is
         // why there is none.
         errorCode: hungUp ? 'cancelled' : 'provider_error',
-        error: hungUp ? 'Ended by the user' : describeError(error),
+        error: hungUp ? 'Ended by the user' : forUser(error),
       });
       return reply.code(502).send(updated);
     }
@@ -734,12 +968,12 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     // answered a call this server has not heard about. Not waited for — the
     // call shows up in the next list.
     engine.lookForAnsweredCallsSoon();
-    return store.listByDevice(deviceIdOf(request)!);
+    return store.listByDevice(request.owner);
   }
 
   function ownTask(request: FastifyRequest<{ Params: { id: string } }>): SecretaryTask | null {
     const task = store.get(request.params.id);
-    return task && task.deviceId === deviceIdOf(request) ? task : null;
+    return task && task.deviceId === request.owner ? task : null;
   }
 
   function getTask(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
@@ -760,7 +994,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     } catch (error) {
       request.log.error({ err: error }, 'provider stopCall failed');
       return reply.code(502).send({
-        error: `The call could not be ended: ${describeError(error)}`,
+        error: `The call could not be ended: ${forUser(error)}`,
         code: 'provider_failed',
       });
     }
@@ -781,6 +1015,58 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     cancelTask(request, reply),
   );
 
+  // MARK: - Deleting
+
+  const STILL_RUNNING = {
+    error: 'A call is still going on: end it first',
+    code: 'call_running',
+  };
+
+  /** One task: what was asked for, what was said, the report. For good. */
+  fastify.delete<{ Params: { id: string } }>('/api/tasks/:id', async (request, reply) => {
+    const task = ownTask(request);
+    if (!task) return reply.code(404).send({ error: 'Not found', code: 'not_found' });
+    if (CallEngine.isActive(task)) return reply.code(409).send(STILL_RUNNING);
+    engine.forget(task);
+    store.deleteTask(task.id);
+    return reply.code(204).send();
+  });
+
+  /** Everything this owner has here: tasks, conversations, reports, name, settings. */
+  fastify.delete('/api/me', async (request, reply) => {
+    const owner = request.owner;
+    if (store.countActiveCalls(owner) > 0) return reply.code(409).send(STILL_RUNNING);
+    // On a server of one's own, the phone company may answer in the owner's
+    // name. That goes first: if it cannot be ended now, nothing has been
+    // deleted yet, and it can be tried again.
+    const answering = store.inboundOwner();
+    if (retell?.canAnswerCalls && answering?.deviceId === owner) {
+      try {
+        if (answering.answerCalls) await retell.setInboundAnswering(false);
+        await retell.setInboundDefaults(buildInboundVariables(undefined));
+      } catch (error) {
+        request.log.error({ err: error }, 'could not take the owner off call answering');
+        // Switched off long ago: then nobody hears the name that is left there.
+        if (answering.answerCalls) {
+          return reply.code(502).send({
+            error: `The phone provider did not accept the change: ${describeError(error)}`,
+            code: 'provider_failed',
+          });
+        }
+      }
+    }
+    const tasks = store.listAllOf(owner);
+    if (tasks.some((task) => CallEngine.isActive(task))) return reply.code(409).send(STILL_RUNNING);
+    for (const task of tasks) engine.forget(task);
+    store.wipe(owner);
+    announce(
+      allowance
+        ? `${shortNumber(owner)} deleted everything they had here`
+        : 'An iPhone deleted its tasks and its name from this server',
+    );
+    return reply.code(204).send();
+  });
+
   // The call-only routes the first version of the app shipped with.
   fastify.post<{ Body: CreateTaskBody }>(
     '/api/calls',
@@ -800,12 +1086,12 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     '/api/dev/incoming',
     { schema: INCOMING_SCHEMA },
     async (request, reply) => {
-      if (!mock) {
+      if (!mock || allowance) {
         return reply
           .code(409)
           .send({ error: 'Only available while calls are simulated', code: 'not_simulated' });
       }
-      const deviceId = deviceIdOf(request)!;
+      const deviceId = request.owner;
       const profile = profileFor(deviceId);
       const requested = request.body?.language;
       // A caller who speaks another language than the owner reads is the
@@ -869,7 +1155,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
           );
         return signed
           ? null
-          : 'its signature does not match the Retell key in .env. Retell signs with the key marked for webhooks ' +
+          : 'its signature does not match RETELL_API_KEY. Retell signs with the key marked for webhooks ' +
               '(dashboard → Settings → API Keys): use that one as RETELL_API_KEY, or put it in RETELL_WEBHOOK_KEY';
       }
       // No signature to check (the simulator, or checking switched off): the
@@ -912,14 +1198,28 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     );
   });
 
+  /** Deletes what has been here long enough: at every start, and a few times a day. */
+  function tidyUp(): void {
+    if (!allowance) {
+      store.forgetTheOld();
+      return;
+    }
+    const deleted = allowance.cleanUp();
+    if (deleted > 0) announce(`${deleted} old tasks were deleted (kept for ${config.hosted!.keepDays} days)`);
+  }
+  const tidying = setInterval(tidyUp, 6 * 3_600_000);
+  tidying.unref();
+
   // Document tasks whose timer was lost in a restart would stay queued forever.
   fastify.addHook('onReady', async () => {
+    tidyUp();
     for (const deviceTask of store.listQueuedDocuments()) {
       scheduleDocumentTask(deviceTask.id, 0);
     }
   });
 
   fastify.addHook('onClose', async () => {
+    clearInterval(tidying);
     mock?.stop();
     engine.stop();
     for (const timer of pendingDocumentTimers) clearTimeout(timer);
@@ -933,6 +1233,20 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     engine,
     accessKey,
     webhookSecret,
+    allowance,
+    phoneState: () => phone,
+    async setUpPhone() {
+      if (!config.hosted || !config.retell || !retell || !claude) return phone;
+      const found = await preparePhone(config.retell, store, {
+        ...(options.retellFetch ? { fetch: options.retellFetch } : {}),
+        ...(config.retell.voiceId ? { voiceId: config.retell.voiceId } : {}),
+        say: announce,
+      });
+      if (found.ready) retell.use(found);
+      // Once it has worked, one failed look changes nothing.
+      if (found.ready || !phone?.ready) phone = found;
+      return phone;
+    },
     setPublicBaseUrl(url) {
       engine.publicBaseUrl = url;
     },

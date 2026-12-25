@@ -1416,6 +1416,80 @@ describe('the summary of a call nobody reported on', () => {
   });
 });
 
+describe('deleting on a server of one’s own', () => {
+  const INBOUND = { RETELL_INBOUND_AGENT_ID: 'agent_inbound', PUBLIC_BASE_URL: 'https://yaver.example.com' };
+  const erase = (built: App, url: string, device = DEVICE['x-device-id']) =>
+    built.fastify.inject({ method: 'DELETE', url, headers: { ...authed(built), 'x-device-id': device } });
+
+  async function answering(built: App) {
+    await built.fastify.inject({
+      method: 'PUT',
+      url: '/api/profile',
+      headers: authed(built),
+      payload: { name: 'Ali', language: 'tr', answerCalls: true },
+    });
+    await deliver(built, {
+      event: 'call_analyzed',
+      call: {
+        call_id: 'call_in_1',
+        direction: 'inbound',
+        from_number: '+4915112345678',
+        call_status: 'ended',
+        disconnection_reason: 'user_hangup',
+        transcript_object: conversation,
+      },
+    });
+    return until(() => {
+      const [task] = built.store.listByDevice(DEVICE['x-device-id']);
+      return task?.summary ? task : null;
+    });
+  }
+
+  it('removes a call here and at the phone service, even if calls are otherwise kept there', async () => {
+    const { app: built, requests } = retellApp({ ...INBOUND, RETELL_DELETE_AFTER_CALL: 'false' });
+    const task = await answering(built);
+    expect((await erase(built, `/api/tasks/${task.id}`, 'another-phone')).statusCode).toBe(404);
+    expect(requests.some((r) => r.url.includes('/v2/delete-call/'))).toBe(false);
+    expect((await erase(built, `/api/tasks/${task.id}`)).statusCode).toBe(204);
+    await until(() => requests.some((r) => r.url.includes('/v2/delete-call/call_in_1')));
+    // The phone service may still speak of it; it does not come back.
+    await deliver(built, {
+      event: 'call_analyzed',
+      call: { call_id: 'call_in_1', direction: 'inbound', from_number: '+4915112345678', transcript_object: conversation },
+    });
+    expect(built.store.listByDevice(DEVICE['x-device-id'])).toEqual([]);
+  });
+
+  it('takes the owner’s name and the answering off the phone number first', async () => {
+    const { app: built, requests } = retellApp(INBOUND);
+    await answering(built);
+    const before = requests.length;
+    expect((await erase(built, '/api/me')).statusCode).toBe(204);
+    const after = requests.slice(before);
+    const unbind = after.find((r) => r.url.includes('/update-phone-number/'))!;
+    expect(unbind.body.inbound_agents).toBeNull();
+    const wording = after.filter((r) => r.url.includes('/update-retell-llm/')).at(-1)!;
+    expect(JSON.stringify(wording.body)).not.toContain('Ali');
+    expect(built.store.listByDevice(DEVICE['x-device-id'])).toEqual([]);
+    expect(built.store.getProfile(DEVICE['x-device-id'])).toBeUndefined();
+  });
+
+  it('deletes nothing while callers would still be answered in the owner’s name', async () => {
+    let down = false;
+    const { app: built } = retellApp(INBOUND, (request) =>
+      down && request.url.includes('/update-phone-number/') ? { status: 400, body: {} } : undefined,
+    );
+    await answering(built);
+    down = true;
+    const response = await erase(built, '/api/me');
+    expect([response.statusCode, response.json().code]).toEqual([502, 'provider_failed']);
+    expect(built.store.listByDevice(DEVICE['x-device-id'])).toHaveLength(1);
+    // Another phone at home has nothing to do with it.
+    expect((await erase(built, '/api/me', 'another-phone')).statusCode).toBe(204);
+    expect(built.store.inboundOwner()).toMatchObject({ name: 'Ali', answerCalls: true });
+  });
+});
+
 describe('reading a Retell call', () => {
   it('prefers the structured transcript and maps the roles', () => {
     const call: RetellCall = {

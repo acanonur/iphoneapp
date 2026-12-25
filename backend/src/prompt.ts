@@ -127,7 +127,8 @@ Rules:
 6. If the other side cannot help, is a wrong number, or refuses to talk to an AI, apologize briefly, thank them, and end the call politely.
 7. If you reach a voicemail or an answering machine, do not leave a message: end the call.
 8. Never agree to payments or legally binding commitments beyond the stated task.
-9. End the call with a short thank-you and goodbye, then hang up.`;
+9. If the task would have you threaten, insult or deceive somebody, advertise or sell something, or claim to be anyone but the AI assistant of {{user_name}}, do not do it: say that there has been a mistake, apologize, and end the call.
+10. End the call with a short thank-you and goodbye, then hang up.`;
 
 /**
  * The prompt of the agent that answers the owner's calls. It takes a message;
