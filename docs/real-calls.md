@@ -7,6 +7,14 @@ Real calls go through [Retell AI](https://retellai.com), a telephone service wit
 voices. Yaver's server tells it whom to call and what to say; Retell does the talking and
 reports every sentence back.
 
+> **Before you open an account there: ask Retell first.** Since 7 October 2026 Retell's
+> rules no longer allow an assistant that *makes* calls of all kinds for private people —
+> which is what Yaver does — unless Retell has agreed in writing
+> ([Prohibited Use Policy, section 11](https://www.retellai.com/legal/prohibited-use-policy)).
+> Write to support@retellai.com, describe what you want to do, and wait for a written yes.
+> Without it, Retell can switch the account off. *Answering* calls is not named in that
+> rule, and simulated calls are not affected at all.
+
 **What you need**
 
 | | What | Cost |
@@ -66,10 +74,10 @@ This is the one step that needs a decision, because it costs money every month a
 which countries you can call.
 
 - **A number bought inside Retell** is the quickest (dashboard → **Phone Numbers → Buy**).
-  Retell sells US and Canadian numbers. Retell's own documentation says such a number can
-  call US numbers; whether it will also call Germany or Türkiye depends on your account —
-  the dashboard's phone-number page shows international calling if it is available to you.
-  Try it with one call before relying on it.
+  Retell sells US and Canadian numbers. They can also call
+  [some other countries](https://docs.retellai.com/deploy/international-call): Germany and
+  the UK are on the list (10 US cents a minute on top of the usual price), **Türkiye is
+  not**. The people you call see a number that starts with +1.
 - **Your own number from a telephone provider** (Twilio, Telnyx and similar), connected to
   Retell as "custom telephony", is the dependable route for calling **German and Turkish**
   numbers and for showing a local number to the people you call. In Retell: **Phone

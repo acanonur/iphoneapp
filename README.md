@@ -130,7 +130,9 @@ To use the app away from home, the server needs an address on the internet — s
 
 Real calls go through [Retell AI](https://retellai.com), a telephone service with AI
 voices. It costs money per minute and needs a phone number, so it is switched on
-deliberately. The short version:
+deliberately. **Ask Retell first:** since October 2026 its rules allow an assistant that
+makes calls for private people only with Retell's written approval
+([details](docs/real-calls.md)). The short version:
 
 ```bash
 cd backend
