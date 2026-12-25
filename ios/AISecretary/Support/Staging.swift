@@ -6,6 +6,9 @@ import Foundation
 /// available only in debug builds, by launch argument:
 ///
 ///     -yaverStage report
+///
+/// With `shared-` in front (`shared-report`), the same screens as they look to
+/// somebody who uses the server that is there for everybody.
 @MainActor
 struct Stage {
     let model: SecretaryViewModel
@@ -42,6 +45,15 @@ enum Fixtures {
     private static var name: String { reader == .de ? "Jonas Becker" : "Deniz Kaya" }
     private static var number: String { spoken == .de ? "+49 30 1234567" : "+90 232 123 45 67" }
 
+    /// The app of somebody who uses the server for everybody, rather than one
+    /// of their own.
+    private static var isShared = false
+    /// A server at home is staged with a phone service that records, the one
+    /// for everybody with one that does not.
+    private static var record: CallRecord { isShared ? .written : .recorded }
+    /// What the other side is told about it, in a language of the story.
+    private static func notice(_ language: Language) -> String { record.spoken(language) ?? "" }
+
     private static func text(_ en: String, _ de: String, _ tr: String) -> String {
         switch reader {
         case .en: return en
@@ -63,11 +75,11 @@ enum Fixtures {
                 (.other, "Praxis Dr. Weber, guten Tag.",
                  text("Dr. Weber’s practice, hello.", "", "Dr. Weber muayenehanesi, iyi günler.")),
                 (.assistant,
-                 "Guten Tag! Hier spricht ein KI-Assistent, der im Auftrag von Deniz Kaya anruft. Das Gespräch wird aufgezeichnet. Ich möchte einen Kontrolltermin für nächste Woche vereinbaren, am liebsten vormittags.",
+                 "Guten Tag! Hier spricht ein KI-Assistent, der im Auftrag von Deniz Kaya anruft. \(notice(.de)) Ich möchte einen Kontrolltermin für nächste Woche vereinbaren, am liebsten vormittags.",
                  text(
-                     "Hello! This is an AI assistant calling on behalf of Deniz Kaya. This call is being recorded. I would like to book a check-up for next week, preferably in the morning.",
+                     "Hello! This is an AI assistant calling on behalf of Deniz Kaya. \(notice(.en)) I would like to book a check-up for next week, preferably in the morning.",
                      "",
-                     "İyi günler! Ben Deniz Kaya adına arayan bir yapay zekâ asistanıyım. Bu görüşme kaydediliyor. Gelecek hafta için bir kontrol randevusu almak istiyorum, tercihen öğleden önce."
+                     "İyi günler! Ben Deniz Kaya adına arayan bir yapay zekâ asistanıyım. \(notice(.tr)) Gelecek hafta için bir kontrol randevusu almak istiyorum, tercihen öğleden önce."
                  )),
                 (.other, "Einen Moment bitte. Dienstag um 10:30 Uhr wäre noch frei.",
                  text(
@@ -89,8 +101,8 @@ enum Fixtures {
         return [
             (.other, "Ege Diş Kliniği, buyurun.", "Zahnklinik Ege, guten Tag."),
             (.assistant,
-             "Merhaba! Ben Jonas Becker adına arayan bir yapay zekâ asistanıyım. Bu görüşme kaydediliyor. Gelecek hafta için bir kontrol randevusu almak istiyorum, tercihen öğleden önce.",
-             "Guten Tag! Ich bin ein KI-Assistent und rufe im Auftrag von Jonas Becker an. Das Gespräch wird aufgezeichnet. Ich möchte für nächste Woche einen Kontrolltermin vereinbaren, am liebsten vormittags."),
+             "Merhaba! Ben Jonas Becker adına arayan bir yapay zekâ asistanıyım. \(notice(.tr)) Gelecek hafta için bir kontrol randevusu almak istiyorum, tercihen öğleden önce.",
+             "Guten Tag! Ich bin ein KI-Assistent und rufe im Auftrag von Jonas Becker an. \(notice(.de)) Ich möchte für nächste Woche einen Kontrolltermin vereinbaren, am liebsten vormittags."),
             (.other, "Bir saniye lütfen. Salı günü saat 10.30 uygun görünüyor.",
              "Einen Moment bitte. Dienstag um 10:30 Uhr wäre möglich."),
             (.assistant, "Salı 10.30 çok uygun. Randevuyu kaydedebilir misiniz?",
@@ -324,29 +336,55 @@ enum Fixtures {
     // MARK: - Staging
 
     private static func server(
-        _ status: ServerStore.Status = .connected, simulated: Bool = false
+        _ status: ServerStore.Status = .connected, simulated: Bool = false, callsUsed: Int = 3
     ) -> ServerStore {
         let store = ServerStore(
-            defaults: UserDefaults(suiteName: "yaver.stage") ?? .standard, persists: false
+            defaults: UserDefaults(suiteName: "yaver.stage") ?? .standard, persists: false,
+            builtFor: isShared ? URL(string: "https://yaver.example.com") : nil
         )
+        let provider = simulated ? "mock" : isShared ? "telnyx" : "retell"
         var session = ServerSession()
+        session.provider = provider
+        session.callRecord = record.rawValue
         session.simulated = simulated
         session.reports = "claude"
-        session.canAnswerCalls = true
-        session.answerNumber = "+49 30 5550 1234"
         session.reachable = true
+        session.canDelete = true
         session.allowedCountryPrefixes = ["+49", "+90", "+44", "+1"]
-        session.profile = ServerProfile(name: name, language: reader, answerCalls: true, answerNote: nil)
+        if isShared {
+            session.usage = ServerUsage(
+                calls: ServerUsage.Count(used: callsUsed, limit: 10),
+                letters: ServerUsage.Count(used: 5, limit: 20),
+                resetsAt: nextMonth
+            )
+            session.keepDays = 30
+        } else {
+            session.canAnswerCalls = true
+            session.answerNumber = "+49 30 5550 1234"
+        }
+        session.profile = ServerProfile(
+            name: name, language: reader, answerCalls: !isShared, answerNote: nil
+        )
         store.stage(
             health: ServerHealth(
-                service: "yaver", version: 2, name: text("Deniz’s MacBook", "Jonas’ MacBook", "Deniz’in MacBook’u"),
-                provider: simulated ? "mock" : "retell", simulated: simulated, auth: "key",
-                reports: "claude"
+                service: "yaver", version: 2,
+                name: isShared
+                    ? "Yaver" : text("Deniz’s MacBook", "Jonas’ MacBook", "Deniz’in MacBook’u"),
+                provider: provider, simulated: simulated, auth: isShared ? "register" : "key",
+                reports: "claude", callRecord: record.rawValue
             ),
             session: session,
             status: status
         )
         return store
+    }
+
+    /// The first moment of next month, as the server writes it.
+    private static var nextMonth: String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let thisMonth = calendar.dateInterval(of: .month, for: Date())
+        return ISO8601DateFormatter.withFractionalSeconds.string(from: thisMonth?.end ?? Date())
     }
 
     private static func translator() -> LiveTranslator {
@@ -410,15 +448,19 @@ enum Fixtures {
         )
     }
 
-    static func stage(named name: String) -> Stage? {
+    static func stage(named asked: String) -> Stage? {
+        isShared = asked.hasPrefix("shared-")
+        let name = isShared ? String(asked.dropFirst("shared-".count)) : asked
+
         // The translator screen reads its two languages from settings.
         UserDefaults.standard.set(reader.rawValue, forKey: "translator.myLanguage")
         UserDefaults.standard.set(spoken.rawValue, forKey: "translator.theirLanguage")
 
         let live = call(id: "live", status: .inProgress, lineCount: 4, age: 52)
         let finished = call(id: "done", status: .completed, lineCount: 5, age: 40 * 60)
-        let ledger = [live, answered, finished] + paperwork
-        let settled = [answered, finished] + paperwork
+        // A server for everybody answers nobody's calls.
+        let settled = (isShared ? [] : [answered]) + [finished] + paperwork
+        let ledger = [live] + settled
 
         func make(
             _ route: Route, tasks: [SecretaryTask], server store: ServerStore? = nil
@@ -437,16 +479,25 @@ enum Fixtures {
             var stage = make(.onboarding, tasks: [], server: server(simulated: true))
             stage.onboardingStep = 3
             return stage
+        case "data":
+            // The same step, where there is nothing to connect.
+            var stage = make(.onboarding, tasks: [], server: server(.unknown))
+            stage.onboardingStep = 3
+            return stage
         case "home":
             return make(.home, tasks: ledger)
         case "offline":
             return make(.home, tasks: [], server: server(.unreachable(.notRunning)))
         case "brief":
             return make(.brief(.call), tasks: settled)
+        case "used-up":
+            return make(.brief(.call), tasks: settled, server: server(callsUsed: 10))
         case "call":
             return make(.call("live"), tasks: ledger)
         case "report":
             return make(.report("done"), tasks: settled)
+        case "letter":
+            return make(.report("letter"), tasks: settled)
         case "answered":
             return make(.report("answered"), tasks: settled)
         case "failed":

@@ -22,7 +22,8 @@ set -eu
 APP="$1"
 OUT="$2"
 BUNDLE=com.canonur.aisecretary
-STAGES="call report answered translator home brief answering"
+# The app as everybody gets it from the App Store: with one server for all.
+STAGES="shared-call shared-report shared-translator shared-letter shared-home shared-brief"
 MEDIUM="6.3-inch"
 LARGE="6.9-inch"
 
@@ -61,7 +62,7 @@ for LANGUAGE in en de tr; do
       -aisecretary.reportLanguage "$LANGUAGE" \
       -aisecretary.callLanguage "$CALLS" >/dev/null
     sleep 5
-    FILE="$NUMBER-$STAGE.jpg"
+    FILE="$NUMBER-${STAGE#shared-}.jpg"
     xcrun simctl io "$UDID" screenshot --type=jpeg "$OUT/$MEDIUM/$LANGUAGE/$FILE" >/dev/null 2>&1
     sips -z 2868 1320 "$OUT/$MEDIUM/$LANGUAGE/$FILE" --out "$OUT/$LARGE/$LANGUAGE/$FILE" >/dev/null
     for FOLDER in "$MEDIUM" "$LARGE"; do

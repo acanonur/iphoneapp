@@ -4,7 +4,9 @@
   Yaver's privacy manifest, read by App Store Connect.
 
   No tracking, and no data collected by the developer: everything the app
-  sends goes to the Yaver server the user connects it to (their own).
+  sends goes to the Yaver server the user connects it to (their own). An app
+  that is built for a server for everybody carries another one instead:
+  Config/PrivacyInfo-for-everybody.xcprivacy.
 
   The one "required reason" API the app uses is UserDefaults (and
   @AppStorage on top of it), to keep its own settings: CA92.1 is the reason

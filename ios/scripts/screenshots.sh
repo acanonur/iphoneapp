@@ -11,7 +11,11 @@ set -eu
 APP="$1"
 OUT="$2"
 BUNDLE=com.canonur.aisecretary
+# The app with a server of one's own, then what is different about it with the
+# server that is there for everybody.
 STAGES="onboarding connect home offline brief call report answered failed translator settings answering consent"
+STAGES="$STAGES shared-onboarding shared-data shared-home shared-offline shared-brief shared-used-up"
+STAGES="$STAGES shared-call shared-letter shared-settings shared-consent"
 
 . "$(dirname "$0")/simulator.sh"
 xcrun simctl install "$UDID" "$APP"
@@ -32,7 +36,7 @@ for LANGUAGE in en de tr; do
       -aisecretary.userName "$NAME" \
       -aisecretary.reportLanguage "$LANGUAGE" \
       -aisecretary.callLanguage "$CALLS" >/dev/null
-    sleep 4
+    sleep 3
     xcrun simctl io "$UDID" screenshot "$OUT/$LANGUAGE/$STAGE.png" >/dev/null 2>&1
     # Half size is plenty to judge a layout, and keeps the branch small.
     sips -Z 1748 "$OUT/$LANGUAGE/$STAGE.png" >/dev/null 2>&1 || true

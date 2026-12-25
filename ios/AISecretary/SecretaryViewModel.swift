@@ -1,6 +1,17 @@
 import Foundation
 import Observation
 
+/// There is no server to send anything to. Says why in the words every screen
+/// has for it.
+struct NotConnected: LocalizedError {
+    let trouble: ServerStore.Trouble?
+
+    var errorDescription: String? {
+        guard let trouble else { return ConnectionProblem.notRunning.title }
+        return "\(trouble.title) \(trouble.advice)"
+    }
+}
+
 @Observable
 @MainActor
 final class SecretaryViewModel {
@@ -17,6 +28,9 @@ final class SecretaryViewModel {
     /// Handed-back tasks whose report the user has opened. Kept on the phone:
     /// what has been read is a fact about this reader, not about the task.
     private var seenTaskIDs: Set<String>
+    /// Tasks the user has just deleted. A list that was asked for before that
+    /// can still arrive afterwards, and must not bring them back.
+    private var deletedTaskIDs: Set<String> = []
 
     private static let seenKey = "yaver.seenTasks"
 
@@ -80,6 +94,11 @@ final class SecretaryViewModel {
 
     private var api: APIClient { APIClient(server.endpoint) }
 
+    /// Every list that comes from the server goes through here.
+    private func show(_ fresh: [SecretaryTask]) {
+        tasks = fresh.filter { !deletedTaskIDs.contains($0.id) }
+    }
+
     // MARK: - Loading
 
     /// Connects if need be, then loads the ledger. Safe to call often.
@@ -92,7 +111,7 @@ final class SecretaryViewModel {
             guard await server.connect() else { return }
         }
         do {
-            tasks = try await api.listTasks()
+            show(try await api.listTasks())
             errorMessage = nil
             managePolling()
         } catch {
@@ -114,13 +133,25 @@ final class SecretaryViewModel {
         switch apiError {
         case .unreachable, .keyRequired, .keyInvalid:
             if await server.connect(), let fresh = try? await api.listTasks() {
-                tasks = fresh
+                show(fresh)
                 errorMessage = nil
                 managePolling()
             }
         default:
             errorMessage = apiError.localizedDescription
         }
+    }
+
+    /// The AI services a task of this kind would go to, and that the user has
+    /// not allowed yet. What the server is set up for decides that, and it can
+    /// change behind the app's back: a server that has begun to place real
+    /// calls must not pass for a simulation. So it is asked first — and a task
+    /// nobody can say this about is not sent.
+    func consentMissing(for kind: TaskKind) async throws -> [AIService] {
+        if !(await server.refreshSession()) {
+            guard await server.connect() else { throw NotConnected(trouble: server.trouble) }
+        }
+        return AIConsent.missing(for: kind, server: server)
     }
 
     @discardableResult
@@ -149,7 +180,7 @@ final class SecretaryViewModel {
         by request: NewTaskRequest, besides known: Set<String>
     ) async -> SecretaryTask? {
         guard let fresh = try? await api.listTasks() else { return nil }
-        tasks = fresh
+        show(fresh)
         return fresh.first { task in
             !known.contains(task.id)
                 && task.kind == request.kind
@@ -222,6 +253,54 @@ final class SecretaryViewModel {
         return tasks.contains { $0.kind == .reminder && $0.goal == todo }
     }
 
+    // MARK: - Deleting
+
+    /// Deletes a task for good: on the server, from the list, and with the
+    /// notification that was set for it.
+    /// Returns nil when it is done, or the reason it could not be.
+    func delete(_ task: SecretaryTask) async -> String? {
+        do {
+            try await api.deleteTask(id: task.id)
+        } catch APIError.server(404, _, _, _) {
+            // Already gone. That is what was wanted.
+        } catch {
+            return error.localizedDescription
+        }
+        deletedTaskIDs.insert(task.id)
+        tasks.removeAll { $0.id == task.id }
+        Reminders.cancel(id: task.id)
+        return nil
+    }
+
+    /// Deletes everything there is about this user: on the server, and what
+    /// the app has kept on the phone. Afterwards the app is as if it had just
+    /// been installed.
+    /// Returns nil when it is done, or the reason it could not be.
+    func deleteEverything() async -> String? {
+        if !server.isConnected { await server.connect() }
+        guard server.isConnected else {
+            return NotConnected(trouble: server.trouble).localizedDescription
+        }
+        do {
+            try await api.deleteEverything()
+        } catch APIError.keyInvalid where server.isForEverybody {
+            // The server does not know this user any more: nothing is left.
+        } catch {
+            return error.localizedDescription
+        }
+        stopPolling()
+        Reminders.cancelAll()
+        AIConsent.withdrawAll()
+        deletedTaskIDs.formUnion(tasks.map(\.id))
+        tasks = []
+        seenTaskIDs = []
+        UserDefaults.standard.removeObject(forKey: Self.seenKey)
+        errorMessage = nil
+        wantedProfile = nil
+        server.forgetSession()
+        return nil
+    }
+
     // MARK: - Profile
 
     /// Tells the server who the secretary works for. It needs the name and the
@@ -277,7 +356,7 @@ final class SecretaryViewModel {
                     )
                 )
                 server.setSession(profile: saved)
-            } catch let APIError.server(status, _, _) where (400 ..< 500).contains(status) {
+            } catch let APIError.server(status, _, _, _) where (400 ..< 500).contains(status) {
                 // The server will not take these values, however often it is
                 // asked: leave it until they change.
                 if wantedProfile == wanted { wantedProfile = nil }
@@ -336,7 +415,7 @@ final class SecretaryViewModel {
                 try? await Task.sleep(for: interval)
                 if Task.isCancelled { break }
                 do {
-                    self.tasks = try await self.api.listTasks()
+                    self.show(try await self.api.listTasks())
                     self.errorMessage = nil
                     misses = 0
                 } catch {

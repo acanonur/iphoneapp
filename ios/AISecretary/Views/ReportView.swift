@@ -18,6 +18,9 @@ struct ReportView: View {
     @State private var retryError: String?
     /// The AI services a new call would go to that the user has not allowed yet.
     @State private var consentAsked: [AIService]?
+    @State private var confirmingDeletion = false
+    @State private var isDeleting = false
+    @State private var deletionError: String?
 
     private var task: SecretaryTask? { model.task(withID: taskID) }
 
@@ -69,7 +72,11 @@ struct ReportView: View {
                         if task.summary != nil || task.result != nil {
                             reportProblemLink
                         }
+                        if canDelete(task) {
+                            deleteBlock(task)
+                        }
                     }
+                    .padding(.bottom, 24)
                     .padding(.horizontal, Modernist.gutter)
                 } else {
                     Text(L("This task is no longer on the server."))
@@ -139,7 +146,10 @@ struct ReportView: View {
 
                 // A call that was cut short still has a summary; say why it ended.
                 if let problem = task.problem, task.summary != nil {
-                    Notice(title: problem.title, message: problem.explanation)
+                    Notice(
+                        title: problem.title,
+                        message: problem.explanation(forEverybody: model.server.isForEverybody)
+                    )
                         .padding(.top, 14)
                 }
 
@@ -166,7 +176,9 @@ struct ReportView: View {
     /// why there is none, in plain words.
     private func explanation(_ task: SecretaryTask) -> String {
         if let summary = task.summary, !summary.isEmpty { return summary }
-        if let problem = task.problem { return problem.explanation }
+        if let problem = task.problem {
+            return problem.explanation(forEverybody: model.server.isForEverybody)
+        }
         if task.status == .failed {
             return L("The call could not be completed. Nothing was agreed.")
         }
@@ -272,14 +284,12 @@ struct ReportView: View {
         retryError = nil
         Task {
             defer { isRetrying = false }
-            // Read fresh what the server can do now (see BriefView.submit).
-            await model.server.refreshSession()
-            let missing = AIConsent.missing(for: .call, server: model.server)
-            guard missing.isEmpty else {
-                consentAsked = missing
-                return
-            }
             do {
+                let missing = try await model.consentMissing(for: .call)
+                guard missing.isEmpty else {
+                    consentAsked = missing
+                    return
+                }
                 let again = try await model.create(
                     NewTaskRequest(
                         kind: .call,
@@ -414,7 +424,53 @@ struct ReportView: View {
                 variant: .ghost, fontSize: 14, horizontalPadding: 0, verticalPadding: 8, hitSlop: 6
             )
         )
-        .padding(.bottom, 24)
+    }
+
+    // MARK: - Deleting
+
+    /// Not while the call is going on: that has to be ended first.
+    private func canDelete(_ task: SecretaryTask) -> Bool {
+        model.server.session?.canDelete == true && !task.status.isActive
+    }
+
+    private func deleteBlock(_ task: SecretaryTask) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                confirmingDeletion = true
+            } label: {
+                Text(isDeleting ? L("Deleting…") : L("Delete this task"))
+            }
+            .buttonStyle(
+                ModernistButtonStyle(
+                    variant: .ghost, fontSize: 14, horizontalPadding: 0, verticalPadding: 8,
+                    foreground: Modernist.Accent.s700, hitSlop: 6
+                )
+            )
+            .disabled(isDeleting)
+            .confirmationDialog(
+                L("Delete this task?"), isPresented: $confirmingDeletion, titleVisibility: .visible
+            ) {
+                Button(L("Delete"), role: .destructive) { delete(task) }
+                Button(L("Cancel"), role: .cancel) {}
+            } message: {
+                Text(L("What you asked for, the conversation and the report are deleted for good."))
+            }
+            if let deletionError {
+                Notice(title: L("That did not work."), message: deletionError, tone: .accent)
+                    .padding(.top, 8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func delete(_ task: SecretaryTask) {
+        isDeleting = true
+        deletionError = nil
+        Task {
+            deletionError = await model.delete(task)
+            isDeleting = false
+            if deletionError == nil { goHome() }
+        }
     }
 
     // MARK: - Transcript

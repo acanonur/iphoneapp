@@ -20,6 +20,10 @@ struct BriefView: View {
     @State private var documentText = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    /// What the user wrote sounds like an emergency: the message then comes
+    /// with the emergency number, one tap away.
+    @State private var isEmergency = false
+    @Environment(\.openURL) private var openURL
     @State private var notificationsOff = false
     @State private var pendingCreated: SecretaryTask?
     @State private var showingCamera = false
@@ -36,13 +40,13 @@ struct BriefView: View {
     /// Screenshots only: open with the permission question on screen.
     private let asksConsentAtOnce: Bool
 
-    /// What the server accepts.
     /// The name as the server takes it: trimmed, of a sensible length, or none.
     private static func cleanName(_ name: String) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : String(trimmed.prefix(80))
     }
 
+    /// What the server accepts.
     private static let goalLimit = 2_000
     private static let documentLimit = 20_000
 
@@ -90,8 +94,50 @@ struct BriefView: View {
             && Self.cleanName(userName) == nil
     }
 
+    /// Why nothing of this kind can be asked for at the moment, whatever is
+    /// typed: this month's share of the server for everybody is used up, or it
+    /// is not ready yet. Known before anything is typed, so it is said before.
+    private var pause: (title: String, message: String)? {
+        guard model.server.isConnected, let session = model.server.session else { return nil }
+        if isCall, !session.ready {
+            return (
+                L("Yaver cannot place calls right now."),
+                L("Letters, messages and forms work as usual. Try calling again later.")
+            )
+        }
+        guard let usage = session.usage else { return nil }
+        let count: ServerUsage.Count
+        let title: String
+        switch briefType {
+        case .call:
+            (count, title) = (usage.calls, L("Your calls for this month are used up."))
+        case .letter, .message, .form:
+            (count, title) = (usage.letters, L("Your letters and messages for this month are used up."))
+        case .followup, .reminder:
+            return nil
+        }
+        guard count.isUsedUp else { return nil }
+        let day = usage.resetDate.map(DateFormatting.day)
+        return (title, day.map { Lf("It goes on again on %@.", $0) } ?? "")
+    }
+
+    /// How much of the month is left, while there is something left.
+    private var usageLine: String? {
+        guard pause == nil, model.server.isConnected, let usage = model.server.session?.usage else {
+            return nil
+        }
+        switch briefType {
+        case .call:
+            return Lf("%1$d of %2$d calls used this month", usage.calls.used, usage.calls.limit)
+        case .letter, .message, .form:
+            return Lf("%1$d of %2$d letters and messages used this month", usage.letters.used, usage.letters.limit)
+        case .followup, .reminder:
+            return nil
+        }
+    }
+
     private var canSubmit: Bool {
-        guard !isSubmitting, !isReadingDocument, !writerMissing, !nameMissing,
+        guard !isSubmitting, !isReadingDocument, !writerMissing, !nameMissing, pause == nil,
               goal.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
         else {
             return false
@@ -161,7 +207,7 @@ struct BriefView: View {
         }
         let allowed = model.server.session?.allowedCountryPrefixes ?? []
         if !allowed.isEmpty, !allowed.contains(where: { normalizedPhone.hasPrefix($0) }) {
-            return Lf("Your server only calls numbers starting with %@.", allowed.joined(separator: ", "))
+            return Lf("Yaver only calls numbers starting with %@.", allowed.joined(separator: ", "))
         }
         return nil
     }
@@ -181,10 +227,15 @@ struct BriefView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     typeField
+                    if let pause {
+                        Notice(title: pause.title, message: pause.message, tone: .accent)
+                    }
                     if writerMissing {
                         Notice(
                             title: CallProblem.reportsOff.title,
-                            message: CallProblem.reportsOff.explanation,
+                            message: CallProblem.reportsOff.explanation(
+                                forEverybody: model.server.isForEverybody
+                            ),
                             tone: .accent
                         )
                     }
@@ -210,7 +261,9 @@ struct BriefView: View {
                     if isCall, model.server.isConnected, model.server.isSimulated {
                         Notice(
                             title: L("Calls are simulated"),
-                            message: L("Your server is not connected to a phone service yet, so this call will be acted out, not placed.")
+                            message: model.server.isForEverybody
+                                ? L("No real phone call is made for now. You can try everything.")
+                                : L("Your server is not connected to a phone service yet, so this call will be acted out, not placed.")
                         )
                     }
                     exampleButton
@@ -251,7 +304,9 @@ struct BriefView: View {
         // Before anything personal goes to an AI service for the first time.
         .aiConsentQuestion($consentAsked, onAllow: submit)
         .task {
-            if asksConsentAtOnce { consentAsked = [.phoneCalls, .writing] }
+            if asksConsentAtOnce {
+                consentAsked = AIConsent.needed(for: .call, server: model.server)
+            }
             // So "Calls are simulated" is only said of a server that still
             // simulates them.
             await model.server.refreshSession()
@@ -268,13 +323,16 @@ struct BriefView: View {
             }
         }
         .alert(
-            L("Could not send the task"),
+            isEmergency ? L("Call for help yourself") : L("Could not send the task"),
             isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
             )
         ) {
-            Button(L("OK")) { errorMessage = nil }
+            if isEmergency {
+                Button(Lf("Call %@", Emergency.number)) { openURL(Emergency.url) }
+            }
+            Button(L("OK"), role: .cancel) { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "")
         }
@@ -309,12 +367,19 @@ struct BriefView: View {
 
     private var goalField: some View {
         Field(label: L("What should Yaver do?")) {
-            DSTextEditor(
-                placeholder: Lf("e.g. %@", Self.exampleGoal),
-                text: $goal,
-                minHeight: 128,
-                fontSize: 16
-            )
+            VStack(alignment: .leading, spacing: 6) {
+                DSTextEditor(
+                    placeholder: Lf("e.g. %@", Self.exampleGoal),
+                    text: $goal,
+                    minHeight: 128,
+                    fontSize: 16
+                )
+                if isCall {
+                    Text(L("Write only what the other side needs to know."))
+                        .typeStyle(.captionSmall)
+                        .foregroundStyle(Modernist.Neutral.s700)
+                }
+            }
         }
     }
 
@@ -455,6 +520,12 @@ struct BriefView: View {
             )
             .typeStyle(.smallTight)
             .foregroundStyle(Modernist.Neutral.s700)
+            if let usageLine {
+                Text(usageLine)
+                    .typeStyle(TypeStyle(size: 13, weight: .regular, lineHeight: 1.4, tabularNumbers: true))
+                    .foregroundStyle(Modernist.Neutral.s700)
+                    .padding(.top, 10)
+            }
         }
     }
 
@@ -476,17 +547,12 @@ struct BriefView: View {
         isSubmitting = true
         Task {
             defer { isSubmitting = false }
-            // What the server is set up for decides what has to be asked
-            // first. Read it fresh: a server that places real calls or writes
-            // with Claude since the app last looked must not pass for a
-            // simulation.
-            await model.server.refreshSession()
-            let missing = AIConsent.missing(for: briefType, server: model.server)
-            guard missing.isEmpty else {
-                consentAsked = missing
-                return
-            }
             do {
+                let missing = try await model.consentMissing(for: briefType)
+                guard missing.isEmpty else {
+                    consentAsked = missing
+                    return
+                }
                 let created = try await model.create(
                     NewTaskRequest(
                         kind: briefType,
@@ -521,6 +587,7 @@ struct BriefView: View {
                 }
                 onCreated(created)
             } catch {
+                isEmergency = (error as? APIError)?.isEmergency == true
                 errorMessage = error.localizedDescription
             }
         }

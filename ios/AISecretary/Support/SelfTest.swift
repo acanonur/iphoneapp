@@ -4,7 +4,7 @@ import Foundation
 /// The app checking itself against a real server, with nobody touching it.
 ///
 /// The build machine starts the server, launches the app in the simulator with
-/// `-yaverSelfTest flow` (or `key`), and reads the verdicts the app writes to
+/// `-yaverSelfTest flow` (or `key`, or `shared`), and reads the verdicts the app writes to
 /// `Documents/selftest.json` — see `ios/scripts/selftest.sh`. Nothing else
 /// runs the app's own connecting, decoding and polling against the server
 /// they were written for, so this is what stands between "it compiles" and
@@ -43,6 +43,7 @@ final class SelfTest {
         save()
         switch report.plan {
         case "key": await keyPlan()
+        case "shared": await sharedPlan()
         default: await flowPlan()
         }
         report.done = true
@@ -105,26 +106,12 @@ final class SelfTest {
                 + "callers=\(server.session?.profile.callLanguage?.rawValue ?? "-")"
         )
 
-        await placeACall()
+        await placeACall(thenDelete: true)
         await hangUpACall()
         await answerACall()
         await handlePaperwork()
 
-        do {
-            _ = try await model.create(
-                NewTaskRequest(
-                    kind: .call, goal: "Ask about opening hours.", phoneNumber: "+74951234567",
-                    language: .en, summaryLanguage: .en
-                )
-            )
-            check("refuses a country the server may not call", false, "the call was accepted")
-        } catch {
-            check(
-                "refuses a country the server may not call",
-                error.localizedDescription == L("Your server is not set up to call this country."),
-                error.localizedDescription
-            )
-        }
+        await refuseACountry()
 
         let problem = await model.saveAnswering(enabled: true, note: "Back at six.")
         check(
@@ -139,7 +126,25 @@ final class SelfTest {
         try? await Task.sleep(for: .seconds(3))
     }
 
-    private func placeACall() async {
+    private func refuseACountry() async {
+        do {
+            _ = try await model.create(
+                NewTaskRequest(
+                    kind: .call, goal: "Ask about opening hours.", phoneNumber: "+74951234567",
+                    language: .en, summaryLanguage: .en
+                )
+            )
+            check("refuses a country the server may not call", false, "the call was accepted")
+        } catch {
+            check(
+                "refuses a country the server may not call",
+                error.localizedDescription == L("Yaver is not set up to call this country."),
+                error.localizedDescription
+            )
+        }
+    }
+
+    private func placeACall(thenDelete: Bool = false) async {
         do {
             let call = try await model.create(
                 NewTaskRequest(
@@ -179,6 +184,16 @@ final class SelfTest {
             )
             show(.report(call.id))
             try? await Task.sleep(for: .seconds(4))
+
+            guard thenDelete, let ended else { return }
+            let problem = await model.delete(ended)
+            await model.refresh()
+            check(
+                "deletes a task for good",
+                problem == nil && model.errorMessage == nil && model.task(withID: call.id) == nil,
+                problem ?? "\(model.tasks.count) task(s) left"
+            )
+            show(.home)
         } catch {
             check("places a call", false, error.localizedDescription)
         }
@@ -279,6 +294,115 @@ final class SelfTest {
         } catch {
             check("handles paperwork", false, error.localizedDescription)
         }
+    }
+
+    // MARK: - The server that is there for everybody
+
+    /// What somebody does who has just installed the app and knows nothing of
+    /// a server: they use it. The address comes with the app (here: with the
+    /// launch argument `-yaverHostedServer`); nobody types, scans or searches.
+    private func sharedPlan() async {
+        let server = model.server
+        check(
+            "starts out with the server the app was built for",
+            server.isForEverybody && !server.hasLeftSharedServer,
+            "place=\(server.place)"
+        )
+
+        await model.refresh()
+        let firstKey = server.endpoint.accessKey
+        check(
+            "connects by itself and is given a key of its own",
+            server.isConnected && !firstKey.isEmpty && model.errorMessage == nil && model.tasks.isEmpty,
+            "status=\(server.status) key=\(firstKey.isEmpty ? "none" : "received") "
+                + "detail=\(server.failureDetail ?? "-")"
+        )
+        guard server.isConnected else { return }
+        check(
+            "knows what may be used this month",
+            server.session?.usage?.calls == ServerUsage.Count(used: 0, limit: 10)
+                && server.session?.usage?.resetDate != nil && server.session?.canDelete == true
+                && server.session?.canAnswerCalls == false,
+            "usage=\(String(describing: server.session?.usage)) keepDays=\(server.session?.keepDays ?? 0)"
+        )
+
+        await model.syncProfile(name: "Deniz Kaya", language: .en, callLanguage: .de)
+        check(
+            "tells the server who it works for",
+            server.session?.profile.name == "Deniz Kaya",
+            "name=\(server.session?.profile.name ?? "-")"
+        )
+
+        await placeACall()
+        await server.refreshSession()
+        check(
+            "counts the call",
+            server.session?.usage?.calls.used == 1,
+            "used=\(server.session?.usage?.calls.used ?? -1)"
+        )
+        await hangUpACall()
+        await refuseACountry()
+
+        // Somebody else, on another phone: a stranger to this one.
+        let other = SecretaryViewModel(server: ServerStore(persists: false, builtFor: server.baseURL))
+        await other.refresh()
+        check(
+            "shows nobody else's tasks",
+            other.server.isConnected && other.tasks.isEmpty && !model.tasks.isEmpty
+                && other.server.endpoint.accessKey != firstKey,
+            "mine=\(model.tasks.count) theirs=\(other.tasks.count) status=\(other.server.status)"
+        )
+
+        await visitAServerAtHome(firstKey: firstKey)
+
+        show(.settings)
+        try? await Task.sleep(for: .seconds(3))
+        await server.refreshSession()
+        let used = server.session?.usage?.calls.used ?? -1
+        let problem = await model.deleteEverything()
+        check(
+            "deletes everything about the user",
+            problem == nil && model.tasks.isEmpty && server.session == nil,
+            problem ?? "\(model.tasks.count) task(s) left"
+        )
+        await model.refresh()
+        check(
+            "goes on after that with an empty list — and no new free calls",
+            server.isConnected && model.tasks.isEmpty && model.errorMessage == nil
+                && used > 0 && server.session?.usage?.calls.used == used,
+            "status=\(server.status) \(model.tasks.count) task(s) "
+                + "used before=\(used) after=\(server.session?.usage?.calls.used ?? -1)"
+        )
+        show(.home)
+        try? await Task.sleep(for: .seconds(3))
+    }
+
+    /// Somebody who has a server at home, too, points the app at it — and
+    /// comes back later.
+    private func visitAServerAtHome(firstKey: String) async {
+        let server = model.server
+        guard let address = UserDefaults.standard.string(forKey: "yaverSelfTestAddress"),
+              let key = UserDefaults.standard.string(forKey: "yaverSelfTestKey")
+        else { return }
+        let tasks = Set(model.tasks.map(\.id))
+
+        await server.use(address: address, key: key)
+        await model.refresh()
+        check(
+            "can be pointed at a server at home instead",
+            server.isConnected && !server.isForEverybody && server.hasLeftSharedServer
+                && server.endpoint.accessKey == key && model.tasks.isEmpty,
+            "status=\(server.status) place=\(server.place) \(model.tasks.count) task(s)"
+        )
+
+        await server.returnToSharedServer()
+        await model.refresh()
+        check(
+            "comes back as the user it was before",
+            server.isConnected && server.isForEverybody && server.endpoint.accessKey == firstKey
+                && Set(model.tasks.map(\.id)) == tasks,
+            "status=\(server.status) place=\(server.place) \(model.tasks.count) of \(tasks.count) task(s)"
+        )
     }
 
     // MARK: - A server that asks for its access key

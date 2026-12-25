@@ -16,6 +16,8 @@ struct ServerHealth: Decodable, Equatable {
     var simulated: Bool?
     var auth: String?
     var reports: String?
+    /// What becomes of the words spoken on a call (see `CallRecord`).
+    var callRecord: String?
     /// Proof that the server holds the access key: an HMAC of the challenge.
     var proof: String?
 
@@ -23,6 +25,9 @@ struct ServerHealth: Decodable, Equatable {
     /// less; they still work, but should be updated.
     var isCurrent: Bool { (version ?? 0) >= ServerContract.apiVersion }
     var needsKey: Bool { auth == "key" }
+    /// A server that is there for everybody: it gives every phone that asks a
+    /// key of its own.
+    var registersPhones: Bool { auth == "register" }
 }
 
 /// What the secretary knows about the person it works for.
@@ -48,9 +53,34 @@ struct ServerProfile: Codable, Equatable {
     }
 }
 
+/// How much of what a server does for one user in a month has been used, and
+/// how much there is. Only a server for everybody counts like this.
+struct ServerUsage: Decodable, Equatable {
+    struct Count: Decodable, Equatable {
+        var used: Int
+        var limit: Int
+
+        var isUsedUp: Bool { used >= limit }
+    }
+
+    /// Conversations: a call nobody answered is not one.
+    var calls: Count
+    /// Letters, messages and forms.
+    var letters: Count
+    /// The first moment of next month, when everybody starts again.
+    var resetsAt: String?
+
+    var resetDate: Date? { resetsAt.flatMap(ISO8601DateFormatter.date(fromServer:)) }
+}
+
 /// What the server tells the app once it is let in (`GET /api/session`).
 struct ServerSession: Decodable, Equatable {
+    /// The phone service calls go through: "retell", "twilio" — or "mock".
+    var provider: String?
+    var callRecord: String?
     var simulated = true
+    /// False while a server for everybody cannot place real calls yet.
+    var ready = true
     var reports = "basic"
     var canAnswerCalls = false
     var answerNumber: String?
@@ -59,19 +89,29 @@ struct ServerSession: Decodable, Equatable {
     var maxCallMinutes: Double?
     var maxCallsPerDay: Int?
     var callsToday: Int?
+    /// What this user has had this month, and may have.
+    var usage: ServerUsage?
+    /// After how many days a finished task is deleted by itself.
+    var keepDays: Int?
+    /// Tasks, and everything else about this user, can be deleted from the app.
+    var canDelete = false
     var addresses: [String] = []
     var profile = ServerProfile()
 
     private enum CodingKeys: String, CodingKey {
-        case simulated, reports, canAnswerCalls, answerNumber, reachable
-        case allowedCountryPrefixes, maxCallMinutes, maxCallsPerDay, callsToday, addresses, profile
+        case provider, callRecord, simulated, ready, reports, canAnswerCalls, answerNumber, reachable
+        case allowedCountryPrefixes, maxCallMinutes, maxCallsPerDay, callsToday
+        case usage, keepDays, canDelete, addresses, profile
     }
 
     init() {}
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try values.decodeIfPresent(String.self, forKey: .provider)
+        callRecord = try values.decodeIfPresent(String.self, forKey: .callRecord)
         simulated = try values.decodeIfPresent(Bool.self, forKey: .simulated) ?? true
+        ready = try values.decodeIfPresent(Bool.self, forKey: .ready) ?? true
         reports = try values.decodeIfPresent(String.self, forKey: .reports) ?? "basic"
         canAnswerCalls = try values.decodeIfPresent(Bool.self, forKey: .canAnswerCalls) ?? false
         answerNumber = try values.decodeIfPresent(String.self, forKey: .answerNumber)
@@ -81,6 +121,9 @@ struct ServerSession: Decodable, Equatable {
         maxCallMinutes = try values.decodeIfPresent(Double.self, forKey: .maxCallMinutes)
         maxCallsPerDay = try values.decodeIfPresent(Int.self, forKey: .maxCallsPerDay)
         callsToday = try values.decodeIfPresent(Int.self, forKey: .callsToday)
+        usage = try values.decodeIfPresent(ServerUsage.self, forKey: .usage)
+        keepDays = try values.decodeIfPresent(Int.self, forKey: .keepDays)
+        canDelete = try values.decodeIfPresent(Bool.self, forKey: .canDelete) ?? false
         addresses = try values.decodeIfPresent([String].self, forKey: .addresses) ?? []
         profile = try values.decodeIfPresent(ServerProfile.self, forKey: .profile) ?? ServerProfile()
     }
@@ -88,10 +131,13 @@ struct ServerSession: Decodable, Equatable {
 
 /// Where the app's server is, whether it can be reached, and what it can do.
 ///
-/// The address used to be compiled into the app, which meant a changed Wi-Fi
-/// address left the app dead until it was rebuilt. Now the address is a
-/// setting: found on the local network automatically, handed over by a QR
-/// code, or typed in — and looked for again whenever it stops answering.
+/// There are two kinds. A server for everybody (see `HostedServer`) is always
+/// at the same address, and the app joins it by itself: whoever uses Yaver
+/// never sees that there is one. A server of one's own runs at home. Its
+/// address is a setting: found on the local network automatically, handed over
+/// by a QR code, or typed in — and looked for again whenever it stops
+/// answering, because a compiled-in address left the app dead as soon as the
+/// Wi-Fi gave the computer another one.
 @Observable
 @MainActor
 final class ServerStore {
@@ -108,14 +154,36 @@ final class ServerStore {
         case needsKey
         /// The server is there, but does not accept the key the app has.
         case wrongKey
+        /// The server for everybody is there, but does not take this phone in
+        /// now. The associated value says why, in words for the user.
+        case turnedAway(String)
     }
 
+    /// Whose server the app works with.
+    enum Place: Equatable {
+        /// One that is there for everybody, always at this address.
+        case shared(URL)
+        /// The user's own.
+        case own
+    }
+
+    /// What stands between the app and its server, in words for the user.
+    struct Trouble: Equatable {
+        let title: String
+        let advice: String
+    }
+
+    private(set) var place: Place
     private(set) var status: Status = .unknown
     private(set) var health: ServerHealth?
     private(set) var session: ServerSession?
     /// The address in use.
     private(set) var baseURL: URL
+    /// The key that opens the user's own server.
     private(set) var accessKey: String
+    /// The key the server for everybody has given this user. It belongs to the
+    /// address in `place`, and is shown to no other.
+    private var userKey = ""
     /// Other addresses this server has been seen at — tried when the one in
     /// use stops answering (the Wi-Fi address changed, the phone left home).
     private(set) var knownAddresses: [String]
@@ -133,36 +201,103 @@ final class ServerStore {
 
     private let defaults: UserDefaults
     private let persists: Bool
+    /// The server this copy of the app was built for, if there is one.
+    private let builtFor: URL?
     private var connecting: Task<Bool, Never>?
 
     private enum Key {
         static let url = "yaver.serverURL"
         static let known = "yaver.serverAddresses"
+        /// Where the user went instead of the server the app was built for:
+        /// `own`, or the address of another server for everybody.
+        static let place = "yaver.serverPlace"
+        static let own = "own"
     }
 
-    init(defaults: UserDefaults = .standard, persists: Bool = true) {
+    init(
+        defaults: UserDefaults = .standard, persists: Bool = true, builtFor: URL? = HostedServer.url
+    ) {
         self.defaults = defaults
         self.persists = persists
-        let saved = defaults.string(forKey: Key.url).flatMap(URL.init(string:))
-        baseURL = saved ?? AppConfig.baseURL
+        self.builtFor = builtFor
         accessKey = persists ? Keychain.readKey() : ""
         knownAddresses = defaults.stringArray(forKey: Key.known) ?? []
+
+        let chosen = defaults.string(forKey: Key.place)
+        if chosen != Key.own, let url = HostedServer.address(from: chosen) ?? builtFor {
+            place = .shared(url)
+            baseURL = url
+            userKey = persists ? Keychain.readUserKey(of: Self.name(of: url)) : ""
+        } else {
+            place = .own
+            baseURL = defaults.string(forKey: Key.url).flatMap(URL.init(string:)) ?? AppConfig.baseURL
+        }
     }
 
     // MARK: - What the screens read
 
     var isConnected: Bool { status == .connected }
+    /// True while the app works with a server that is there for everybody.
+    /// The screens then speak of "Yaver", and of no server anywhere.
+    var isForEverybody: Bool { place != .own }
+    /// The user has connected a server of their own to an app that was built
+    /// for another one — and can go back to that.
+    var hasLeftSharedServer: Bool { builtFor != nil && place == .own }
     var isSimulated: Bool { session?.simulated ?? health?.simulated ?? true }
     var isOutdated: Bool { health.map { !$0.isCurrent } ?? false }
     var serverName: String { health?.name ?? baseURL.host() ?? "" }
+    /// What becomes of the words spoken on a call that goes through this
+    /// server. Servers from before there was a choice record the sound.
+    var callRecord: CallRecord {
+        if let said = session?.callRecord ?? health?.callRecord { return CallRecord(rawValue: said) ?? .unknown }
+        return isForEverybody && health == nil ? .unknown : .recorded
+    }
     var endpoint: ServerEndpoint {
-        ServerEndpoint(baseURL: baseURL, accessKey: keyTrusted ? accessKey : "")
+        switch place {
+        case let .shared(url):
+            return ServerEndpoint(baseURL: url, accessKey: userKey, isForEverybody: true)
+        case .own:
+            return ServerEndpoint(baseURL: baseURL, accessKey: keyTrusted ? accessKey : "")
+        }
+    }
+
+    /// What is wrong with the connection — the same words on every screen.
+    /// Nil while all is well, or while nobody knows yet.
+    var trouble: Trouble? {
+        switch status {
+        case .unknown, .checking, .connected:
+            return nil
+        case let .turnedAway(reason):
+            return Trouble(title: L("Yaver cannot be used right now."), advice: reason)
+        case let .unreachable(problem) where isForEverybody:
+            return Trouble(title: problem.sharedTitle, advice: problem.sharedAdvice)
+        case let .unreachable(problem):
+            return Trouble(title: problem.title, advice: problem.advice)
+        case .needsKey where isForEverybody, .wrongKey where isForEverybody:
+            // The app sees to the key by itself; that it did not work out is
+            // nothing the user could do anything about.
+            return Trouble(
+                title: ConnectionProblem.notRunning.sharedTitle,
+                advice: ConnectionProblem.notRunning.sharedAdvice
+            )
+        case .needsKey:
+            return Trouble(
+                title: L("This server needs an access key."),
+                advice: L("On your computer, look at the server’s window and scan the code it shows with the iPhone’s Camera.")
+            )
+        case .wrongKey:
+            return Trouble(
+                title: L("The server did not accept the access key."),
+                advice: L("Scan the code the server shows again, with the iPhone’s Camera.")
+            )
+        }
     }
 
     // MARK: - Connecting
 
-    /// Makes sure there is a server to talk to: the saved address first, then
-    /// the others it has been seen at, then a search of the local network.
+    /// Makes sure there is a server to talk to: the one for everybody, or the
+    /// user's own — at the saved address first, then at the others it has been
+    /// seen at, then by a search of the local network.
     @discardableResult
     func connect(searchNetwork: Bool = true) async -> Bool {
         if let running = connecting {
@@ -185,6 +320,7 @@ final class ServerStore {
         status = .checking
         failureDetail = nil
         lastAttemptWasExplicit = false
+        if case let .shared(url) = place { return await join(url) }
         var lastProblem: ConnectionProblem?
 
         var candidates: [URL] = []
@@ -206,6 +342,9 @@ final class ServerStore {
             let challenge = Self.challenge()
             switch await APIClient.probe(url, challenge: challenge) {
             case let .success(found):
+                // A server for everybody is one somebody chose, never one
+                // that is stumbled upon while looking for one's own.
+                if found.registersPhones { continue }
                 if let trusted = trust(found, key: accessKey, challenge: challenge) {
                     return await adopt(url, health: found, keyTrusted: trusted)
                 }
@@ -223,6 +362,7 @@ final class ServerStore {
             for url in found.urls where !candidates.contains(url) {
                 let challenge = Self.challenge()
                 if case let .success(health) = await APIClient.probe(url, challenge: challenge),
+                   !health.registersPhones,
                    let trusted = trust(health, key: accessKey, challenge: challenge) {
                     return await adopt(url, health: health, keyTrusted: trusted)
                 }
@@ -245,6 +385,113 @@ final class ServerStore {
         return false
     }
 
+    // MARK: - The server for everybody
+
+    /// Connects to the server that is there for everybody. It is always at the
+    /// same address: there is nothing to look for on the local network, and no
+    /// reason for the iPhone to ask whether Yaver may.
+    private func join(_ url: URL) async -> Bool {
+        switch await APIClient.probe(url, challenge: Self.challenge(), patience: .steady) {
+        case let .failure(failure):
+            failureDetail = Self.detail(failure, url)
+            status = .unreachable(failure.problem)
+            return false
+        case let .success(found):
+            guard found.registersPhones else {
+                // Something answers there, but not the server the app is for.
+                status = .unreachable(.notOurServer)
+                return false
+            }
+            return await adopt(url, health: found, keyTrusted: false)
+        }
+    }
+
+    /// Makes this phone known to the server for everybody. The first time it
+    /// asks for a key; from then on that key is who this user is — also after
+    /// the app has been deleted and installed again.
+    private func enter() async -> Bool {
+        let isNew = userKey.isEmpty
+        if isNew {
+            guard await register() else { return false }
+        }
+        if await letIn() { return true }
+        // The server does not know this user any more: they have not used it
+        // for a year, or it has been set up anew. They start afresh. Once — a
+        // server that turns down the key it has just given out is not asked
+        // for another.
+        guard status == .wrongKey, !isNew else { return false }
+        keepUserKey("")
+        guard await register() else { return false }
+        return await letIn()
+    }
+
+    private func register() async -> Bool {
+        do {
+            keepUserKey(try await APIClient(endpoint).register())
+            return true
+        } catch {
+            status = Self.status(for: error)
+            return false
+        }
+    }
+
+    private func keepUserKey(_ key: String) {
+        userKey = key
+        if persists, case let .shared(url) = place {
+            Keychain.saveUserKey(key, of: Self.name(of: url))
+        }
+    }
+
+    /// Everything the server had of this user has been deleted: what the app
+    /// knew about it no longer holds.
+    ///
+    /// The key stays. To a server for everybody it is a random number, and all
+    /// that is left there under it is how much has been used this month — with
+    /// a new key, deleting one's data would be a way to calls without end.
+    func forgetSession() {
+        session = nil
+        status = .unknown
+    }
+
+    /// Leaves the user's own server and goes back to the one the app was
+    /// built for.
+    @discardableResult
+    func returnToSharedServer() async -> Bool {
+        guard let builtFor else { return false }
+        await waitForRunningAttempt()
+        settle(.shared(builtFor))
+        baseURL = builtFor
+        health = nil
+        session = nil
+        keyTrusted = false
+        return await connect()
+    }
+
+    /// Notes whose server the app works with from now on.
+    private func settle(_ new: Place) {
+        guard new != place else { return }
+        place = new
+        userKey = ""
+        var kept: String? = Key.own
+        if case let .shared(url) = new {
+            if persists { userKey = Keychain.readUserKey(of: Self.name(of: url)) }
+            kept = url.absoluteString
+        }
+        // What the app was built for is not written down: a new version of
+        // the app may bring a new address along.
+        if new == (builtFor.map(Place.shared) ?? .own) { kept = nil }
+        if persists { defaults.set(kept, forKey: Key.place) }
+    }
+
+    /// A server's name for its key in the Keychain: "yaver.example.com", with
+    /// the port if it is not the usual one.
+    private static func name(of url: URL) -> String {
+        let host = (url.host() ?? url.absoluteString).lowercased()
+        return url.port.map { "\(host):\($0)" } ?? host
+    }
+
+    // MARK: - The user's own server
+
     private static var runsInSimulator: Bool {
         #if targetEnvironment(simulator)
         return true
@@ -260,9 +507,7 @@ final class ServerStore {
 
     /// "-1004 · 192.168.2.56:8787" — small print for whoever is debugging.
     private static func detail(_ failure: ProbeFailure, _ url: URL) -> String {
-        let host = url.host() ?? url.absoluteString
-        let place = url.port.map { "\(host):\($0)" } ?? host
-        return failure.code.map { "\($0) · \(place)" } ?? place
+        failure.code.map { "\($0) · \(name(of: url))" } ?? name(of: url)
     }
 
     private static func challenge() -> String {
@@ -289,11 +534,18 @@ final class ServerStore {
     /// Settles on an address that answered, then asks to be let in.
     private func adopt(_ url: URL, health found: ServerHealth, keyTrusted trusted: Bool) async -> Bool {
         keyTrusted = trusted
+        health = found
+        if found.registersPhones {
+            settle(.shared(url))
+            baseURL = url
+            return await enter()
+        }
+
+        settle(.own)
         if url != baseURL {
             baseURL = url
             if persists { defaults.set(url.absoluteString, forKey: Key.url) }
         }
-        health = found
         remember([url.absoluteString])
 
         guard found.isCurrent else {
@@ -303,22 +555,34 @@ final class ServerStore {
             return true
         }
 
+        return await letIn()
+    }
+
+    /// Asks the server to be let in, with the key the app has for it.
+    private func letIn() async -> Bool {
         do {
             let fresh = try await APIClient(endpoint).session()
             session = fresh
-            remember(fresh.addresses)
+            if !isForEverybody { remember(fresh.addresses) }
             status = .connected
             return true
-        } catch APIError.keyRequired {
-            status = .needsKey
-        } catch APIError.keyInvalid {
-            status = .wrongKey
-        } catch let APIError.unreachable(problem, _) {
-            status = .unreachable(problem)
         } catch {
-            status = .unreachable(.notRunning)
+            status = Self.status(for: error)
+            return false
         }
-        return false
+    }
+
+    private static func status(for error: Error) -> Status {
+        guard let error = error as? APIError else { return .unreachable(.notRunning) }
+        switch error {
+        case .keyRequired: return .needsKey
+        case .keyInvalid: return .wrongKey
+        case let .unreachable(problem, _, _): return .unreachable(problem)
+        // The server knows very well what it is saying no to, and says why.
+        case let .server(_, code, _, _) where APIError.turnsPhoneAway(code):
+            return .turnedAway(error.localizedDescription)
+        case .server, .unreadable: return .unreachable(.notRunning)
+        }
     }
 
     private func remember(_ addresses: [String]) {
@@ -333,18 +597,22 @@ final class ServerStore {
     /// server in use is only given up once the new one has answered.
     @discardableResult
     func use(address: String, key: String?) async -> Bool {
-        // One attempt at a time: a search that is still under way must not
-        // write its "nothing found" over what this one finds.
-        while let running = connecting {
-            _ = await running.value
-            if connecting == running { connecting = nil }
-        }
+        await waitForRunningAttempt()
         let attempt = Task { await self.switchTo(address: address, key: key) }
         connecting = attempt
         let result = await attempt.value
         if connecting == attempt { connecting = nil }
         lastAttemptWasExplicit = !result
         return result
+    }
+
+    /// One attempt at a time: a search that is still under way must not write
+    /// its "nothing found" over what the next one finds.
+    private func waitForRunningAttempt() async {
+        while let running = connecting {
+            _ = await running.value
+            if connecting == running { connecting = nil }
+        }
     }
 
     private func switchTo(address: String, key: String?) async -> Bool {
@@ -365,12 +633,14 @@ final class ServerStore {
         let challenge = Self.challenge()
         // Patient: this may be the app's first reach into the home network,
         // with the iPhone's question about it still on screen.
-        switch await APIClient.probe(url, challenge: challenge, patient: true) {
+        switch await APIClient.probe(url, challenge: challenge, patience: .patient) {
         case let .failure(failure):
             failureDetail = Self.detail(failure, url)
             status = .unreachable(failure.problem)
             return false
         case let .success(found):
+            // Nobody has to bring a key to a server for everybody.
+            if found.registersPhones { return await adopt(url, health: found, keyTrusted: false) }
             guard let trusted = trust(found, key: candidateKey, challenge: challenge) else {
                 status = .wrongKey
                 return false
@@ -425,10 +695,16 @@ final class ServerStore {
 
     /// Re-reads what the server offers and what it knows about this phone.
     /// Both can change behind the app's back: real calls are set up on the
-    /// computer, or another phone takes over call answering.
-    func refreshSession() async {
-        guard persists, isConnected, health?.isCurrent == true else { return }
-        if let fresh = try? await APIClient(endpoint).session() { session = fresh }
+    /// computer, or another phone takes over call answering. Says whether what
+    /// the app knows is now as the server has it.
+    @discardableResult
+    func refreshSession() async -> Bool {
+        guard persists else { return true }
+        guard isConnected, health?.isCurrent == true,
+              let fresh = try? await APIClient(endpoint).session()
+        else { return false }
+        session = fresh
+        return true
     }
 
     func setSession(profile: ServerProfile) {

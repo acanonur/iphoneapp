@@ -147,7 +147,7 @@ struct RootView: View {
                         // that the app is still with the old server, and why:
                         // the reason is gone by the time Settings is opened.
                         pairingFailure = [
-                            Self.reason(for: model.server.status),
+                            model.server.trouble?.title ?? "",
                             // A server that answered but wants a key, say, is
                             // the app's server now; one that did not answer
                             // at all is not.
@@ -173,16 +173,6 @@ struct RootView: View {
             Button(L("OK"), role: .cancel) {}
         } message: {
             Text(pairingFailure ?? "")
-        }
-    }
-
-    /// Why a server could not be connected to, in one sentence.
-    private static func reason(for status: ServerStore.Status) -> String {
-        switch status {
-        case let .unreachable(problem): return problem.title
-        case .needsKey: return L("This server needs an access key.")
-        case .wrongKey: return L("The server did not accept the access key.")
-        case .unknown, .checking, .connected: return ""
         }
     }
 
@@ -254,6 +244,11 @@ struct RootView: View {
                 callLanguage: callLanguage,
                 goBack: { route = .home },
                 openTask: { open($0) },
+                onDeletedEverything: {
+                    userName = ""
+                    hasOnboarded = false
+                    route = .onboarding
+                },
                 opensAtAnswering: stage?.settingsShowsAnswering ?? false
             )
         }

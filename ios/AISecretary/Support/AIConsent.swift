@@ -1,84 +1,146 @@
 import SwiftUI
 
-/// The AI services outside the app that a Yaver server can hand personal data
-/// to, and the user's explicit permission for each.
+/// One of the AI services outside the app that a Yaver server hands personal
+/// data to — as one question to the user.
 ///
-/// The app itself sends everything only to the user's own server. But that
-/// server may be set up to pass a call to Retell AI and a report to Anthropic's
-/// Claude, and the person whose words, numbers and letters go there should say
-/// yes to it first — Apple asks for exactly that (App Review Guideline 5.1.2(i):
-/// disclose where personal data is shared with third-party AI, and get explicit
-/// permission before doing so).
-enum AIService: String, CaseIterable, Identifiable {
-    /// Retell AI: real phone calls, placed and answered.
-    case phoneCalls
-    /// Anthropic's Claude: reports, letters, messages, forms.
-    case writing
+/// The app itself sends everything only to its server. But the server passes a
+/// call on to a phone service and a report to Anthropic's Claude, and the
+/// person whose words, numbers and letters go there should say yes to it first
+/// — Apple asks for exactly that (App Review Guideline 5.1.2(i): disclose where
+/// personal data is shared with third-party AI, and get explicit permission
+/// before doing so).
+struct AIService: Hashable, Identifiable {
+    enum Work: String {
+        /// Real phone calls, placed and answered.
+        case phoneCalls
+        /// Reports, letters, messages, forms — by Anthropic's Claude.
+        case writing
+    }
 
-    var id: String { rawValue }
+    let work: Work
+    /// The phone service behind the calls, by the server's own word for it:
+    /// "retell", "telnyx", "twilio". Empty for `writing`.
+    var phoneService = ""
+    /// The server is one that is there for everybody, not the user's own.
+    var isForEverybody = false
 
-    /// Where the data goes, in one sentence or three.
+    /// What the answer is remembered under. Another phone service, or somebody
+    /// else's server, is another question: the answer to one is not an answer
+    /// to the other.
+    var id: String {
+        var parts = ["yaver.consent"]
+        if isForEverybody { parts.append("shared") }
+        parts.append(work.rawValue)
+        // The first version of the app knew only Retell, and wrote no name down.
+        if work == .phoneCalls, phoneService != "retell" { parts.append(phoneService) }
+        return parts.joined(separator: ".")
+    }
+
+    private var phoneServiceName: String {
+        switch phoneService {
+        case "retell": return "Retell AI"
+        case "telnyx": return "Telnyx"
+        case "twilio": return "Twilio"
+        default: return phoneService.capitalized
+        }
+    }
+
+    /// Where the data goes, and what happens there.
     var disclosure: String {
-        switch self {
-        case .phoneCalls:
+        switch (work, isForEverybody) {
+        case (.phoneCalls, false) where phoneService == "retell":
             return L("Phone calls: your server gives Retell AI (USA) the number, your request and your name. Retell’s AI holds the conversation and records it, so the voices and everything said are processed there. Yaver’s server has the call deleted there right after it ends.")
-        case .writing:
+        case (.phoneCalls, true) where phoneService == "retell":
+            return L("Phone calls: Yaver’s server gives Retell AI (USA) the number, your request and your name. Retell’s AI holds the conversation and records it, so the voices and everything said are processed there. Yaver has the call deleted there right after it ends.")
+        case (.phoneCalls, _):
+            // Any other phone service only lends its ears and its voice: what
+            // is said is decided by Claude.
+            return Lf("Phone calls: %@ (USA) connects the call, turns what is said into text and gives Yaver its voice. It gets the number and hears the conversation. The text of the conversation, your request and your name go to Claude, the AI of Anthropic (USA), which decides what Yaver says.", phoneServiceName)
+        case (.writing, false):
             return L("Reports, letters and messages: your server sends the conversation or the document’s text to Claude, the AI of Anthropic (USA), which writes them.")
+        case (.writing, true):
+            return L("Reports, letters and messages: Yaver’s server sends your request, the conversation or the document’s text to Claude, the AI of Anthropic (USA), which checks the request and writes the text.")
         }
     }
 
     /// The service's name, for the line in Settings.
     var label: String {
-        switch self {
-        case .phoneCalls: return L("Retell AI (phone calls)")
+        switch work {
+        case .phoneCalls: return Lf("%@ (phone calls)", phoneServiceName)
         case .writing: return L("Anthropic Claude (reports)")
         }
     }
 }
 
 enum AIConsent {
-    private static func key(_ service: AIService) -> String { "yaver.consent.\(service.rawValue)" }
-
     static func isGranted(_ service: AIService) -> Bool {
-        UserDefaults.standard.bool(forKey: key(service))
+        UserDefaults.standard.bool(forKey: service.id)
     }
 
     static func grant(_ services: [AIService]) {
-        for service in services { UserDefaults.standard.set(true, forKey: key(service)) }
+        for service in services { UserDefaults.standard.set(true, forKey: service.id) }
     }
 
+    /// Takes back every permission there is, whichever server it was for.
     static func withdrawAll() {
-        for service in AIService.allCases { UserDefaults.standard.removeObject(forKey: key(service)) }
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("yaver.consent.") {
+            defaults.removeObject(forKey: key)
+        }
     }
 
-    static var granted: [AIService] { AIService.allCases.filter(isGranted) }
+    /// The services this server works with that the user has said yes to.
+    @MainActor
+    static func granted(on server: ServerStore) -> [AIService] {
+        [phoneCalls(server), writing(server)].filter(isGranted)
+    }
 
     /// The services this server would send a task of this kind to, and that
-    /// the user has not allowed yet. A simulated call goes nowhere; a report
-    /// goes to Claude only where the server has it set up.
+    /// the user has not allowed yet.
     @MainActor
     static func missing(for kind: TaskKind, server: ServerStore) -> [AIService] {
+        needed(for: kind, server: server).filter { !isGranted($0) }
+    }
+
+    /// The services this server would send a task of this kind to. A simulated
+    /// call goes nowhere; a report goes to Claude only where the server has it
+    /// set up.
+    @MainActor
+    static func needed(for kind: TaskKind, server: ServerStore) -> [AIService] {
         var needed: [AIService] = []
         switch kind {
         case .call:
-            if placesRealCalls(server) { needed.append(.phoneCalls) }
-            if writesWithClaude(server) { needed.append(.writing) }
+            if placesRealCalls(server) { needed.append(phoneCalls(server)) }
+            if writesWithClaude(server) { needed.append(writing(server)) }
         case .letter, .message, .form:
-            if writesWithClaude(server) { needed.append(.writing) }
+            if writesWithClaude(server) { needed.append(writing(server)) }
         case .followup, .reminder:
             break
         }
-        return needed.filter { !isGranted($0) }
+        return needed
     }
 
     /// The same for answering the owner's calls: the phone service picks up,
     /// and the note about the call is written by Claude where it is set up.
     @MainActor
     static func missingForAnswering(server: ServerStore) -> [AIService] {
-        var needed: [AIService] = []
-        if placesRealCalls(server) { needed.append(.phoneCalls) }
-        if writesWithClaude(server) { needed.append(.writing) }
-        return needed.filter { !isGranted($0) }
+        missing(for: .call, server: server)
+    }
+
+    /// The phone service this server's calls go through. Servers that do not
+    /// name one are from the time when there was only Retell.
+    @MainActor
+    private static func phoneCalls(_ server: ServerStore) -> AIService {
+        let said = server.session?.provider ?? server.health?.provider ?? "retell"
+        return AIService(
+            work: .phoneCalls, phoneService: said == "mock" ? "retell" : said,
+            isForEverybody: server.isForEverybody
+        )
+    }
+
+    @MainActor
+    private static func writing(_ server: ServerStore) -> AIService {
+        AIService(work: .writing, isForEverybody: server.isForEverybody)
     }
 
     /// Whether the server may hand a call to the phone service. A server the
@@ -98,9 +160,11 @@ enum AIConsent {
 
     /// The text of the question: one paragraph per service, then what it means.
     static func message(for services: [AIService]) -> String {
-        (services.map(\.disclosure)
-            + [L("This happens only with the services set up on your server. You can withdraw your permission in Settings.")])
-            .joined(separator: "\n\n")
+        let isForEverybody = services.contains(where: \.isForEverybody)
+        let meaning = isForEverybody
+            ? L("Yaver passes this on only to do what you ask for. If your request says something about your health, your permission covers that too. You can withdraw it in Settings.")
+            : L("This happens only with the services set up on your server. You can withdraw your permission in Settings.")
+        return (services.map(\.disclosure) + [meaning]).joined(separator: "\n\n")
     }
 }
 

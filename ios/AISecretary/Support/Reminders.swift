@@ -11,6 +11,21 @@ enum Reminders {
         UNUserNotificationCenter.current().delegate = ForegroundPresenter.shared
     }
 
+    private static func name(_ id: String) -> String { "yaver.reminder.\(id)" }
+
+    /// Takes back the notification of a follow-up that has been deleted.
+    static func cancel(id: String) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [name(id)])
+        center.removeDeliveredNotifications(withIdentifiers: [name(id)])
+    }
+
+    static func cancelAll() {
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+    }
+
     /// Schedules the notification. Returns false when the user has not allowed
     /// Yaver to send notifications — the follow-up is then only a list entry.
     static func schedule(id: String, text: String, at date: Date) async -> Bool {
@@ -29,7 +44,7 @@ enum Reminders {
         let trigger = UNCalendarNotificationTrigger(dateMatching: moment, repeats: false)
         do {
             try await center.add(
-                UNNotificationRequest(identifier: "yaver.reminder.\(id)", content: content, trigger: trigger)
+                UNNotificationRequest(identifier: name(id), content: content, trigger: trigger)
             )
             return true
         } catch {

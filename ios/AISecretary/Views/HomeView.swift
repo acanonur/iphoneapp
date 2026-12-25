@@ -67,23 +67,28 @@ struct HomeView: View {
     // MARK: - The server
 
     /// Says so, plainly and at the top, when the app has no server to talk to —
-    /// with the two things that fix it one tap away.
+    /// with what can be done about it one tap away.
     @ViewBuilder
     private var connectionBlock: some View {
-        switch model.server.status {
-        case .connected, .unknown:
-            if model.server.isConnected, model.server.isOutdated {
-                connectionPanel(
-                    title: L("Your server needs an update."),
-                    message: L("It still works, but live transcripts and call answering need the newer server software."),
-                    showsSearch: false
-                )
+        let server = model.server
+        if let trouble = server.trouble {
+            if server.isForEverybody {
+                connectionPanel(title: trouble.title, message: trouble.advice) {
+                    searchButton(L("Try again"), icon: .refresh)
+                }
+            } else {
+                connectionPanel(title: trouble.title, message: trouble.advice) {
+                    if case .unreachable = server.status {
+                        searchButton(L("Find automatically"), icon: .search)
+                    }
+                    serverSettingsButton
+                }
             }
-        case .checking:
+        } else if server.status == .checking {
             if model.tasks.isEmpty {
                 HStack(spacing: Modernist.Space.s2) {
                     PulsingDot(size: 10)
-                    Text(L("Looking for your server…"))
+                    Text(server.isForEverybody ? L("Connecting…") : L("Looking for your server…"))
                         .typeStyle(.small)
                         .foregroundStyle(Modernist.Neutral.s700)
                 }
@@ -91,52 +96,46 @@ struct HomeView: View {
                 .padding(.horizontal, Modernist.gutter)
                 .padding(.top, 14)
             }
-        case let .unreachable(problem):
-            connectionPanel(title: problem.title, message: problem.advice, showsSearch: true)
-        case .needsKey:
+        } else if server.isConnected, server.isOutdated, !server.isForEverybody {
             connectionPanel(
-                title: L("This server needs an access key."),
-                message: L("On your computer, look at the server’s window and scan the code it shows with the iPhone’s Camera."),
-                showsSearch: false
-            )
-        case .wrongKey:
-            connectionPanel(
-                title: L("The server did not accept the access key."),
-                message: L("Scan the code the server shows again, with the iPhone’s Camera."),
-                showsSearch: false
-            )
+                title: L("Your server needs an update."),
+                message: L("It still works, but live transcripts and call answering need the newer server software.")
+            ) {
+                serverSettingsButton
+            }
         }
     }
 
-    private func connectionPanel(title: String, message: String, showsSearch: Bool) -> some View {
+    private func connectionPanel<Actions: View>(
+        title: String, message: String, @ViewBuilder actions: () -> Actions
+    ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Notice(title: title, message: message, tone: .accent)
-            VStack(spacing: Modernist.Space.s2) {
-                if showsSearch {
-                    Button {
-                        isSearching = true
-                        Task {
-                            await model.refresh()
-                            isSearching = false
-                        }
-                    } label: {
-                        ButtonLabel(
-                            title: isSearching ? L("Searching…") : L("Find automatically"),
-                            icon: .search,
-                            iconSize: 16
-                        )
-                    }
-                    .buttonStyle(ModernistButtonStyle(variant: .secondary, block: true, height: 44))
-                    .disabled(isSearching)
-                }
-                Button(action: openSettings) {
-                    ButtonLabel(title: L("Server settings"), icon: .chevronRight, iconSize: 16)
-                }
-                .buttonStyle(ModernistButtonStyle(variant: .secondary, block: true, height: 44))
-            }
+            VStack(spacing: Modernist.Space.s2) { actions() }
         }
         .padding(.horizontal, Modernist.gutter)
         .padding(.top, 14)
+    }
+
+    private func searchButton(_ title: String, icon: Lucide) -> some View {
+        Button {
+            isSearching = true
+            Task {
+                await model.refresh()
+                isSearching = false
+            }
+        } label: {
+            ButtonLabel(title: title, icon: icon, iconSize: 16)
+        }
+        .buttonStyle(ModernistButtonStyle(variant: .secondary, block: true, height: 44))
+        .disabled(isSearching)
+    }
+
+    private var serverSettingsButton: some View {
+        Button(action: openSettings) {
+            ButtonLabel(title: L("Server settings"), icon: .chevronRight, iconSize: 16)
+        }
+        .buttonStyle(ModernistButtonStyle(variant: .secondary, block: true, height: 44))
     }
 
     // MARK: - Now

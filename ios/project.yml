@@ -32,6 +32,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: en
+        # The one server for everybody, if this copy of the app is built for
+        # one (see Config/Base.xcconfig). Empty: a server at home.
+        YaverServer: $(YAVER_SERVER)
         # The interface follows the iPhone's language: English, German, Turkish.
         CFBundleLocalizations:
           - en
@@ -100,6 +103,21 @@ targets:
         # Extract nothing automatically: the app's strings are looked up by
         # hand (see Support/L10n.swift) and checked by scripts/check-strings.py.
         SWIFT_EMIT_LOC_STRINGS: "NO"
+        # The script below reads the project's own files.
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    postBuildScripts:
+      # An app that belongs to a server for everybody has to say in its privacy
+      # manifest what that server keeps; one for a server at home, nothing.
+      - name: Choose the privacy manifest
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          if [ -n "$YAVER_SERVER" ]; then
+            MANIFEST="$SRCROOT/Config/PrivacyInfo-for-everybody.xcprivacy"
+          else
+            MANIFEST="$SRCROOT/AISecretary/Resources/PrivacyInfo.xcprivacy"
+          fi
+          cp "$MANIFEST" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/PrivacyInfo.xcprivacy"
 # A shared scheme, so `xcodebuild -scheme AISecretary` works from the command
 # line (CI) and Xcode shows the same one.
 schemes:

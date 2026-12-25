@@ -240,8 +240,26 @@ enum CallProblem: String {
         }
     }
 
-    /// One or two sentences on what happened and what to do about it.
-    var explanation: String {
+    /// One or two sentences on what happened and what to do about it. Whoever
+    /// runs their own server can look after it; a user of the server for
+    /// everybody can only try again.
+    func explanation(forEverybody: Bool) -> String {
+        if forEverybody {
+            switch self {
+            case .providerAccount:
+                return L("Yaver cannot place calls right now. Try again later.")
+            case .providerError:
+                return L("The phone service could not place the call. Try again in a few minutes.")
+            case .limitReached:
+                return L("Yaver has reached the limit for all its users together. Try again tomorrow.")
+            case .reportsOff:
+                return L("Yaver cannot work on letters, messages and forms right now. Try again later.")
+            case .reportFailed:
+                return L("The AI could not do this just now, or declined. Try again in a moment.")
+            default:
+                break
+            }
+        }
         switch self {
         case .noAnswer:
             return L("Nobody picked up. Try again later, or at a time the office is open.")
@@ -319,15 +337,9 @@ struct SecretaryTask: Decodable, Identifiable, Equatable {
     let createdAt: String
     let updatedAt: String
 
-    var createdDate: Date? {
-        ISO8601DateFormatter.withFractionalSeconds.date(from: createdAt)
-            ?? ISO8601DateFormatter.plain.date(from: createdAt)
-    }
+    var createdDate: Date? { ISO8601DateFormatter.date(fromServer: createdAt) }
 
-    var updatedDate: Date? {
-        ISO8601DateFormatter.withFractionalSeconds.date(from: updatedAt)
-            ?? ISO8601DateFormatter.plain.date(from: updatedAt)
-    }
+    var updatedDate: Date? { ISO8601DateFormatter.date(fromServer: updatedAt) }
 
     /// A call that has just ended, whose report is still being written. The
     /// call is over before the report exists, so the app must keep asking.
@@ -536,6 +548,17 @@ enum DateFormatting {
         return "\(dayMonth.string(from: date)) · \(time.string(from: date))"
     }
 
+    private static let wholeDay: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = L10n.locale
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.setLocalizedDateFormatFromTemplate("d MMMM")
+        return formatter
+    }()
+
+    /// A day in a sentence: "1 January".
+    static func day(_ date: Date) -> String { wholeDay.string(from: date) }
+
     private static let dueDay: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = L10n.locale
@@ -563,53 +586,76 @@ extension ISO8601DateFormatter {
     }()
 
     static let plain = ISO8601DateFormatter()
+
+    /// A moment as the server writes it, with or without fractions of a second.
+    static func date(fromServer text: String) -> Date? {
+        withFractionalSeconds.date(from: text) ?? plain.date(from: text)
+    }
+}
+
+/// What becomes of the words spoken on a call, besides being heard. The other
+/// side is told at the start of the call, so the app has to say the same.
+enum CallRecord: String {
+    /// The phone service records the sound; the server has the recording
+    /// deleted right after the call.
+    case recorded
+    /// No sound recording is made. What is said is written down as it is spoken.
+    case written
+    /// The app has not heard from its server yet.
+    case unknown
+
+    /// The promise the welcome screen and Settings make about it.
+    var promise: String {
+        switch self {
+        case .recorded:
+            return L("Says that the call is recorded, and has the recording deleted right after the call.")
+        case .written:
+            return L("Says that the conversation is written down for you. Yaver makes no sound recording.")
+        case .unknown:
+            return L("Keeps no sound recording of a call.")
+        }
+    }
+
+    /// The small print under a conversation that is going on.
+    var note: String {
+        self == .recorded
+            ? L("The call is recorded for this transcript. The recording is deleted right after the call.")
+            : L("The conversation is written down for you. Yaver keeps no sound recording.")
+    }
+
+    /// The sentence the other side hears about it, in the language of the call.
+    /// Recording a call without saying so is a crime (§ 201 StGB, TCK Art.
+    /// 133), and people should know, too, when their words are written down.
+    func spoken(_ language: Language) -> String? {
+        switch (self, language) {
+        case (.recorded, .de): return "Das Gespräch wird aufgezeichnet."
+        case (.recorded, .tr): return "Bu görüşme kaydediliyor."
+        case (.recorded, .en): return "This call is being recorded."
+        case (.written, .de): return "Das Gespräch wird automatisch mitgeschrieben."
+        case (.written, .tr): return "Bu görüşme otomatik olarak yazıya dökülüyor."
+        case (.written, .en): return "This conversation is being transcribed automatically."
+        case (.unknown, _): return nil
+        }
+    }
 }
 
 /// The AI self-disclosure spoken as the first sentence of every call, shown to
 /// the user so they know what the other side will hear. Required by EU AI Act
 /// Article 50(1); the server speaks the same line (backend/src/prompt.ts). It
-/// ends by saying the call is recorded: the phone service records it, and the
-/// other side has to be told (§ 201 StGB, TCK Art. 133).
+/// ends by saying what becomes of the conversation.
 enum Disclosure {
-    /// The sentence that tells the other side the call is recorded.
-    static func recorded(_ language: Language) -> String {
-        switch language {
-        case .de: return "Das Gespräch wird aufgezeichnet."
-        case .tr: return "Bu görüşme kaydediliyor."
-        case .en: return "This call is being recorded."
-        }
-    }
-
-    static func line(_ language: Language, name: String?) -> String {
+    static func line(_ language: Language, name: String?, record: CallRecord) -> String {
         let trimmed = name?.trimmingCharacters(in: .whitespaces) ?? ""
-        guard !trimmed.isEmpty else {
-            switch language {
-            case .de: return "Guten Tag! Hier spricht ein KI-Assistent, der im Auftrag eines Kunden anruft. \(recorded(.de))"
-            case .tr: return "Merhaba! Ben bir müşteri adına arayan bir yapay zekâ asistanıyım. \(recorded(.tr))"
-            case .en: return "Hello! This is an AI assistant calling on behalf of a client. \(recorded(.en))"
-            }
-        }
+        let whoCalls: String
         switch language {
-        case .de: return "Guten Tag! Hier spricht ein KI-Assistent, der im Auftrag von \(trimmed) anruft. \(recorded(.de))"
-        case .tr: return "Merhaba! Ben \(trimmed) adına arayan bir yapay zekâ asistanıyım. \(recorded(.tr))"
-        case .en: return "Hello! This is an AI assistant calling on behalf of \(trimmed). \(recorded(.en))"
+        case .de:
+            whoCalls = "Guten Tag! Hier spricht ein KI-Assistent, der im Auftrag "
+                + (trimmed.isEmpty ? "eines Kunden" : "von \(trimmed)") + " anruft."
+        case .tr:
+            whoCalls = "Merhaba! Ben \(trimmed.isEmpty ? "bir müşteri" : trimmed) adına arayan bir yapay zekâ asistanıyım."
+        case .en:
+            whoCalls = "Hello! This is an AI assistant calling on behalf of \(trimmed.isEmpty ? "a client" : trimmed)."
         }
-    }
-
-    /// The first thing a caller hears when the secretary answers for the user.
-    static func greeting(_ language: Language, name: String?) -> String {
-        let trimmed = name?.trimmingCharacters(in: .whitespaces) ?? ""
-        guard !trimmed.isEmpty else {
-            switch language {
-            case .de: return "Guten Tag! Hier ist ein KI-Assistent. Die gewünschte Person ist gerade nicht erreichbar. \(recorded(.de)) Wie kann ich Ihnen helfen?"
-            case .tr: return "Merhaba! Ben bir yapay zekâ asistanıyım. Aradığınız kişi şu anda müsait değil. \(recorded(.tr)) Size nasıl yardımcı olabilirim?"
-            case .en: return "Hello! This is an AI assistant. The person you are calling can't take your call right now. \(recorded(.en)) How can I help you?"
-            }
-        }
-        switch language {
-        case .de: return "Guten Tag! Hier ist der KI-Assistent von \(trimmed). \(trimmed) ist gerade nicht erreichbar. \(recorded(.de)) Wie kann ich Ihnen helfen?"
-        case .tr: return "Merhaba! Ben \(trimmed) adına telefona bakan yapay zekâ asistanıyım. \(trimmed) şu anda müsait değil. \(recorded(.tr)) Size nasıl yardımcı olabilirim?"
-        case .en: return "Hello! This is \(trimmed)'s AI assistant. \(trimmed) can't take your call right now. \(recorded(.en)) How can I help you?"
-        }
+        return [whoCalls, record.spoken(language)].compactMap { $0 }.joined(separator: " ")
     }
 }

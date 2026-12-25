@@ -13,7 +13,13 @@ PRODUCT_BUNDLE_IDENTIFIER = com.canonur.aisecretary
 MARKETING_VERSION = 1.0
 CURRENT_PROJECT_VERSION = 1
 
-// Anything set in Local.xcconfig wins over the lines above — the signing
-// team, and, should Apple ever refuse the identifier to your team, another
-// identifier (PRODUCT_BUNDLE_IDENTIFIER = com.yourname.yaver).
+// The server that is there for everybody who installs this copy of the app:
+// its address without "https://", for example  YAVER_SERVER = yaver.example.com
+// Left empty, the app looks for a server its user runs at home. Do not write
+// it here but in Local.xcconfig — "Connect App to Server.command" does that.
+YAVER_SERVER =
+
+// Anything set in Local.xcconfig wins over the lines above — the server, the
+// signing team, and, should Apple ever refuse the identifier to your team,
+// another identifier (PRODUCT_BUNDLE_IDENTIFIER = com.yourname.yaver).
 #include? "Local.xcconfig"

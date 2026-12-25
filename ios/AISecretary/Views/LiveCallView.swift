@@ -42,8 +42,8 @@ struct LiveCallView: View {
                             if task.status.isActive, !model.server.isConnected {
                                 // The clock would keep running over a dead line.
                                 Notice(
-                                    title: L("The connection to your server is lost."),
-                                    message: L("The call itself may still be going on. What you see here stops updating until the server is back."),
+                                    title: L("The connection to Yaver is lost."),
+                                    message: L("The call itself may still be going on. What you see here stops updating until the connection is back."),
                                     tone: .accent
                                 )
                                 .padding(.top, 14)
@@ -61,7 +61,9 @@ struct LiveCallView: View {
                             if task.simulated {
                                 Notice(
                                     title: L("Simulated call"),
-                                    message: L("No real phone call is being made. This shows what a call looks like; real calls need a phone service on your server.")
+                                    message: model.server.isForEverybody
+                                        ? L("No real phone call is being made. This shows what a call looks like.")
+                                        : L("No real phone call is being made. This shows what a call looks like; real calls need a phone service on your server.")
                                 )
                                 .padding(.top, 14)
                             }
@@ -269,7 +271,7 @@ struct LiveCallView: View {
                 emptyText: waitingText(task),
                 note: task.simulated
                     ? L("A simulated call: nothing is recorded.")
-                    : L("The call is recorded for this transcript. The recording is deleted right after the call.")
+                    : model.server.callRecord.note
             )
 
             Text(

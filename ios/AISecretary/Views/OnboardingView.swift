@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Four steps before the first task: what the secretary does and the promises
 /// it keeps, the two languages, the name it says on the user's behalf, and the
-/// server it works through.
+/// server it works through. Where one server is there for everybody, nobody has
+/// to know about it; the last step then says what becomes of the user's data.
 struct OnboardingView: View {
     @Binding var userName: String
     @Binding var reportLanguage: Language
@@ -38,7 +39,7 @@ struct OnboardingView: View {
     private var promises: [String] {
         [
             L("Says it is an AI at the start of every call."),
-            L("Says that the call is recorded, and has the recording deleted right after the call."),
+            model.server.callRecord.promise,
             L("Calls only when you ask. One request, one call."),
         ]
     }
@@ -96,7 +97,8 @@ struct OnboardingView: View {
         case 0: welcomeStep
         case 1: languagesStep
         case 2: nameStep
-        default: connectStep
+        default:
+            if model.server.isForEverybody { dataStep } else { connectStep }
         }
     }
 
@@ -112,7 +114,9 @@ struct OnboardingView: View {
                     .opticalHang(-0.058, size: 40)
                     .padding(.bottom, 20)
                 Text(
-                    L("Say what you need and give a number. Yaver calls in German, English or Turkish, shows you the conversation in your language as it happens, and reports back. It can answer your calls too.")
+                    model.server.isForEverybody
+                        ? L("Say what you need and give a number. Yaver calls in German, English or Turkish, shows you the conversation in your language as it happens, and reports back.")
+                        : L("Say what you need and give a number. Yaver calls in German, English or Turkish, shows you the conversation in your language as it happens, and reports back. It can answer your calls too.")
                 )
                 .typeStyle(.bodyLarge)
                 .foregroundStyle(Modernist.Neutral.s800)
@@ -121,21 +125,26 @@ struct OnboardingView: View {
             .padding(.top, 32)
             .padding(.bottom, 26)
 
-            VStack(spacing: 0) {
-                Rule()
-                ForEach(promises, id: \.self) { promise in
-                    HStack(alignment: .top, spacing: 14) {
-                        Rectangle()
-                            .fill(Modernist.accent)
-                            .frame(width: 10, height: 10)
-                            .padding(.top, 6)
-                        Text(promise)
-                            .typeStyle(.bodyTight)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.vertical, 14)
-                    Hairline()
+            ruledList(promises)
+        }
+    }
+
+    /// Statements one below the other, each with its accent square.
+    private func ruledList(_ statements: [String]) -> some View {
+        VStack(spacing: 0) {
+            Rule()
+            ForEach(statements, id: \.self) { statement in
+                HStack(alignment: .top, spacing: 14) {
+                    Rectangle()
+                        .fill(Modernist.accent)
+                        .frame(width: 10, height: 10)
+                        .padding(.top, 6)
+                    Text(statement)
+                        .typeStyle(.bodyTight)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .padding(.vertical, 14)
+                Hairline()
             }
         }
     }
@@ -206,7 +215,7 @@ struct OnboardingView: View {
                     .padding(.bottom, 14)
                 Kicker(text: L("Required disclosure"))
                 // The quotation marks are those of the language the reader reads.
-                Text(Lf("“%@”", Disclosure.line(callLanguage, name: userName)))
+                Text(Lf("“%@”", Disclosure.line(callLanguage, name: userName, record: model.server.callRecord)))
                     .typeStyle(.quote)
                     .padding(.vertical, 10)
                 Text(
@@ -220,7 +229,41 @@ struct OnboardingView: View {
         .padding(.top, 40)
     }
 
-    // MARK: - Step 4 — the server
+    // MARK: - Step 4 — the user's data
+
+    /// Nothing has left the phone up to here. Before it does, the user reads
+    /// what will be kept, where it goes, and how to get rid of it.
+    private var dataStep: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L("Your data"))
+                .typeStyle(.title)
+                .opticalHang(-0.05, size: 32)
+                .padding(.bottom, 10)
+            Text(L("There is no account and no password. Yaver gives this iPhone a key of its own."))
+                .typeStyle(.body)
+                .foregroundStyle(Modernist.Neutral.s700)
+                .padding(.bottom, 26)
+
+            ruledList([
+                L("Your name, your tasks and what comes of them are kept on Yaver’s server, so that Yaver can call and write for you."),
+                L("Calls and texts go through AI services. Yaver names them and asks you before it uses them for the first time."),
+                L("You can delete a task, or everything, at any time. After a while, finished tasks are deleted by themselves."),
+            ])
+
+            Link(destination: Links.privacyPolicy(for: model.server)) {
+                ButtonLabel(title: L("Privacy policy"), icon: .arrowUpRight, iconSize: 14, gap: 6)
+            }
+            .buttonStyle(
+                ModernistButtonStyle(
+                    variant: .ghost, fontSize: 14, horizontalPadding: 0, verticalPadding: 8, hitSlop: 6
+                )
+            )
+            .padding(.top, 14)
+        }
+        .padding(.top, 40)
+    }
+
+    // MARK: - Step 4 — the user's own server
 
     /// The secretary works through a small server on the user's computer. The
     /// app looks for it by itself; nobody has to type an address.
@@ -328,19 +371,9 @@ struct OnboardingView: View {
     /// the numbered hints below are the answer; a few cases have their own.
     private var notFound: (title: String, advice: String?) {
         switch model.server.status {
-        case .unreachable(.localNetworkDenied):
-            let problem = ConnectionProblem.localNetworkDenied
-            return (problem.title, problem.advice)
-        case .needsKey:
-            return (
-                L("This server needs an access key."),
-                L("On your computer, look at the server’s window and scan the code it shows with the iPhone’s Camera.")
-            )
-        case .wrongKey:
-            return (
-                L("The server did not accept the access key."),
-                L("Scan the code the server shows again, with the iPhone’s Camera.")
-            )
+        case .unreachable(.localNetworkDenied), .needsKey, .wrongKey:
+            let trouble = model.server.trouble
+            return (trouble?.title ?? "", trouble?.advice)
         default:
             return (L("No server found yet."), nil)
         }

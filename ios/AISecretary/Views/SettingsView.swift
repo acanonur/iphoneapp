@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// Everything that is set once: where the server is, who the secretary works
-/// for, and whether it should pick up calls the user cannot take.
+/// for, and whether it should pick up calls the user cannot take. With a server
+/// that is there for everybody there is no server to set up: what stands in its
+/// place is how much of this month's calls and letters is left.
 struct SettingsView: View {
     @Environment(SecretaryViewModel.self) private var model
 
@@ -11,6 +13,8 @@ struct SettingsView: View {
     var goBack: () -> Void
     /// Opens a task — used after a simulated incoming call starts.
     var openTask: (SecretaryTask) -> Void
+    /// Everything about the user has been deleted: the app starts afresh.
+    var onDeletedEverything: () -> Void = {}
     /// Starts scrolled down to "Answer my calls" (the screenshots use this).
     var opensAtAnswering = false
 
@@ -28,8 +32,12 @@ struct SettingsView: View {
     @State private var answeringConsent: [AIService]?
     /// Asked before a simulated caller's message goes to Claude for its note.
     @State private var simulateConsent: [AIService]?
-    /// The AI services the user has allowed, for the line under About.
-    @State private var allowedServices = AIConsent.granted
+    /// The AI services the user has allowed, for the line under "Your data".
+    @State private var allowedServices: [AIService] = []
+
+    @State private var confirmingDeletion = false
+    @State private var isDeleting = false
+    @State private var deletionError: String?
 
     private var server: ServerStore { model.server }
 
@@ -48,10 +56,14 @@ struct SettingsView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        serverSection
+                        if server.isForEverybody { usageSection } else { serverSection }
                         profileSection
-                        answeringSection
-                            .id(Self.answeringAnchor)
+                        if !server.isForEverybody {
+                            // One number can only be answered for one person.
+                            answeringSection
+                                .id(Self.answeringAnchor)
+                        }
+                        if showsData { dataSection }
                         aboutSection
                     }
                     .padding(.horizontal, Modernist.gutter)
@@ -85,6 +97,8 @@ struct SettingsView: View {
                 loadAnswering()
             }
         }
+        // Which services there are is known once the server has answered.
+        .onChange(of: server.session?.provider, initial: true) { loadConsent() }
         .onChange(of: server.baseURL) { _, url in address = url.absoluteString }
         // A pairing link can change the key while this screen is open; the
         // field must not keep — and later send — the old one.
@@ -157,43 +171,52 @@ struct SettingsView: View {
             .typeStyle(.smallTight)
             .foregroundStyle(Modernist.Neutral.s700)
             .padding(.top, 14)
+
+            if server.hasLeftSharedServer {
+                Button {
+                    isConnecting = true
+                    Task {
+                        if await server.returnToSharedServer() { await model.refresh() }
+                        loadAnswering()
+                        isConnecting = false
+                    }
+                } label: {
+                    ButtonLabel(title: L("Back to Yaver’s own server"), icon: .arrowRight, iconSize: 16)
+                }
+                .buttonStyle(ModernistButtonStyle(variant: .secondary, block: true, height: 46))
+                .disabled(isConnecting || isSearching)
+                .padding(.top, 14)
+            }
         }
     }
 
     @ViewBuilder
     private var statusLine: some View {
-        switch server.status {
-        case .connected:
+        if let trouble = server.trouble {
+            statusRow(connected: false, title: trouble.title, details: [trouble.advice] + smallPrint)
+        } else if server.isConnected {
             statusRow(
                 connected: true,
                 title: Lf("Connected to %@", server.serverName),
                 details: connectedDetails
             )
-        case .checking, .unknown:
-            HStack(spacing: Modernist.Space.s2) {
-                PulsingDot(size: 10)
-                Text(L("Looking for your server…"))
-                    .typeStyle(TypeStyle(size: 15, weight: .extrabold, lineHeight: 1.3))
-            }
-        case let .unreachable(problem):
-            statusRow(
-                connected: false,
-                title: problem.title,
-                details: [problem.advice] + (server.failureDetail.map { [$0] } ?? [])
-            )
-        case .needsKey:
-            statusRow(
-                connected: false,
-                title: L("This server needs an access key."),
-                details: [L("On your computer, look at the server’s window and scan the code it shows with the iPhone’s Camera.")]
-            )
-        case .wrongKey:
-            statusRow(
-                connected: false,
-                title: L("The server did not accept the access key."),
-                details: [L("Scan the code the server shows again, with the iPhone’s Camera.")]
-            )
+        } else {
+            waiting(L("Looking for your server…"))
         }
+    }
+
+    private func waiting(_ text: String) -> some View {
+        HStack(spacing: Modernist.Space.s2) {
+            PulsingDot(size: 10)
+            Text(text)
+                .typeStyle(TypeStyle(size: 15, weight: .extrabold, lineHeight: 1.3))
+        }
+    }
+
+    /// The error number and the address, for whoever has to find out more.
+    private var smallPrint: [String] {
+        guard case .unreachable = server.status, let detail = server.failureDetail else { return [] }
+        return [detail]
     }
 
     /// What the connected server does, one fact per line.
@@ -244,6 +267,68 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    // MARK: - This month
+
+    /// What a user of the server for everybody has had this month, and may have.
+    private var usageSection: some View {
+        section(L("This month")) {
+            if let trouble = server.trouble {
+                statusRow(connected: false, title: trouble.title, details: [trouble.advice] + smallPrint)
+                Button {
+                    isSearching = true
+                    Task {
+                        await model.refresh()
+                        isSearching = false
+                    }
+                } label: {
+                    ButtonLabel(title: L("Try again"), icon: .refresh, iconSize: 16)
+                }
+                .buttonStyle(ModernistButtonStyle(variant: .secondary, block: true, height: 46))
+                .disabled(isSearching)
+                .padding(.top, 14)
+            } else if let session = server.session {
+                if let usage = session.usage {
+                    HStack(spacing: 0) {
+                        usageCell(L("Phone calls"), usage.calls)
+                        VHairline()
+                        usageCell(L("Letters and messages"), usage.letters)
+                            .padding(.leading, 14)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    if let day = usage.resetDate.map(DateFormatting.day) {
+                        Text(Lf("A call counts once somebody has answered it. On %@ it starts again from zero.", day))
+                            .typeStyle(.smallTight)
+                            .foregroundStyle(Modernist.Neutral.s700)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 12)
+                    }
+                }
+                if session.simulated {
+                    Notice(
+                        title: L("Calls are simulated"),
+                        message: L("No real phone call is made for now. You can try everything.")
+                    )
+                    .padding(.top, 14)
+                }
+            } else {
+                waiting(L("Connecting…"))
+            }
+        }
+    }
+
+    private func usageCell(_ label: String, _ count: ServerUsage.Count) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .typeStyle(.smallTight)
+                .foregroundStyle(Modernist.Neutral.s700)
+            Text(Lf("%1$d of %2$d", min(count.used, count.limit), count.limit))
+                .typeStyle(TypeStyle(size: 22, weight: .extrabold, lineHeight: 1.2, tabularNumbers: true))
+                .foregroundStyle(count.isUsedUp ? Modernist.Accent.s700 : Modernist.text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - You
@@ -333,7 +418,7 @@ struct SettingsView: View {
                 .aiConsentQuestion(
                     $answeringConsent,
                     onAllow: {
-                        allowedServices = AIConsent.granted
+                        loadConsent()
                         saveAnswering()
                     },
                     // Not allowed: the switch goes back, and nothing is saved.
@@ -394,7 +479,7 @@ struct SettingsView: View {
                     .disabled(isSimulating)
                     .padding(.top, 16)
                     .aiConsentQuestion($simulateConsent, onAllow: {
-                        allowedServices = AIConsent.granted
+                        loadConsent()
                         simulateIncomingCall()
                     })
 
@@ -461,6 +546,94 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Your data
+
+    private var canDeleteEverything: Bool {
+        // The server for everybody always can: whoever cannot reach it just
+        // now is told so when they try, rather than find no way to do it.
+        server.isForEverybody || server.session?.canDelete == true
+    }
+
+    private var showsData: Bool { canDeleteEverything || !allowedServices.isEmpty }
+
+    /// Who the user has allowed to have their data, how long it is kept, and
+    /// the way to be rid of it.
+    private var dataSection: some View {
+        section(L("Your data")) {
+            VStack(alignment: .leading, spacing: 0) {
+                if !allowedServices.isEmpty {
+                    dataText(
+                        Lf(
+                            "You allowed Yaver to send data to: %@.",
+                            allowedServices.map(\.label).joined(separator: ", ")
+                        )
+                    )
+                    dataButton(L("Withdraw permission"), action: withdrawConsent)
+                        .padding(.bottom, 8)
+                }
+                if let days = server.session?.keepDays {
+                    dataText(Lf("Finished tasks are deleted by themselves after %d days.", days))
+                }
+                if canDeleteEverything {
+                    dataButton(isDeleting ? L("Deleting…") : L("Delete all my data"), ink: Modernist.Accent.s700) {
+                        confirmingDeletion = true
+                    }
+                    .disabled(isDeleting)
+                    .confirmationDialog(
+                        L("Delete all your data?"), isPresented: $confirmingDeletion, titleVisibility: .visible
+                    ) {
+                        Button(L("Delete everything"), role: .destructive, action: deleteEverything)
+                        Button(L("Cancel"), role: .cancel) {}
+                    } message: {
+                        Text(deletionMessage)
+                    }
+                    if let deletionError {
+                        Notice(title: L("That did not work."), message: deletionError, tone: .accent)
+                            .padding(.top, 8)
+                    }
+                }
+            }
+        }
+    }
+
+    /// What goes — and, with a server for everybody, the one thing that stays.
+    private var deletionMessage: String {
+        let gone = L("Your name, all tasks, conversations and reports are deleted for good, on the server and on this iPhone.")
+        guard server.isForEverybody else { return gone }
+        return gone + " " + L("Only how many calls and letters you have used stays until the month is over.")
+    }
+
+    private func dataText(_ text: String) -> some View {
+        Text(text)
+            .typeStyle(.smallTight)
+            .foregroundStyle(Modernist.Neutral.s700)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func dataButton(
+        _ title: String, ink: Color? = nil, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) { Text(title) }
+            .buttonStyle(
+                ModernistButtonStyle(
+                    variant: .ghost, fontSize: 14, horizontalPadding: 0, verticalPadding: 8,
+                    foreground: ink, hitSlop: 6
+                )
+            )
+    }
+
+    private func deleteEverything() {
+        isDeleting = true
+        deletionError = nil
+        Task {
+            deletionError = await model.deleteEverything()
+            isDeleting = false
+            if deletionError == nil { onDeletedEverything() }
+        }
+    }
+
+    private func loadConsent() { allowedServices = AIConsent.granted(on: server) }
+
     // MARK: - About
 
     private var aboutSection: some View {
@@ -479,41 +652,20 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 promise(L("Says it is an AI at the start of every call."))
-                promise(L("Says that the call is recorded, and has the recording deleted right after the call."))
+                promise(server.callRecord.promise)
                 promise(L("Calls only when you ask. One request, one call."))
                 promise(L("Translation runs on your iPhone, and so does speech recognition wherever the iPhone supports the language."))
             }
 
-            if !allowedServices.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(
-                        Lf(
-                            "You allowed your server to send data to: %@.",
-                            allowedServices.map(\.label).joined(separator: ", ")
-                        )
-                    )
-                    .typeStyle(.smallTight)
-                    .foregroundStyle(Modernist.Neutral.s700)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Button(action: withdrawConsent) {
-                        Text(L("Withdraw permission"))
-                    }
-                    .buttonStyle(
-                        ModernistButtonStyle(
-                            variant: .ghost, fontSize: 14, horizontalPadding: 0, verticalPadding: 8, hitSlop: 6
-                        )
-                    )
-                }
-                .padding(.top, 14)
-            }
-
             VStack(alignment: .leading, spacing: 0) {
-                aboutLink(L("Privacy policy"), Links.privacyPolicy)
+                aboutLink(L("Privacy policy"), Links.privacyPolicy(for: server))
+                if let imprint = Links.imprint(for: server) {
+                    aboutLink(L("Imprint"), imprint)
+                }
                 aboutLink(L("Help and contact"), Links.help)
             }
             .padding(.top, 12)
         }
-        .task { allowedServices = AIConsent.granted }
     }
 
     private func simulateIncomingCall() {

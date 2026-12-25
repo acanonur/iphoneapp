@@ -2,9 +2,10 @@ import Foundation
 import Security
 
 /// What the app keeps where it survives the app itself: the access key of the
-/// user's server, and the name this phone goes by there. iOS keeps Keychain
-/// items when an app is deleted, so a reinstalled app is still the same
-/// phone to its server — with its tasks, and its answered calls.
+/// user's server, the name this phone goes by there, and the key a server for
+/// everybody has given this user. iOS keeps Keychain items when an app is
+/// deleted, so a reinstalled app is still the same phone to its server — with
+/// its tasks, and its answered calls.
 enum Keychain {
     private static let service = "yaver.server"
     private static let keyAccount = "accessKey"
@@ -41,4 +42,13 @@ enum Keychain {
     static func readKey() -> String { read(keyAccount) }
 
     static func saveKey(_ key: String) { save(key, as: keyAccount) }
+
+    // MARK: - Servers for everybody
+    //
+    // Each of them gives every phone a key of its own. It is kept under the
+    // server's name, so that it can only ever be shown to the server it is from.
+
+    static func readUserKey(of place: String) -> String { read("userKey." + place) }
+
+    static func saveUserKey(_ key: String, of place: String) { save(key, as: "userKey." + place) }
 }

@@ -2,7 +2,8 @@
 # Runs the app against a real server in the simulator, with nobody touching it,
 # and fails if anything a person would do does not work: finding the server on
 # the network, placing a call and following it line by line, hanging up, an
-# answered call, paperwork, and a server that asks for its access key.
+# answered call, paperwork, a server that asks for its access key, and the
+# server that is there for everybody, where nobody sets anything up.
 #
 #   ios/scripts/selftest.sh <path to AISecretary.app> <backend folder> <output folder>
 #
@@ -28,6 +29,7 @@ stop_server() {
   pkill -f "src/index.ts" 2>/dev/null || true
   sleep 1
 }
+# (That also stops a second server, where a plan needs two.)
 trap stop_server EXIT
 
 # start_server <port> [NAME=value ...] — calls are simulated, at about three
@@ -129,6 +131,15 @@ stop_server
 KEY="selftest-$(date +%s)-key"
 start_server 8792 REQUIRE_KEY=always API_KEY="$KEY" ADVERTISE=false
 run_plan key 8792 90 -yaverSelfTestAddress "http://127.0.0.1:8792" -yaverSelfTestKey "$KEY"
+stop_server
+
+# 3. The server for everybody: the app has its address built in (here it comes
+#    as a launch argument) and does the rest by itself. A second server plays
+#    the one somebody has at home.
+start_server 8794 REQUIRE_KEY=always API_KEY="$KEY" ADVERTISE=false
+start_server 8793 HOSTED=true PUBLIC_BASE_URL=http://127.0.0.1:8793
+run_plan shared 8793 240 -yaverHostedServer "http://127.0.0.1:8793" \
+  -yaverSelfTestAddress "http://127.0.0.1:8794" -yaverSelfTestKey "$KEY"
 stop_server
 
 exit "$FAILED"
