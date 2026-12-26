@@ -30,14 +30,15 @@ main() {
   echo "  3 of 3   Preparing the iPhone app…"
   echo
   command -v xcodegen >/dev/null 2>&1 ||
-    fail "One tool is missing. Open the Terminal, type   brew install xcodegen   and press Enter. Then double-click this file again."
+    fail "One tool is missing. Open the Terminal, type   brew install xcodegen   and press Enter. (If it says 'command not found: brew', install Homebrew first: https://brew.sh) Then double-click this file again."
   (cd ios && ./generate.sh) || fail "The Xcode project could not be prepared."
   open ios/AISecretary.xcodeproj
 
   echo
-  echo "  Done. Two things are left:"
-  echo "    • In Xcode (it is opening now): choose your iPhone at the top and press the ▶ button."
-  echo "    • Double-click \"Start Yaver.command\" to start the server."
+  echo "  Done. In Xcode (it is opening now): choose your iPhone at the top and press the ▶ button."
+  # An app that belongs to a server on the internet needs none on this Mac.
+  grep -q '^YAVER_SERVER *= *[^ ]' ios/Config/Local.xcconfig 2>/dev/null ||
+    echo "  Then double-click \"Start Yaver.command\" to start the server."
   pause
 }
 

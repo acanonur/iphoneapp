@@ -47,7 +47,7 @@ main() {
   fi
 
   command -v xcodegen >/dev/null 2>&1 ||
-    fail "The address is saved, but one tool is missing. Open the Terminal, type   brew install xcodegen   and press Enter. Then double-click \"Update Yaver.command\"."
+    fail "The address is saved, but one tool is missing. Open the Terminal, type   brew install xcodegen   and press Enter. (If it says 'command not found: brew', install Homebrew first: https://brew.sh) Then double-click \"Update Yaver.command\"."
   echo
   (cd ios && ./generate.sh) || fail "The address is saved, but the Xcode project could not be prepared."
   open ios/AISecretary.xcodeproj

@@ -36,11 +36,12 @@ Everything else is under your control: your iPhone, your Yaver server and the ac
   - your name (if you enter it) and your languages;
   - the translator's settings;
   - your server's address, and up to eight other addresses where your server can be reached, so the app can find it again when its address changes;
+  - what you have typed but not sent yet, so that you can go on later: it is deleted as soon as you send it, or with **Delete all my data**;
   - which reports you have opened;
   - which AI services you allowed.
 - **In the iOS Keychain** (the iPhone's protected storage for passwords): your server's access key, and a device ID. The app makes up this ID at random and keeps a copy in its settings. It only tells your server which iPhone is asking.
 - **Reminders:** scheduled on the iPhone as notifications, if you allow them.
-- **Nothing from the translator is saved.** Its conversation is held only in the app's memory until you close the app.
+- **Nothing from the translator is saved.** Its conversation is held only in the app's memory, until you leave the translator or close the app.
 
 The app stores this on your iPhone only because its features need it, so it does not ask for consent (§ 25(2) No. 2 TDDDG). Nothing is stored for advertising, statistics or tracking.
 
@@ -107,7 +108,7 @@ Instead of Retell, your server can make its calls through Telnyx or Twilio, both
 
 Anthropic's Claude, an AI, writes your call reports and the notes on answered calls, explains letters, writes messages and fills in forms. Anthropic's commercial terms name Anthropic Ireland, Limited as your contract partner if you live in the European Economic Area, Switzerland or the UK, and otherwise, for example in Türkiye, Anthropic PBC in the USA. Either way, Anthropic handles the data only for you and as you instruct (it is your "processor"), under its data processing addendum.
 
-- **What goes there:** for a call report, the transcript, your request, the languages and your name. For a note on a call Yaver answered, the transcript, your name and the language. For a letter, message or form, your request, the document's text and the languages. Letters often contain private details, for example about your health, your money or your residence permit. Before you send one, decide whether you are fine with Anthropic processing it.
+- **What goes there:** for a call report, the transcript, your request, the languages and your name. For a note on a call Yaver answered, the transcript, your name and the language. For a letter, message or form, your request, the document's text, the languages and your name (for the signature). Letters often contain private details, for example about your health, your money or your residence permit. Before you send one, decide whether you are fine with Anthropic processing it.
 - **How long:** Anthropic says it normally deletes what your server sends and what Claude writes back within 30 days. It keeps them longer only where the law requires it, or for up to two years if its systems flag them as a possible breach of its usage policy.
 - **Where the data goes, and AI training:** Anthropic says it stores the data in the USA. It may also process it in other countries, using the EU Standard Contractual Clauses. Its commercial terms say it may not train its AI models on this data.
 - Without your own Anthropic key, nothing goes to Anthropic.
@@ -182,7 +183,7 @@ If you use Yaver for work, a business, freelance work, an association, or for ot
 - **On your server:** until you delete it.
   - **One call, letter or reminder:** open it in the app, scroll down, **Delete this task**.
   - **Everything:** in the app, **Settings → Your data → Delete all my data**. This deletes your name and all your tasks, conversations and reports, on the server and in the app. If Yaver answers your calls, that ends too, and your name and your note are taken out of the settings for it at Retell. The server must be running for this.
-  - **Every call with one number**, because somebody asks you to: write `FORGET_NUMBERS=` and the number into the server's settings (the file `.env` in the folder `backend`) and start the server again.
+  - **Every call with one number**, because somebody asks you to: write `FORGET_NUMBERS=` and the number with its country code (for example `+493012345678`) into the server's settings (the file `.env` in the folder `backend`) and start the server again.
   - **What remains:** for 31 days, the number that the phone service gave a deleted call, so that it is not fetched again; and the numbers of people who do not want to be called.
   - **The server itself, with its access key:** stop it (close its window, or stop it at the hosting service). In the Yaver project folder (the one with **Start Yaver.command**), open the folder `backend` and delete the folder `data` inside it. At a hosting service, delete the storage (volume) attached to your server.
 - **At Retell:** your server has each call deleted right after it ends, and with the standard set-up Retell deletes calls by itself after one or seven days ([details](#retell-ai-real-phone-calls)). In your Retell account you can also delete calls yourself, and your name, greeting and note (see above).

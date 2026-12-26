@@ -73,11 +73,12 @@ forbid it). The first server is free for 48 hours.
    PUBLISHER_NAME=-
    PUBLISHER_ADDRESS=-
    PUBLISHER_EMAIL=-
+   TEST_NUMBERS=-
    HOSTING_COMPANY=Sliplane GmbH, Berlin
    ```
 
    A dash means "I do not have this yet". You fill these in later.
-4. Click **Deploy**. The first time takes a few minutes.
+4. Click **Add service**, then **Deploy**. The first time takes a few minutes.
 5. In Safari, open `https://` + your address + `/status`, for example
    `https://yaver.sliplane.app/status`. **This page tells you at any time what is still
    missing.** Right now it says that phone calls are *simulated*, and that Claude, your name
@@ -92,7 +93,10 @@ forbid it). The first server is free for 48 hours.
 
 ### 1.3 Connect the app to it
 
-1. On your Mac, double-click **Update Yaver.command** (it gets the newest version).
+1. On your Mac, open the folder **iphoneapp** on the Desktop and double-click **Update
+   Yaver.command** (it gets the newest version). *No such folder, or never had Yaver on your
+   iPhone with your paid account?* Then first do [parts 1 and 2 of the App Store
+   guide](app-store.md#1-before-you-start), up to 2.3, and come back here.
 2. Double-click **Connect App to Server.command**. Type the address of your server, for
    example `yaver.sliplane.app`, and press Enter. It checks the server and opens Xcode.
 3. In Xcode choose your iPhone at the top and press **▶**.
@@ -116,14 +120,16 @@ Every app you build from now on belongs to this server, also the one you upload 
 Claude is the AI by Anthropic. It explains letters, writes messages, writes the reports, and,
 with Telnyx or Twilio, it is the one who talks on the phone.
 
-1. Open <https://platform.claude.com>, create an account and buy a little credit (10 dollars
-   are plenty for the start). Leave automatic recharging **off** and set a monthly spending
-   limit: then nothing can cost more than you decided.
+1. Open <https://platform.claude.com>, create an account and buy a little credit under
+   **Billing** (10 dollars are plenty for the start; credit is valid for one year). Do not
+   switch on **auto-reload**, and under **Spend limits** click **Set limit**: then nothing can
+   cost more than you decided.
 2. Open **API keys**, create a key and copy it. It starts with `sk-ant-`.
 3. In Sliplane: your service → environment variables → replace the dash after
    `ANTHROPIC_API_KEY=` by the key, mark it as **secret** (*Geheim*), then **Save and
    redeploy**. Never send this key to anybody, and never put it into GitHub.
-4. Open `/status`: *Claude* now has a ✓. In the app, try **Letter or document**.
+4. Open `/status`: *Claude* now has a ✓. (If the page says instead that Claude does not accept
+   the key, copy it again.) In the app, try **Letter or document**.
 
 ---
 
@@ -135,7 +141,7 @@ people."** So ask first; it costs one e-mail.
 
 | | Telnyx — first choice | Twilio — plan B | Retell |
 |---|---|---|---|
-| May an AI talk on the phone? | Yes, if it says that it is one ([rules](https://telnyx.com/acceptable-use-policy)) | Not forbidden | Not this kind of assistant, unless Retell agrees in writing ([rules, section 11](https://www.retellai.com/legal/prohibited-use-policy)) |
+| May an AI talk on the phone? | Not forbidden, if it says that it is one and the call is not "unsolicited" ([rules](https://telnyx.com/acceptable-use-policy)) | Not forbidden | Not this kind of assistant, unless Retell agrees in writing ([rules, section 11](https://www.retellai.com/legal/prohibited-use-policy)) |
 | Without a business? | An account and a German number: yes. The level "Verified": **ask** | **No**: business use only, and German numbers only with a trade licence or freelance registration | Yes, but no German number |
 | Makes a sound recording? | Not for us (it may check samples against fraud) | Not for us | Always, for a short time |
 | A 3-minute call to Germany | about 30–37 US cents, with Claude | about 35–40 US cents, with Claude | about 55–75 US cents |
@@ -172,6 +178,10 @@ Thank you very much.
 
 **What the answer means**
 
+- *They say that this use is fine:* good, keep the e-mail. It is no guarantee, though. Telnyx's
+  rules say that it approves nothing in advance, and that "unsolicited" calls are forbidden, by
+  an AI as well. Yaver's calls are asked for by the user, not by the person whose phone rings.
+  If people complain, Telnyx can still close the account.
 - *"Verified" is possible for you:* go on with 3.2.
 - *"Verified" is not possible:* then every call would begin with an English warning about fraud.
   That is good enough for tests with friends, but not for a doctor's practice. Plan B
@@ -188,11 +198,15 @@ Thank you very much.
    once.
 3. **Account → Levels** (<https://portal.telnyx.com/#/account/account-levels>) shows what is
    missing for "Paid" and "Verified": a check of who you are, your mobile number, two-factor
-   login, your address, and a first payment by card or PayPal. Go as far as "Verified".
-   Credit is always paid in advance. Leave automatic recharging off, if it is offered.
-4. **Numbers → Buy Numbers**: one German number, about 1 dollar a month. Telnyx wants a copy
-   of your ID or passport, a signed form and a proof of address (a utility bill) that is less than three
-   months old; for a local number, your address has to be in that area
+   login, your address, and a first payment by card or PayPal. Telnyx also has a look at you
+   through your GitHub or LinkedIn account, or in a short conversation with its own AI. Go as
+   far as "Verified". (Some accounts show *Level 1* and *Level 2* instead. Then Telnyx's answer
+   from 3.1 says which one you need.) Credit is always paid in advance. Leave automatic
+   recharging off, if it is offered.
+4. **Numbers → Buy Numbers**: one German number, about 1 dollar a month. Telnyx wants your ID
+   card or passport (issued in Germany or another EU country; if yours is from elsewhere, ask
+   before you pay), a signed form, and a utility bill that is less than three months old.
+   Scan them: photos are not accepted. For a local number, your address has to be in that area
    ([requirements](https://support.telnyx.com/en/articles/1311450-germany-did-requirements)).
    It takes about three days.
 5. **API Keys**: create a key and copy it at once (it is shown only then). On the page for
@@ -228,6 +242,15 @@ only the countries you need (**Voice → Settings → Geo permissions**). In Sli
 two `TELNYX_…` lines and add `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` (both are on the
 console's first page). The rest is as above.
 
+One more thing at Twilio: whoever calls your number back would hear a test message of Twilio's
+in English, at your expense. In the settings of the number, under **A call comes in**, choose
+**TwiML Bin**, create one with this text, and save. Then such calls are turned away and cost
+nothing ([Twilio's page](https://www.twilio.com/docs/voice/twiml/reject)):
+
+```
+<Response><Reject/></Response>
+```
+
 ### 3.4 Why not Retell
 
 The server can also work with Retell (`RETELL_API_KEY` in place of the `TELNYX_…` lines), but
@@ -243,8 +266,15 @@ for a server that others use in Germany I advise against it. Two reasons:
 
 ## Step 4: Test calls
 
-Do this before anybody else gets the app. For each call: **Brief Yaver**, write the task,
-enter **your own number**, **Place the call**. Answer as if you were the doctor's practice.
+Do this before anybody else gets the app.
+
+**First tell the server which phone is yours:** in Sliplane, replace the dash after
+`TEST_NUMBERS=` by your own number with its country code, for example `+491711234567`, then
+**Save and redeploy**. Otherwise Yaver calls the same number only three times in 24 hours, and
+only between 8:00 and 21:00. (The calls cost what every call costs.)
+
+For each call: **Brief Yaver**, write the task, enter **your own number**, **Place the call**.
+Answer as if you were the doctor's practice.
 
 - [ ] **German, English and Turkish**, one call each. (Your German number is fine for all
       three: choose the language of the call in the app.) Listen: does Yaver answer within
@@ -257,10 +287,12 @@ enter **your own number**, **Place the call**. Answer as if you were the doctor'
       helps (see step 1).
 - [ ] **Every sentence appears in the app** while you speak, with its translation. In Turkish
       it can come sentence by sentence rather than word by word.
-- [ ] **A long call**: keep it going for ten minutes. It must not break off before that.
+- [ ] **A long call**: keep it going. After about nine minutes Yaver begins to finish, and
+      shortly before ten it says goodbye by itself: that is its own limit. It must not break
+      off before that.
 - [ ] **Say "Please do not call me like this again."** Yaver says goodbye. When you try to
-      call the number again, the app says that Yaver does not call this number. Then add
-      `MAY_CALL_AGAIN=` with your number (`+49…`) to the variables, redeploy, and it works again.
+      call the number again, the app says that Yaver does not call this number. For everybody
+      else that stays so. Your own test number may be called again after the next **Redeploy**.
 - [ ] **Do not answer**, and **let it ring until your mailbox answers**: the report says so.
 
 Tell me what you noticed. The voices, the speed and how long Yaver waits can all be changed.
@@ -291,8 +323,12 @@ As soon as one other person uses your server, **you** are responsible for their 
       Ask three things: is the risk check good enough, do I need an outside data protection
       officer (very likely yes), and are the opening sentence, the notice before the goodbye
       and the `/called` page right?
-- [ ] **A plan for the day something leaks:** switch the server off (Sliplane → stop), and
-      report it to your state's data-protection authority within 72 hours.
+- [ ] **A plan for the day something leaks:** switch the server off (Sliplane → your project →
+      the three dots next to the service → **Pause**; do not delete anything), and report it to
+      your state's data-protection authority within 72 hours.
+- [ ] **A reminder in your calendar to tidy up your e-mails.** The privacy page promises that
+      letters from users and from people who were called are deleted after 12 months at the
+      latest. The server cannot do that for you.
 
 **Friends first.** With TestFlight you can invite up to 10,000 people by link before the app is
 in the store: [App Store guide, part 3](app-store.md#3-test-the-app-store-version-with-testflight).
@@ -316,25 +352,33 @@ privacy, other texts for the store page, and other notes for the reviewer.
 | Server (Sliplane, Starter) | €10.71 a month |
 | Phone number | about $1 a month |
 | A 3-minute call within Germany, everything included | about 30–37 US cents |
-| A letter | 3–6 US cents |
-| **The most it can cost in a month** with the limits below, all calls to Germany | **about €50** |
+| An ordinary letter | 3–6 US cents (the longest possible one: about 40) |
+| **The most it can cost in a month** with the limits below, all calls to Germany | **about €50**, and up to about $30 more if somebody misuses it on purpose (see below) |
 
 These limits are built in. You change them as variables in Sliplane; the names in brackets
-are the settings.
+are the settings. Write whole numbers and nothing else.
 
 | | |
 |---|---|
 | Each user, per month | 10 calls and 20 letters (`USER_CALLS_PER_MONTH`, `USER_LETTERS_PER_MONTH`) |
 | All users together, per month | 200 minutes and 300 letters (`TOTAL_MINUTES_PER_MONTH`, `TOTAL_LETTERS_PER_MONTH`) |
-| All users together, per day | 20 calls (`MAX_CALLS_PER_DAY`) |
+| All users together, per day | 20 calls (`MAX_CALLS_PER_DAY`; `0` stops all real calls, for example while you look for a fault) |
 | Longest call | 10 minutes (`MAX_CALL_MINUTES`) |
-| Countries | Germany only (`ALLOWED_COUNTRY_PREFIXES=+49,+90` adds Türkiye) |
+| Countries | Germany only (`ALLOWED_COUNTRY_PREFIXES=+49,+90` adds Türkiye; see below first) |
 | Hours | 8:00–21:00 where the phone rings (`CALLING_HOURS=8-21`) |
 | Finished tasks are deleted after | 30 days (`KEEP_DAYS`) |
 
-200 minutes are about 65 calls a month. When they are used up, the app says that Yaver has
-reached the limit for all its users together, and when it goes on again. Calls that nobody
-answers do not count for the user.
+200 minutes are about 65 calls a month. Every started minute counts in full, as on the phone
+company's bill. When they are used up, the app says that Yaver has reached the limit for all
+its users together, and when it goes on again. Calls that nobody answers do not count for the
+user. A letter counts as one for the user, however long it is; a very long one counts as up to
+seven of everybody's 300, because Claude is paid by length. If nothing comes of a letter, the
+user gets it back.
+
+**Before you add Türkiye:** a call to a Turkish mobile costs about four times as much, so the
+most it can cost in a month goes up as well; lower `TOTAL_MINUTES_PER_MONTH` to 50 and it stays
+where it is. And Turkish data-protection law (KVKK, Article 9) has rules of its own for data
+that leaves the country: ask the adviser from step 5 about them first.
 
 Set a limit at Claude and at the phone company as well: two locks are better than one. (Every
 request is read by Claude before a call, about one US cent each time, also if no call comes
@@ -382,18 +426,39 @@ user would need a number of their own. This works only with a server of one's ow
 - **Somebody misuses it:** copy the user's short number from the log (eight letters and
   digits) into `BLOCKED_USERS=`, then save and redeploy.
 - **Somebody writes "never call me again":** put their number into `BLOCKED_NUMBER_PREFIXES=`,
-  for example `+493012345678`. Several: with commas between them.
+  then save and redeploy. Write numbers with their country code: `030 12345678` becomes
+  `+493012345678`. Several: with commas between them. (Whoever says it on the phone is taken
+  off by the server itself.)
+- **Somebody has changed their mind** and may be called after all: put their number into
+  `MAY_CALL_AGAIN=`, save and redeploy. Then take it out again; it helps only once.
 - **Somebody who was called wants their data deleted:** put their number into
   `FORGET_NUMBERS=`, save and redeploy: every call with that number is deleted, and the log
-  says how many there were. Then take the number out again. (Users delete everything
-  themselves, in the app under Settings → **Your data**.) If somebody wants to *know* what you
-  have about them, you have to answer within a month: ask me, or your adviser.
+  says how many there were. Then take the number out again. It cannot find letters and
+  reminders in which a user only mentions somebody: those belong to the user.
+- **A user wants everything deleted:** they do it themselves, in the app under Settings →
+  **Your data**. Have they deleted the app? Installed again on the same iPhone, it finds their
+  data again, and they can delete it there. If that is not possible, ask for their *user
+  number* (the app shows it in the same place), put it into `FORGET_USERS=`, save and redeploy.
+  The log says that it was done. Then take it out again.
+- **Somebody wants to *know* what you have about them:** you have to answer within a month. Ask
+  me, or your adviser.
+- **Somebody calls Yaver's number back:** nobody answers there. The `/called` page tells people
+  so, and that they can write to you.
 - **A new version:** Sliplane → your service → **Redeploy**. Calls that are going on are cut
   off, so do it early in the morning. All data stays.
 - **Get lost data back:** Sliplane keeps a copy of the volume for each of the last 7 days
   (server → volumes → backups → **Restore**). This makes a new volume: take the old one off
   the service, and attach the new one at `/data`. The file `copy-for-backup.db` in it is a
-  clean copy of the data. Better ask me before you do this.
+  clean copy of the data. Better ask me before you do this, because an old copy does not know
+  what has happened since it was made. So **save the log of these days first**, and then:
+  - *Who said "never call me again" since then?* The log says "… does not want to be called
+    again", with most of the number hidden. Find the whole number in the phone company's list of
+    calls, and put it into `BLOCKED_NUMBER_PREFIXES=`.
+  - *Whose data was deleted since then?* It is back. The log says "… deleted everything they had
+    here": put those user numbers into `FORGET_USERS=`, and the numbers of people who had asked
+    you into `FORGET_NUMBERS=`.
+  - *What was used since then?* The server no longer knows about it and would allow as much
+    again. Lower `TOTAL_MINUTES_PER_MONTH=` until the end of the month.
 - **Stop for good:** delete the *server* in Sliplane. Pausing it does not stop the costs. Before
   that, take the app out of the App Store, and give the phone number back.
 
@@ -401,10 +466,13 @@ user would need a number of their own. This works only with a server of one's ow
 
 | What you see | What to do |
 |---|---|
-| The deployment fails | Check **Dockerfile Path** `/backend/Dockerfile` and **Docker context** `/backend`. Otherwise send me the last lines of the build log. |
+| The deployment fails | The first time: check **Dockerfile Path** `/backend/Dockerfile` and **Docker context** `/backend`. After you have changed a variable: the service's log says in one sentence which one cannot be read. Otherwise send me the last lines of the log. |
 | *Connect App to Server* says nobody answers | Open `https://…/health` in Safari. If that page does not load either, look into the logs in Sliplane. |
 | *Connect App to Server* says the server is meant for one person | `HOSTED=true` is missing in the variables. |
 | The app says *"Yaver cannot place calls right now"* | Something is missing: `/status` says what. If it worked before, the credit at the phone company is probably used up: the log says so. |
 | Every call ends at once | The country is not open at the phone company, or the account's level is too low. The log says which page to open. |
-| `/status` warns about the disk | The volume is not attached at `/data` (1.2). |
-| Calls break off after some minutes | Tell me: this would be a time limit at the hosting company that its documentation does not mention. |
+| A letter ends with *"Could not be done"* | `/status` says whether Claude accepts the key, and whether the credit is used up. |
+| `/status` warns about the disk | "Not a lasting disk": the volume is not attached at `/data` (1.2). "Almost full": make the volume larger, or lower `KEEP_DAYS`. |
+| `/status` says that a setting does nothing | A number without its country code, or a user number with a typing mistake: the page names the setting. |
+| `/status` warns about *Protection against misuse* | This does not happen at Sliplane. With another hosting company, tell me which one. |
+| Calls break off without a goodbye, before nine minutes are over | Tell me: this would be a time limit at the hosting company that its documentation does not mention. |

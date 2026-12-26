@@ -22,6 +22,15 @@ Tap **Brief Yaver**, then **Try a practice call** and **Start the practice call*
 **"Your calls for this month are used up."**
 Everybody has a limited number of calls and letters a month. **Settings → This month** shows how many you have used and when it starts again. A call counts only once somebody has answered it. Practice calls never count.
 
+**How long can a call take?**
+The app shows the limit under your request; normally it is ten minutes. Shortly before, Yaver says goodbye by itself.
+
+**Can the person who was called ring back?**
+Not on Yaver's number: nobody answers there. If they should be able to reach you, write your own phone number into your request. Yaver then gives it to them when they ask for it.
+
+**Does Yaver send the letters and messages it writes?**
+No, you send them yourself: under the result, tap **Copy** or **Share**, for example with Mail.
+
 **"Yaver cannot be reached right now."**
 Check Wi-Fi and mobile data, wait a few minutes and try again. If the connection is lost during a call, the call itself goes on; its report appears in your list as soon as the app is connected again.
 
@@ -89,6 +98,15 @@ Tippen Sie auf **Yaver beauftragen**, dann auf **Einen Übungsanruf ausprobieren
 
 **„Ihre Anrufe für diesen Monat sind aufgebraucht.“**
 Alle haben pro Monat eine begrenzte Zahl von Anrufen und Briefen. Unter **Einstellungen → Dieser Monat** sehen Sie, wie viele Sie verbraucht haben und wann es von vorn beginnt. Ein Anruf zählt erst, wenn jemand abgenommen hat. Übungsanrufe zählen nie.
+
+**Wie lange kann ein Anruf dauern?**
+Die App zeigt die Grenze unter Ihrem Auftrag an; normalerweise sind es zehn Minuten. Kurz vorher verabschiedet sich Yaver von selbst.
+
+**Kann die angerufene Person zurückrufen?**
+Nicht unter der Nummer von Yaver: Dort nimmt niemand ab. Soll man Sie erreichen können, schreiben Sie Ihre eigene Telefonnummer in den Auftrag. Yaver nennt sie dann, wenn danach gefragt wird.
+
+**Verschickt Yaver die Briefe und Nachrichten, die es schreibt?**
+Nein, das tun Sie selbst: Tippen Sie unter dem Ergebnis auf **Kopieren** oder **Teilen**, zum Beispiel mit Mail.
 
 **„Yaver ist gerade nicht erreichbar.“**
 Prüfen Sie WLAN und mobile Daten, warten Sie ein paar Minuten und versuchen Sie es noch einmal. Bricht die Verbindung während eines Anrufs ab, läuft der Anruf selbst weiter; sein Bericht erscheint in Ihrer Liste, sobald die App wieder verbunden ist.
@@ -158,6 +176,15 @@ E-Mail: [caanonurr@gmail.com](mailto:caanonurr@gmail.com). Bitte beschreiben Sie
 **“Bu ayki arama hakkınız bitti.”**
 Herkesin ayda sınırlı sayıda arama ve mektup hakkı vardır. Ne kadarını kullandığınızı ve hakkınızın ne zaman yenileneceğini **Ayarlar → Bu ay** bölümünde görürsünüz. Bir arama ancak biri telefonu açtığında sayılır. Deneme aramaları hiç sayılmaz.
 
+**Bir arama ne kadar sürebilir?**
+Uygulama sınırı isteğinizin altında gösterir; normalde on dakikadır. Bu süre dolmadan kısa süre önce Yaver kendiliğinden vedalaşır.
+
+**Aranan kişi geri arayabilir mi?**
+Yaver’in numarasından değil: orada telefonu kimse açmaz. Size ulaşabilmesini istiyorsanız isteğinize kendi telefon numaranızı yazın. Yaver, sorulduğunda bu numarayı söyler.
+
+**Yaver yazdığı mektupları ve mesajları gönderir mi?**
+Hayır, onları siz gönderirsiniz: sonucun altında **Kopyala**’ya ya da **Paylaş**’a dokunun ve örneğin Mail’i seçin.
+
 **“Yaver’e şu anda ulaşılamıyor.”**
 Wi-Fi’yi ve mobil veriyi kontrol edin, birkaç dakika bekleyip yeniden deneyin. Bağlantı bir arama sırasında koparsa arama devam eder; uygulama yeniden bağlandığında raporu listenizde görünür.
 
@@ -165,7 +192,7 @@ Wi-Fi’yi ve mobil veriyi kontrol edin, birkaç dakika bekleyip yeniden deneyin
 Çeviriyi iPhone kendisi yapar ve her dili bir kez indirmesi gerekir: uygulama önerdiğinde **Dilleri indir**’e dokunun ve indirme bitene kadar Wi-Fi’de kalın.
 
 **Canlı çevirmen beni duymuyor.**
-iPhone’da **Ayarlar → Gizlilik ve Güvenlik** bölümünü açın; **Mikrofon** ve **Konuşma Tanıma** altında **Yaver**’i açık konuma getirin. Konuşma tanıma için ayrıca Siri ya da Dikte açık olmalıdır (**Ayarlar → Genel → Klavye → Dikteyi Etkinleştir**).
+iPhone’da **Ayarlar → Gizlilik ve Güvenlik** bölümünü açın; **Mikrofon** ve **Konuşma Tanıma** altında **Yaver**’i açık konuma getirin. Konuşma tanıma için ayrıca Siri ya da Dikte açık olmalıdır (**Ayarlar → Genel → Klavye → Dikte’yi Etkinleştir**).
 
 **Yaver kendi telefon görüşmelerime ya da WhatsApp veya FaceTime aramalarıma katılabilir mi?**
 Hayır. iPhone ve bu uygulamalar, başka bir uygulamanın görüşmeye katılmasına izin vermez. Yaver kendi numarasından ayrı bir telefon görüşmesi yapar ve görüşmeyi size gösterir. Kendiniz konuşmak isterseniz: aramanızı hoparlöre alın ve yanındaki ikinci bir iPhone ya da iPad’de **canlı çevirmeni** kullanın. Karşınızdakine bir çeviri uygulamasının dinlediğini söyleyin.
@@ -202,4 +229,4 @@ E-posta: [caanonurr@gmail.com](mailto:caanonurr@gmail.com). Lütfen uygulamanın
 
 **Gizlilik politikası ve künye:** uygulamada **Ayarlar → Hakkında** bölümünde.
 
-*Kendi Yaver sunucunuzu mu çalıştırıyorsunuz? [Bunun yardımı burada](support-own-server.md#türkçe).*
+*Kendi Yaver sunucunuzu mu çalıştırıyorsunuz? [Yardım sayfanız burada](support-own-server.md#türkçe).*

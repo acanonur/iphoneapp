@@ -9,6 +9,10 @@ of their own** on their Mac, with their own accounts at the phone company and at
 you pay for nobody's calls and you are responsible for nobody's data. The price: hardly
 anybody will do it.
 
+**Before you choose this way:** since 7 October 2026 Retell allows an assistant like Yaver only
+with its written approval ([details](real-calls.md)), and most texts on this page were written
+for Retell. Tell me before you use them.
+
 **How to use this page:** follow the App Store guide from the top. Where a part has a section
 here, take the one here.
 
@@ -231,6 +235,10 @@ Apple, create it again the same way (5 minutes).
 - **Screenshots** (5.4): the pictures that the build machine makes show the app with a server
   for everybody. They do not fit this version: tell me before you upload, and I switch them.
 - **Texts and languages** (5.4): the ones [below](#texts-for-the-store-page), with Turkish.
+- **Support URL** (5.4), in each language:
+  `https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/support-own-server.md`.
+  (The address in the guide leads to the help for one server for everybody, which says that there
+  is nothing to set up.)
 - **App Review Information** (5.4):
   - **Notes**: the ones [below](#notes-for-apples-reviewer), with the four placeholders that
     start with `YOUR-` replaced.
@@ -328,7 +336,7 @@ The whole app is in English, German and Turkish and follows your iPhone's langua
 YOUR OWN SERVER – NO ACCOUNT WITH US
 Yaver works together with the free Yaver server, which you run on your own Mac; the support page shows how. There is no sign-up, no advertising and no tracking, and the developer of Yaver receives none of your data.
 • Out of the box the server only simulates calls: you can try placed and answered calls, the translator and reminders without an account and without cost.
-• Real phone calls need your own account with the telephone service Retell AI, with a phone number in it; Retell charges per minute, and the number costs a monthly fee. Letters, messages and forms need your own key for Claude by Anthropic (paid per use); Claude then also writes your call reports.
+• Real phone calls need your own account with a telephone service (Retell AI, Telnyx or Twilio), with a phone number in it; it charges per minute, and the number costs a monthly fee. Ask the service first whether it allows an assistant that makes calls for you: Retell wants to approve it in writing. Letters, messages and forms need your own key for Claude by Anthropic (paid per use); Claude then also writes your call reports.
 • Yaver asks for your permission before it sends a task to one of these services or switches call answering on, and you can withdraw it at any time in Settings.
 
 Yaver only calls when you ask it to, and it always says on whose behalf it is calling.
@@ -383,7 +391,7 @@ Die ganze App gibt es auf Deutsch, Englisch und Türkisch; sie erscheint automat
 IHR EIGENER SERVER – KEIN KONTO BEI UNS
 Yaver arbeitet mit dem kostenlosen Yaver-Server zusammen, den Sie auf Ihrem eigenen Mac betreiben; wie das geht, zeigt die Support-Seite. Es gibt keine Anmeldung, keine Werbung und kein Tracking, und der Entwickler von Yaver erhält keine Ihrer Daten.
 • Zunächst simuliert der Server Anrufe nur – so können Sie ausgehende und angenommene Anrufe, den Übersetzer und Erinnerungen ohne Konto und kostenlos ausprobieren.
-• Für echte Telefonate brauchen Sie ein eigenes Konto beim Telefondienst Retell AI mit einer Telefonnummer darin; Retell berechnet die Gesprächsminuten, und für die Nummer fällt eine monatliche Gebühr an. Für Briefe, Nachrichten und Formulare brauchen Sie einen eigenen Schlüssel für Claude von Anthropic (Abrechnung nach Nutzung); Claude schreibt dann auch Ihre Gesprächsberichte.
+• Für echte Telefonate brauchen Sie ein eigenes Konto bei einem Telefondienst (Retell AI, Telnyx oder Twilio) mit einer Telefonnummer darin; er berechnet die Gesprächsminuten, und für die Nummer fällt eine monatliche Gebühr an. Fragen Sie vorher nach, ob er einen Assistenten erlaubt, der für Sie anruft: Retell verlangt dafür eine schriftliche Zustimmung. Für Briefe, Nachrichten und Formulare brauchen Sie einen eigenen Schlüssel für Claude von Anthropic (Abrechnung nach Nutzung); Claude schreibt dann auch Ihre Gesprächsberichte.
 • Bevor Yaver eine Aufgabe an einen dieser Dienste schickt oder das Annehmen von Anrufen einschaltet, fragt es Sie um Erlaubnis; Sie können sie in den Einstellungen jederzeit widerrufen.
 
 Yaver ruft nur an, wenn Sie es verlangen, und sagt immer, in wessen Auftrag es anruft.
@@ -438,7 +446,7 @@ Uygulamanın tamamı Türkçe, Almanca ve İngilizce olarak kullanılabilir; iPh
 KENDİ SUNUCUNUZ – BİZE ÜYE OLMANIZ GEREKMEZ
 Yaver, kendi Mac’inizde çalıştırdığınız ücretsiz Yaver sunucusuyla birlikte çalışır; nasıl kurulacağı destek sayfasında anlatılır. Üyelik yok, reklam yok, izleme yok; Yaver’in geliştiricisi verilerinizden hiçbirini almaz.
 • Sunucu ilk kurulduğunda aramaları yalnızca simüle eder; böylece arama yapmayı, gelen aramaların yanıtlanmasını, çevirmeni ve hatırlatmaları hesap açmadan ve ücretsiz deneyebilirsiniz.
-• Gerçek telefon görüşmeleri için Retell AI telefon hizmetinde kendi hesabınız ve orada bir telefon numaranız olmalıdır; Retell dakika başına ücret alır, numara için de aylık ücret ödenir. Mektuplar, mesajlar ve formlar için Anthropic’ten kendi Claude anahtarınızı almanız gerekir (kullandıkça ücretlendirilir); o zaman görüşme raporlarınızı da Claude yazar.
+• Gerçek telefon görüşmeleri için bir telefon hizmetinde (Retell AI, Telnyx ya da Twilio) kendi hesabınız ve orada bir telefon numaranız olmalıdır; hizmet dakika başına ücret alır, numara için de aylık ücret ödenir. Sizin için arama yapan bir asistana izin verip vermediğini önceden sorun: Retell bunun için yazılı onay ister. Mektuplar, mesajlar ve formlar için Anthropic’ten kendi Claude anahtarınızı almanız gerekir (kullandıkça ücretlendirilir); o zaman görüşme raporlarınızı da Claude yazar.
 • Yaver, bu hizmetlerden birine bir görev göndermeden ya da aramaları yanıtlamayı açmadan önce izninizi ister; bu izni Ayarlar’dan istediğiniz zaman geri alabilirsiniz.
 
 Yaver yalnızca siz istediğinizde arar ve kimin adına aradığını her zaman söyler.

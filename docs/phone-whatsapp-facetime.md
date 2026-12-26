@@ -55,10 +55,10 @@ the app then sets up nothing.
 - **WhatsApp for businesses: not for this.** A registered business with a number of its own
   may let an AI speak in WhatsApp calls. But the person called has to allow calls first, and
   the call must never touch the ordinary telephone network
-  ([Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling)).
+  ([Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/integration-patterns)).
   Doctors, offices and landlords cannot be reached that way.
-- **What would work:** a button that sends the *report* of a call to somebody by WhatsApp. An
-  app may open a chat with a ready text ([WhatsApp](https://faq.whatsapp.com/425247423114725)).
+- **What works:** sending the *report* of a call to somebody by WhatsApp. Open the report, tap
+  the share symbol at the top right (a square with an arrow) and choose **WhatsApp**.
 
 ## FaceTime
 

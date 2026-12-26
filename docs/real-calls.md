@@ -16,7 +16,7 @@ knows three:
 | Needs an address on the internet | only to read along live | yes | yes |
 | Needs an Anthropic key | only for reports by Claude | yes | yes |
 | Makes a sound recording | always; Yaver has it deleted | no | no |
-| What its rules say | ask first (see below) | an AI may talk if it says that it is one ([rules](https://telnyx.com/acceptable-use-policy)) | for business use only |
+| What its rules say | ask first (see below) | an AI may talk if it says that it is one; "unsolicited" calls are forbidden, and nothing is approved in advance ([rules](https://telnyx.com/acceptable-use-policy)) | for business use only |
 
 This page describes Retell, because it can do both and works from a Mac at home. For the
 other two, read [With Telnyx or Twilio](#with-telnyx-or-twilio).
@@ -28,6 +28,13 @@ other two, read [With Telnyx or Twilio](#with-telnyx-or-twilio).
 > Write to support@retellai.com, describe what you want to do, and wait for a written yes.
 > Without it, Retell can switch the account off. *Answering* calls is not named in that
 > rule, and simulated calls are not affected at all.
+>
+> Retell's [terms](https://www.retellai.com/legal/terms-of-service) (Addendum 1, sections 6 to
+> 8) also want two things from you. *No calls before 8 am and after 9 pm* where the phone rings:
+> write `CALLING_HOURS=8-21` into `.env`. *No more calls to anybody who has said "do not call me
+> again"*: where Claude writes the reports, the server notices that by itself. Without Claude,
+> put the number into `.env`, for example `BLOCKED_NUMBER_PREFIXES=+493012345678` (several with
+> commas between them).
 
 **A practice call costs nothing with any of them.** The number **+49 30 23125042** belongs
 to nobody (the German regulator keeps it free for films). When you enter it, the server
@@ -91,7 +98,7 @@ next section and then run it once more.
 This is the one step that needs a decision, because it costs money every month and decides
 which countries you can call.
 
-- **A number bought inside Retell** is the quickest (dashboard → **Phone Numbers → Buy**).
+- **A number bought inside Retell** is the quickest (dashboard → **Phone Numbers → Add number → Buy new number**).
   Retell sells US and Canadian numbers. They can also call
   [some other countries](https://docs.retellai.com/deploy/international-call): Germany and
   the UK are on the list (10 US cents a minute on top of the usual price), **Türkiye is
@@ -160,9 +167,9 @@ the QR code carries that address. Scan it again with the iPhone. The address is 
 every time you start the server, and the Mac has to stay on and awake.
 
 **The lasting way — a small server on the internet.** For a server that is always there,
-run the `backend` folder on a hosting service that gives it a fixed `https://` address
-(Railway, Fly.io, Render, or any small Linux server — a `Dockerfile` is included). Three
-things to know:
+run the `backend` folder on a hosting service that gives it a fixed `https://` address (for
+example Sliplane, or any small Linux server — a `Dockerfile` is included; not Render, whose
+terms forbid health data such as a doctor's appointment). Three things to know:
 
 - **Your `.env` file does not travel with the code** — on purpose, it holds your keys. On
   the hosting service, enter the settings on its *Variables* (or *Environment*) page

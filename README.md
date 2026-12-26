@@ -28,7 +28,7 @@ assistant, takes a message in the caller's language, and writes down who rang an
 
 **It translates a conversation as it is spoken.** For the moments you are there in person:
 tap "I speak" and talk — the translation is written on the other side of the screen while
-you are still speaking, and read aloud when you finish. This part runs entirely on the
+you are still speaking, and read aloud when you finish. The translation is made on the
 iPhone.
 
 It also reads the official letter you photograph, drafts the email you cannot phrase, and
@@ -59,8 +59,9 @@ one:
 
 This is the second way, on your Mac. Out of the box the server only *simulates* calls: you can place a call, have one answered
 and use the translator, and no real phone call is made. (Letters, messages and forms need
-an AI key — [see below](#reports-written-by-claude).) You need a Mac with Xcode, and
-[Node.js](https://nodejs.org) 22.13 or newer (the "LTS" download is right).
+an AI key — [see below](#reports-written-by-claude).) You need a Mac with Xcode,
+[Node.js](https://nodejs.org) 22.13 or newer (the "LTS" download is right) and, for step 2,
+[Homebrew](https://brew.sh).
 
 **Where the commands go.** Every block of commands on this page starts **in the project
 folder** (the `iphoneapp` folder with `backend` and `ios` inside). A new Terminal window
@@ -79,8 +80,9 @@ git checkout claude/ai-secretary-design-uyvh5i
 **Without typing.** Two files in the project folder can be double-clicked in the Finder:
 **`Start Yaver.command`** starts the server (and fetches what it needs the first time);
 **`Update Yaver.command`** downloads the newest version, prepares the server and the Xcode
-project, and opens Xcode. (If macOS refuses to open one: right-click it and choose
-*Open*.) The steps below do the same by hand.
+project, and opens Xcode. (If macOS refuses to open one: Apple menu → *System Settings →
+Privacy & Security*, scroll down, click *Open Anyway*, then double-click the file again.) The
+steps below do the same by hand.
 
 **1. Start the server** (Terminal, in the project folder):
 
@@ -191,7 +193,7 @@ Store Connect — with the texts for the store page in English, German and Turki
 describes the app with [one server for everybody](docs/server-for-everybody.md);
 [docs/app-store-own-server.md](docs/app-store-own-server.md) has what is different if
 every user runs a server of their own. The build machine makes the App Store screenshots in
-both sizes Apple asks for.
+both sizes Apple asks for today.
 
 | | One server for everybody | A server of your own |
 |---|---|---|
@@ -246,7 +248,8 @@ iPhone app (SwiftUI)            Server (Node · Fastify)             The phone c
   your computer is on or not: what it answered while the server was off is fetched as soon
   as the server runs again.
 - **Translator.** Apple's Speech framework hears, Translation translates, and the system
-  voice reads aloud — all on the device, offline once the languages are downloaded.
+  voice reads aloud. Translating works offline once the languages are downloaded; where the
+  iPhone cannot recognise a language itself, Apple's servers do the listening.
 - **Access.** As soon as real calls, a paid model or a public address are involved, the
   app has to present an access key. A server of your own makes one up on first start; it
   travels to the app inside the QR code. A server for everybody gives each app its own.
@@ -292,7 +295,8 @@ server asks for a key.
   `MAX_CALLS_PER_DAY`. A server for everybody also has each request read before a call (no
   threats, no deception, no selling, no emergencies) and calls only between 8 and 21 o'clock.
 - **Whoever does not want to be called is not called again.** Somebody who says so to Yaver
-  on the phone (Telnyx, Twilio) goes on a list that holds for everybody who uses the server.
+  on the phone goes on a list that holds for everybody who uses the server. (With Retell the
+  server learns of it from the report, so only where Claude writes the reports.)
 - **Only text leaves the phone.** A photographed letter is read on the device; the
   photograph stays there. The translator's text never leaves the phone, and neither does
   its audio wherever the iPhone recognises the language itself (otherwise iOS sends the

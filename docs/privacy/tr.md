@@ -36,6 +36,7 @@ Geri kalan her şey sizin denetiminizdedir: iPhone’unuz, Yaver sunucunuz ve su
   - adınız (girerseniz) ve dilleriniz;
   - çevirmenin ayarları;
   - sunucunuzun adresi ve sunucunuza ulaşılabilen en fazla sekiz başka adres; böylece sunucunun adresi değiştiğinde uygulama onu yeniden bulabilir;
+  - yazıp henüz göndermediğiniz metin: sonra devam edebilmeniz için saklanır; gönderdiğinizde ya da **Tüm verilerimi sil**’i seçtiğinizde silinir;
   - hangi raporları açtığınız;
   - hangi yapay zekâ hizmetlerine izin verdiğiniz.
 - **iOS Anahtar Zinciri’nde** (iPhone’un parolalar için korumalı saklama alanı): sunucunuzun erişim anahtarı ve bir cihaz kimliği. Uygulama bu kimliği rastgele oluşturur ve bir kopyasını ayarlarında tutar. Bu kimlik, sunucunuza yalnızca hangi iPhone’un istekte bulunduğunu bildirir.
@@ -96,7 +97,7 @@ ABD’de yerleşik bir şirket olan Retell AI, Inc., gerçek telefon aramaların
 
 Sunucunuz aramaları Retell yerine Telnyx ya da Twilio üzerinden de yapabilir (ikisi de ABD’dedir); bunun için oradaki kendi hesabınızın anahtarlarını sunucunun ayarlarına yazmanız gerekir. O zaman şunlar farklıdır:
 
-- **Oraya gidenler:** aranacak numara, oradaki telefon numaranız ve görüşmede söylenen her şey. Şirket, söylenenleri sunucunuz için yazıya, Yaver’in söyleyeceklerini de sese çevirir. Bunun için başka şirketlerden yararlanır: şu anda Telnyx, Deepgram, Google ve Microsoft’tan; Twilio ise Deepgram ve ElevenLabs’tan.
+- **Oraya gidenler:** aranacak numara, oradaki telefon numaranız ve görüşmede söylenen her şey. Şirket, söylenenleri sunucunuz için yazıya, Yaver’in söyleyeceklerini de sese çevirir. Bunun için başka şirketlerden yararlanır: Telnyx şu anda Deepgram’dan, Google’dan ve Microsoft’tan; Twilio ise Deepgram’dan ve ElevenLabs’tan.
 - **Yaver’in ne söyleyeceğine Claude karar verir.** Bu yüzden isteğiniz, adınız ve görüşmenin metni daha görüşme sürerken Anthropic’e gider. Kendi Anthropic anahtarınız yoksa bu aramalar yapılamaz.
 - **Kayıt yok:** Sunucunuz hiçbir görüşmeyi kaydettirmez; ilk cümle de görüşmenin kaydedildiğini değil, yazıya döküldüğünü söyler. Telnyx, kendi şartlarına göre aramalardan örnekler alıp dolandırıcılık ve kötüye kullanım açısından inceleyebilir.
 - **Ne kadar süre:** İki şirket de bir aramanın numaralarını, zamanını ve süresini faturalandırma için kendi kurallarına göre saklar.
@@ -107,7 +108,7 @@ Sunucunuz aramaları Retell yerine Telnyx ya da Twilio üzerinden de yapabilir (
 
 Anthropic’in yapay zekâsı Claude, arama raporlarınızı ve yanıtlanan aramalarla ilgili notları yazar, mektupları açıklar, mesajları yazar ve formları doldurur. Anthropic’in ticari şartlarına göre Avrupa Ekonomik Alanı’nda, İsviçre’de veya Birleşik Krallık’ta yaşıyorsanız sözleşme tarafınız Anthropic Ireland, Limited’dir; başka bir yerde, örneğin Türkiye’de yaşıyorsanız ABD’deki Anthropic PBC’dir. Her iki durumda da Anthropic, veri işleme eki çerçevesinde verileri yalnızca sizin adınıza ve talimatlarınız doğrultusunda işler (hukuki deyişle sizin “veri işleyen”inizdir).
 
-- **Anthropic’e ne gider:** arama raporu için döküm, isteğiniz, diller ve adınız; Yaver’in yanıtladığı bir aramayla ilgili not için döküm, adınız ve dil; mektup, mesaj veya form için isteğiniz, belgenin metni ve diller. Mektuplarda çoğu zaman özel bilgiler bulunur; örneğin sağlığınız, mali durumunuz ya da oturma izniniz hakkında. Bir mektubu göndermeden önce Anthropic’in onu işlemesini kabul edip etmediğinize karar verin.
+- **Anthropic’e ne gider:** arama raporu için döküm, isteğiniz, diller ve adınız; Yaver’in yanıtladığı bir aramayla ilgili not için döküm, adınız ve dil; mektup, mesaj veya form için isteğiniz, belgenin metni, diller ve adınız (imza için). Mektuplarda çoğu zaman özel bilgiler bulunur; örneğin sağlığınız, mali durumunuz ya da oturma izniniz hakkında. Bir mektubu göndermeden önce Anthropic’in onu işlemesini kabul edip etmediğinize karar verin.
 - **Saklama süresi:** Anthropic, sunucunuzun gönderdiklerini ve Claude’un yanıt olarak yazdıklarını normalde 30 gün içinde sildiğini belirtir. Bunları yalnızca iki durumda daha uzun saklar: yasa gerektirdiğinde ya da sistemleri bunları kullanım politikasının olası bir ihlali olarak işaretlediğinde (bu durumda en fazla iki yıl).
 - **Verilerin gittiği yer ve yapay zekâ eğitimi:** Anthropic, verileri ABD’de sakladığını belirtir. Verileri AB Standart Sözleşme Maddelerine dayanarak başka ülkelerde de işleyebilir. Ticari şartlarına göre Anthropic bu verilerle yapay zekâ modellerini eğitemez.
 - Sunucunuzda kendi Anthropic anahtarınız yoksa Anthropic’e hiçbir şey gitmez.
@@ -182,7 +183,7 @@ Yaver’i işiniz, bir işletme, serbest meslek faaliyetiniz, bir dernek ya da b
 - **Sunucunuzda:** siz silene kadar.
   - **Bir arama, mektup ya da hatırlatma:** uygulamada açın, aşağı kaydırın, **Bu görevi sil**.
   - **Her şey:** uygulamada **Ayarlar → Verileriniz → Tüm verilerimi sil**. Böylece adınız ve tüm görevleriniz, görüşmeleriniz ve raporlarınız hem sunucudan hem de uygulamadan silinir. Yaver aramalarınızı yanıtlıyorsa bu da sona erer; adınız ve arayanlar için notunuz Retell’deki ayarlardan çıkarılır. Bunun için sunucunun çalışıyor olması gerekir.
-  - **Belirli bir numarayla yapılan tüm aramalar** (biri sizden bunu isterse): `FORGET_NUMBERS=` satırını ve numarayı sunucunun ayarlarına (`backend` klasöründeki `.env` dosyasına) yazın ve sunucuyu yeniden başlatın.
+  - **Belirli bir numarayla yapılan tüm aramalar** (biri sizden bunu isterse): `FORGET_NUMBERS=` satırını ve ülke koduyla birlikte numarayı (örneğin `+493012345678`) sunucunun ayarlarına (`backend` klasöründeki `.env` dosyasına) yazın ve sunucuyu yeniden başlatın.
   - **Geriye kalanlar:** telefon hizmetinin silinen bir aramaya verdiği numara, arama yeniden alınmasın diye 31 gün; ayrıca aranmak istemeyen kişilerin numaraları.
   - **Sunucunun kendisi ve erişim anahtarı:** Sunucuyu durdurun (penceresini kapatın ya da barındırma hizmetinde durdurun). Yaver proje klasöründe (**Start Yaver.command** dosyasının bulunduğu klasör) `backend` klasörünü açın ve içindeki `data` klasörünü silin. Barındırma hizmetindeyse sunucunuza bağlı depolama alanını (volume) silin.
 - **Retell’de:** Sunucunuz her aramayı biter bitmez sildirir; standart kurulumda Retell de aramaları bir veya yedi gün sonra kendiliğinden siler ([ayrıntılar](#retell-ai-gerçek-telefon-aramaları)). Retell hesabınızda aramaları, ayrıca adınızı, karşılama cümlesini ve notunuzu (yukarıya bakın) kendiniz de silebilirsiniz.

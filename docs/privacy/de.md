@@ -36,11 +36,12 @@ Alles andere liegt bei Ihnen: Ihr iPhone, Ihr Yaver-Server und die Konten, die S
   - Ihr Name (wenn Sie ihn eingeben) und Ihre Sprachen;
   - die Einstellungen des Übersetzers;
   - die Adresse Ihres Servers und bis zu acht weitere Adressen, unter denen Ihr Server erreichbar ist – damit die App ihn wiederfindet, wenn sich seine Adresse ändert;
+  - was Sie getippt, aber noch nicht gesendet haben, damit Sie später weitermachen können: Es wird gelöscht, sobald Sie es senden oder **Alle meine Daten löschen** wählen;
   - welche Berichte Sie geöffnet haben;
   - welche KI-Dienste Sie erlaubt haben.
 - **Im iOS-Schlüsselbund** (dem geschützten Speicher des iPhone für Passwörter): der Zugangsschlüssel Ihres Servers und eine Geräte-ID. Die App erzeugt diese ID zufällig und legt eine Kopie davon in ihren Einstellungen ab. Die ID zeigt Ihrem Server nur, welches iPhone anfragt.
 - **Erinnerungen:** Das iPhone plant sie als Mitteilungen ein, wenn Sie Mitteilungen erlauben.
-- **Vom Übersetzer wird nichts gespeichert.** Das Gespräch liegt nur im Arbeitsspeicher der App, bis Sie die App schließen.
+- **Vom Übersetzer wird nichts gespeichert.** Das Gespräch liegt nur im Arbeitsspeicher der App, bis Sie den Übersetzer verlassen oder die App schließen.
 
 Die App speichert diese Daten auf Ihrem iPhone nur, weil ihre Funktionen sie brauchen. Deshalb fragt sie dafür nicht nach Ihrer Einwilligung (§ 25 Abs. 2 Nr. 2 TDDDG). Nichts wird für Werbung, Statistik oder Tracking gespeichert.
 
@@ -107,7 +108,7 @@ Statt über Retell kann Ihr Server auch über Telnyx oder Twilio telefonieren, b
 
 Claude, die KI von Anthropic, schreibt Ihre Anrufberichte und die Notizen zu angenommenen Anrufen, erklärt Briefe, schreibt Nachrichten und füllt Formulare aus. Nach den Geschäftsbedingungen von Anthropic (Commercial Terms) ist Ihr Vertragspartner Anthropic Ireland, Limited, wenn Sie im Europäischen Wirtschaftsraum, in der Schweiz oder im Vereinigten Königreich leben, und sonst – zum Beispiel in der Türkei – Anthropic PBC in den USA. In beiden Fällen verarbeitet Anthropic die Daten nur für Sie und nach Ihren Weisungen (Anthropic ist Ihr „Auftragsverarbeiter“), auf Grundlage seiner Vereinbarung zur Auftragsverarbeitung (Data Processing Addendum).
 
-- **Was Anthropic erhält:** Für einen Anrufbericht: die Mitschrift, Ihr Anliegen, die Sprachen und Ihr Name. Für eine Notiz zu einem Anruf, den Yaver angenommen hat: die Mitschrift, Ihr Name und die Sprache. Für einen Brief, eine Nachricht oder ein Formular: Ihr Anliegen, der Text des Dokuments und die Sprachen. Briefe enthalten oft private Angaben, zum Beispiel zu Ihrer Gesundheit, Ihren Finanzen oder Ihrer Aufenthaltserlaubnis. Überlegen Sie vor dem Senden, ob Sie damit einverstanden sind, dass Anthropic einen solchen Brief verarbeitet.
+- **Was Anthropic erhält:** Für einen Anrufbericht: die Mitschrift, Ihr Anliegen, die Sprachen und Ihr Name. Für eine Notiz zu einem Anruf, den Yaver angenommen hat: die Mitschrift, Ihr Name und die Sprache. Für einen Brief, eine Nachricht oder ein Formular: Ihr Anliegen, der Text des Dokuments, die Sprachen und Ihr Name (für die Unterschrift). Briefe enthalten oft private Angaben, zum Beispiel zu Ihrer Gesundheit, Ihren Finanzen oder Ihrer Aufenthaltserlaubnis. Überlegen Sie vor dem Senden, ob Sie damit einverstanden sind, dass Anthropic einen solchen Brief verarbeitet.
 - **Speicherdauer:** Anthropic gibt an, dass es normalerweise innerhalb von 30 Tagen löscht, was Ihr Server sendet und was Claude zurückschreibt. Länger bewahrt Anthropic die Daten nur auf, wenn das Gesetz es verlangt, oder bis zu zwei Jahre, wenn seine Systeme sie als möglichen Verstoß gegen seine Nutzungsrichtlinie markieren.
 - **Verarbeitungsort und KI-Training:** Anthropic gibt an, die Daten in den USA zu speichern. Anthropic kann sie auch in anderen Ländern verarbeiten und nutzt dafür die EU-Standardvertragsklauseln. Nach seinen Geschäftsbedingungen darf Anthropic seine KI-Modelle nicht mit diesen Daten trainieren.
 - Ohne Ihren eigenen API-Schlüssel von Anthropic geht nichts an Anthropic.
@@ -182,7 +183,7 @@ Nutzen Sie Yaver beruflich, für ein Unternehmen, eine freiberufliche Tätigkeit
 - **Auf Ihrem Server:** bis Sie sie löschen.
   - **Ein Anruf, ein Brief oder eine Erinnerung:** in der App öffnen, nach unten blättern, **Diese Aufgabe löschen**.
   - **Alles:** in der App unter **Einstellungen → Ihre Daten → Alle meine Daten löschen**. Damit werden Ihr Name und alle Ihre Aufgaben, Gespräche und Berichte gelöscht, auf dem Server und in der App. Nimmt Yaver Ihre Anrufe an, endet auch das, und Ihr Name und Ihr Hinweis für Anrufer werden aus den Einstellungen dafür bei Retell entfernt. Der Server muss dafür laufen.
-  - **Alle Anrufe mit einer bestimmten Nummer**, weil jemand Sie darum bittet: Schreiben Sie `FORGET_NUMBERS=` und die Nummer in die Einstellungen des Servers (die Datei `.env` im Ordner `backend`) und starten Sie ihn neu.
+  - **Alle Anrufe mit einer bestimmten Nummer**, weil jemand Sie darum bittet: Schreiben Sie `FORGET_NUMBERS=` und die Nummer mit Landesvorwahl (zum Beispiel `+493012345678`) in die Einstellungen des Servers (die Datei `.env` im Ordner `backend`) und starten Sie ihn neu.
   - **Was bleibt:** 31 Tage lang die Nummer, die der Telefondienst einem gelöschten Anruf gegeben hat, damit er nicht noch einmal abgerufen wird; außerdem die Nummern von Menschen, die nicht angerufen werden möchten.
   - **Der Server selbst mit seinem Zugangsschlüssel:** Beenden Sie ihn (schließen Sie sein Fenster oder beenden Sie ihn beim Hosting-Anbieter). Öffnen Sie im Yaver-Projektordner (dem Ordner mit **Start Yaver.command**) den Ordner `backend` und löschen Sie darin den Ordner `data`. Bei einem Hosting-Anbieter löschen Sie den Speicher (das „Volume“), der mit Ihrem Server verbunden ist.
 - **Bei Retell:** Ihr Server lässt jeden Anruf gleich nach dessen Ende löschen, und mit der Standardeinrichtung löscht Retell Anrufe nach einem oder nach sieben Tagen auch selbst ([Details](#retell-ai-echte-anrufe)). In Ihrem Retell-Konto können Sie außerdem selbst Anrufe löschen, ebenso Ihren Namen, die Begrüßung und Ihren Hinweis für Anrufer (siehe oben).

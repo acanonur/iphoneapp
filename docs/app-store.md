@@ -42,7 +42,17 @@ account).
    git checkout claude/ai-secretary-design-uyvh5i
    ```
 
-3. A folder **iphoneapp** is now on your Desktop. From here on, the files **Update Yaver.command** and **Connect App to Server.command** inside it do the rest.
+3. Still in Terminal, install the tool that prepares the Xcode project. Paste these two lines,
+   one after the other, pressing Enter after each. (The first one installs **Homebrew**, a free
+   installer for such tools. It asks for the password of your Mac, which stays invisible while
+   you type, then for Enter, and takes some minutes.)
+
+   ```
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; brew install xcodegen
+   ```
+
+4. A folder **iphoneapp** is now on your Desktop. From here on, the files **Update Yaver.command** and **Connect App to Server.command** inside it do the rest.
 
 ### 1.1 Xcode must be version 26 or newer
 
@@ -212,12 +222,12 @@ services**), tap **Allow**.
 - [ ] **A reminder**: on the home screen, **Follow-up or reminder**. Write what to remember,
       set **Remind me on** to two minutes from now, **Send to Yaver**. Allow notifications.
       It rings at that time, also when the iPhone is locked.
-- [ ] **A letter** (once your server has its Claude key): **Letter or document** → under **What
-      should Yaver do?** type `Explain this letter to me` → **Add a photo of the document** →
-      photograph a letter → wait until the button says **Document read · … characters** →
-      **Send to Yaver**. (Without the sentence under **What should Yaver do?** the button stays
-      grey.) The text is read on the phone and Yaver explains it. Under the result, **Report a
-      problem with this result** opens the help page.
+- [ ] **A letter** (once your server has its Claude key): **Letter or document** → **Add a photo
+      of the document** → photograph a letter → wait until the button says **Document read · …
+      characters**. If you have not written anything under **What should Yaver do?**, *Explain
+      this letter to me.* now stands there. → **Send to Yaver**. The text is read on the phone
+      and Yaver explains it. If it also writes an answer, you send that yourself, with **Copy** or
+      **Share**. Under the result, **Report a problem with this result** opens the help page.
 - [ ] **Settings** (the sliders icon at the top right of the home screen, the right one of the
       two): **This month** shows how many calls and letters you have used. Under **About**,
       **Privacy policy** and **Imprint** open your server's own pages, in your language.
@@ -261,7 +271,9 @@ version for the App Store.
 1. In Xcode, at the top where you chose your iPhone, choose **Any iOS Device (arm64)**.
 2. **Product → Archive**. This takes a few minutes; then the **Organizer** window opens with
    the archive selected.
-3. Click **Distribute App** → choose **TestFlight & App Store** → **Distribute**.
+3. Click **Distribute App** → choose **App Store Connect** (in older versions of Xcode it is
+   called **TestFlight & App Store**) → **Distribute**. Do *not* choose **TestFlight Internal
+   Only**: such a build can go neither to your friends (3.4) nor to the App Store.
    Xcode signs the app, gives it the next build number by itself, and uploads it.
 4. Wait for "Upload Successful". After 10–30 minutes, Apple emails you that the build has
    been processed.
@@ -298,8 +310,9 @@ them:
    [store text](#texts-for-the-store-page) will do) and **Feedback Email**. If it asks for a
    privacy policy: `https://` + your server's address + `/privacy/en`.
 2. On the left, **+** next to **External Testing** → name the group `Friends` → **Create**.
-3. In the group: **Add Builds** → choose the build → **Submit Review**. Apple looks at the first
-   build of each version, usually within a day or two.
+3. In the group: **Add Builds** → choose the build → tick **Automatically notify testers** →
+   **Submit Review**. Apple looks at the first build of each version, usually within a day or
+   two. (Without the tick you have to release the build by hand after that: **Notify Testers**.)
 4. After that, in the group's **Testers** tab: **Create Public Link** → **Open to Anyone** →
    **Confirm**, and set a **limit** (for example 20). Send this link to your friends. They
    install **TestFlight** and then Yaver.
@@ -322,8 +335,7 @@ no extra server and no key. So your server has to be finished before you submit:
 - [ ] Steps 4 and 5 of [One server for everybody](server-for-everybody.md) are ticked off.
 - [ ] The build that you submit was uploaded **after** the app was connected to this address.
       (If you are not sure: upload a new one, as in 3.2.)
-- [ ] With the TestFlight version, on a day without any other test: a practice call, a real call
-      to your own phone, a letter.
+- [ ] With the TestFlight version: a practice call, a real call to your own phone, a letter.
 - [ ] There is enough credit at the phone company and at Claude for the review and the first
       weeks (about 10 dollars each).
 - [ ] **Autodeploy** is off at Sliplane, and you change nothing on the server during the review.
@@ -433,7 +445,9 @@ when you submit a new app. Without an answer, the app is not shown in the EU.
 Click **1.0 Prepare for Submission** (under "iOS App").
 
 1. **Screenshots**. The build machine makes them for you, in all three languages and both
-   sizes Apple may ask for. Download them all at once:
+   sizes Apple may ask for. (From April 2027 Apple also wants pictures for the iPhone Duo, the
+   folding iPhone, from every app made with Xcode 27.1 or newer. If you submit after that, tell
+   me first.) Download them all at once:
    <https://github.com/acanonur/iphoneapp/archive/refs/heads/ci-screenshots.zip>. In
    **Downloads** you get the folder **iphoneapp-ci-screenshots** (if it is still a `.zip`
    file, double-click it). It must contain the folder **appstore**, with pictures whose
@@ -607,7 +621,7 @@ IN YOUR LANGUAGE
 The whole app is in English, German and Turkish and follows your iPhone's language.
 
 GOOD TO KNOW
-• Yaver is free. You have a limited number of calls and letters each month; Settings shows how many are left.
+• Yaver is free. You have a limited number of calls and letters each month; Settings shows how many you have used.
 • For now, Yaver calls numbers in Germany, between 8 am and 9 pm. It does not call emergency numbers or premium-rate numbers. In an emergency, call 112 yourself.
 • Yaver makes a phone call of its own, from its own number. Your number is not shown, and Yaver cannot join calls that you make yourself.
 • An AI can make mistakes. Check the dates, amounts and deadlines that matter.
@@ -666,7 +680,7 @@ IN IHRER SPRACHE
 Die ganze App gibt es auf Deutsch, Englisch und Türkisch; sie erscheint automatisch in der Sprache, die auf Ihrem iPhone eingestellt ist.
 
 GUT ZU WISSEN
-• Yaver ist kostenlos. Jeden Monat haben Sie eine begrenzte Zahl von Anrufen und Briefen; wie viele noch übrig sind, sehen Sie in den Einstellungen.
+• Yaver ist kostenlos. Jeden Monat haben Sie eine begrenzte Zahl von Anrufen und Briefen; wie viele Sie schon verbraucht haben, sehen Sie in den Einstellungen.
 • Derzeit ruft Yaver Nummern in Deutschland an, zwischen 8 und 21 Uhr. Notrufnummern und teure Sondernummern ruft Yaver nicht an. Wählen Sie im Notfall selbst die 112.
 • Yaver führt ein eigenes Telefonat, von einer eigenen Nummer aus. Ihre Nummer wird nicht angezeigt, und in Gespräche, die Sie selbst führen, kann Yaver sich nicht einschalten.
 • Eine KI kann Fehler machen. Prüfen Sie wichtige Termine, Beträge und Fristen.
@@ -728,7 +742,7 @@ KENDİ DİLİNİZDE
 Uygulamanın tamamı Türkçe, Almanca ve İngilizce olarak kullanılabilir; iPhone’unuz hangi dildeyse o dilde açılır.
 
 BİLMENİZDE YARAR VAR
-• Yaver ücretsizdir. Her ay sınırlı sayıda arama ve mektup hakkınız vardır; ne kadar kaldığını Ayarlar’da görürsünüz.
+• Yaver ücretsizdir. Her ay sınırlı sayıda arama ve mektup hakkınız vardır; ne kadarını kullandığınızı Ayarlar’da görürsünüz.
 • Yaver şimdilik Almanya’daki numaraları, saat 8 ile 21 arasında arar. Acil durum numaralarını ve yüksek ücretli özel numaraları aramaz. Acil bir durumda 112’yi kendiniz arayın.
 • Yaver kendi numarasından, ayrı bir telefon görüşmesi yapar. Numaranız görünmez; Yaver, sizin yaptığınız görüşmelere katılamaz.
 • Yapay zekâ hata yapabilir. Önemli tarihleri, tutarları ve süreleri kontrol edin.
@@ -758,14 +772,14 @@ do not use Telnyx but another phone company, change its name too, and tell me: w
 some sentences are different. Apple reads the notes in English.
 
 ```
-Yaver is an AI secretary for people in Germany who find German phone calls hard. The user writes what a call should achieve and gives a number. Yaver then places ONE phone call over the public telephone network, from its own number, shows the conversation as text with a translation, and reports back. It also explains letters, writes messages, and translates conversations in person. The app connects to our server by itself: no account, no sign-in, nothing to set up.
+Yaver is an AI secretary for people in Germany who find German phone calls hard. The user writes what a call should achieve and gives a number. Yaver then places ONE phone call over the public telephone network, from its own number, shows the conversation as text with a translation, and reports back. It also explains letters, writes messages, and translates conversations in person. The app connects to our server by itself: no account, no sign-in, nothing to set up. The app is free; nothing can be bought in it.
 
 WHAT TO TRY (at any time of day)
-1. A practice call: Brief Yaver > Try a practice call > Start the practice call. It rings nobody and shows what a real call looks like: the conversation line by line with its translation (iOS may ask to download languages), then the report.
-2. A letter: Letter or document (home screen) > write "Explain this letter" > add a photo of any letter > Send to Yaver. The question about AI services appears first.
+1. A practice call: Brief Yaver > Try a practice call > Start the practice call. The app first asks whether our server may keep what you write: tap Allow. The call rings nobody and shows what a real call looks like: the conversation line by line with its translation (iOS may ask to download languages), then the report.
+2. A letter: Letter or document (home screen) > add a photo of any letter > Send to Yaver. The question about the AI service (Claude) appears first.
 3. Live translator (home screen): choose two languages, tap "I speak" and talk; the translation appears while you speak (Siri & Dictation must be on).
 4. A reminder: Follow-up or reminder (home screen).
-5. Settings: what is left this month; Your data (withdraw permission, delete all my data); About (privacy policy, imprint, help).
+5. Settings: what has been used this month; Your data (withdraw permission, delete all my data); About (privacy policy, imprint, help).
 
 REAL CALLS
 They go only to numbers in Germany (+49), from 8 am to 9 pm German time, which is 11 pm to noon Pacific Time; at other hours the app says so. A video of a real call is attached: request, permission, conversation, report.
