@@ -63,7 +63,7 @@ for LANGUAGE in en de tr; do
       -aisecretary.callLanguage "$CALLS" >/dev/null
     sleep 5
     FILE="$NUMBER-${STAGE#shared-}.jpg"
-    xcrun simctl io "$UDID" screenshot --type=jpeg "$OUT/$MEDIUM/$LANGUAGE/$FILE" >/dev/null 2>&1
+    photo "$OUT/$MEDIUM/$LANGUAGE/$FILE"
     sips -z 2868 1320 "$OUT/$MEDIUM/$LANGUAGE/$FILE" --out "$OUT/$LARGE/$LANGUAGE/$FILE" >/dev/null
     for FOLDER in "$MEDIUM" "$LARGE"; do
       if [ "$(sips -g hasAlpha "$OUT/$FOLDER/$LANGUAGE/$FILE" | awk '/hasAlpha/ { print $2 }')" = "yes" ]; then

@@ -43,7 +43,7 @@ photograph() {
       -aisecretary.reportLanguage "$LANGUAGE" \
       -aisecretary.callLanguage "$CALLS" >/dev/null
     sleep 3
-    xcrun simctl io "$UDID" screenshot "$FOLDER/$STAGE.png" >/dev/null 2>&1
+    photo "$FOLDER/$STAGE.png"
     # Half size is plenty to judge a layout, and keeps the branch small.
     sips -Z 1748 "$FOLDER/$STAGE.png" >/dev/null 2>&1 || true
     echo "  $(basename "$FOLDER")/$STAGE"

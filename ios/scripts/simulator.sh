@@ -1,5 +1,6 @@
 # Shared by the scripts that drive the simulator: picks an ordinary, current
-# iPhone, starts it, and leaves its id in $UDID. Sourced, not run.
+# iPhone, starts it, and leaves its id in $UDID. Has a function that takes a
+# picture of the app, too. Sourced, not run.
 #
 # PHONES (optional): the models to prefer, best first, separated by "|".
 
@@ -27,3 +28,34 @@ xcrun simctl bootstatus "$UDID" -b
 # The same clean status bar on every picture.
 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 \
   --cellularBars 4 --wifiBars 3 --operatorName "" || true
+
+# photo <file.png or file.jpg>
+#
+# Takes a picture of the screen, and makes sure that the app is on it. On a
+# busy machine an app can take longer than usual to start, and then there is
+# nothing but its logo yet. Such a picture is far smaller than one of any
+# screen (as a PNG, half size: 50 KB instead of 150 and more).
+photo() {
+  PHOTO="$1"
+  case "$PHOTO" in *.jpg) TYPE=jpeg ;; *) TYPE=png ;; esac
+  PROBE="${TMPDIR:-/tmp}/yaver-photo.png"
+  TRIES=0
+  while :; do
+    xcrun simctl io "$UDID" screenshot --type="$TYPE" "$PHOTO" >/dev/null 2>&1
+    sips -s format png -Z 1748 "$PHOTO" --out "$PROBE" >/dev/null 2>&1 || break
+    BYTES=$(wc -c < "$PROBE" | tr -d ' ')
+    [ "$BYTES" -lt 90000 ] || break
+    TRIES=$((TRIES + 1))
+    if [ "$TRIES" -gt 15 ]; then
+      echo "::error::$PHOTO: the app does not get past its logo"
+      exit 1
+    fi
+    echo "  (nothing but the logo yet: waiting)"
+    sleep 2
+  done
+  # It has only just appeared: once more, when everything is in its place.
+  if [ "$TRIES" -gt 0 ]; then
+    sleep 3
+    xcrun simctl io "$UDID" screenshot --type="$TYPE" "$PHOTO" >/dev/null 2>&1
+  fi
+}
