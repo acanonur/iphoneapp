@@ -1,6 +1,6 @@
 # Yaver — Gizlilik Politikası
 
-**Yürürlük tarihi:** 25 Aralık 2026<br>
+**Yürürlük tarihi:** 26 Aralık 2026<br>
 Bu metin, [İngilizce (English)](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/en.md) ve [Almanca (Deutsch)](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/de.md) sürümleriyle aynı içeriktedir.
 
 **Doğru politika bu mu?** Bu politika, Yaver’i kendi sunucunuzla kullanıyorsanız geçerlidir: sunucuyu siz başlattınız ve uygulamayı ona bağladınız. Uygulamanız hemen kullanıma hazırdıysa ve sizden hiç sunucu istemediyse, herkes için çalışan sunucuyu kullanır. O sunucunun kendi gizlilik politikası vardır: uygulamada **Ayarlar → Hakkında → Gizlilik politikası**.
@@ -36,7 +36,7 @@ Geri kalan her şey sizin denetiminizdedir: iPhone’unuz, Yaver sunucunuz ve su
   - adınız (girerseniz) ve dilleriniz;
   - çevirmenin ayarları;
   - sunucunuzun adresi ve sunucunuza ulaşılabilen en fazla sekiz başka adres; böylece sunucunun adresi değiştiğinde uygulama onu yeniden bulabilir;
-  - yazıp henüz göndermediğiniz metin: sonra devam edebilmeniz için saklanır; gönderdiğinizde ya da **Tüm verilerimi sil**’i seçtiğinizde silinir;
+  - yazdığınız ya da bir fotoğraftan okunan, ama henüz göndermediğiniz metin: sonra devam edebilmeniz için saklanır; gönderdiğiniz metin ulaştığında ya da **Tüm verilerimi sil**’i seçtiğinizde silinir;
   - hangi raporları açtığınız;
   - hangi yapay zekâ hizmetlerine izin verdiğiniz.
 - **iOS Anahtar Zinciri’nde** (iPhone’un parolalar için korumalı saklama alanı): sunucunuzun erişim anahtarı ve bir cihaz kimliği. Uygulama bu kimliği rastgele oluşturur ve bir kopyasını ayarlarında tutar. Bu kimlik, sunucunuza yalnızca hangi iPhone’un istekte bulunduğunu bildirir.
@@ -119,7 +119,7 @@ Anthropic’in yapay zekâsı Claude, arama raporlarınızı ve yanıtlanan aram
 - **Konuşma tanıma (çevirmende):** iPhone’unuz dili kendisi tanıyabiliyorsa ses iPhone’da kalır. Tanıyamıyorsa iOS sesi Apple’a gönderir ve çevirmen bunu size bildirir ([Apple’ın Siri, Dikte ve gizlilik hakkındaki açıklaması](https://www.apple.com/legal/privacy/data/en/ask-siri-dictation/)).
 - **Çeviri** iPhone’da yapılır. iOS, dilleri Apple’dan indirmek için bir kez sorar. Apple, hangi dillerin çevrildiği gibi kullanım istatistikleri toplayabileceğini, ancak metnin kendisini toplamadığını belirtir.
 - **Mektuplar ve formlar:** Uygulama metni iPhone’da okur ve fotoğrafı hiçbir zaman göndermez. Görevi gönderdiğinizde sunucunuza yalnızca metin gider.
-- **Çökme raporları ve istatistikler:** Apple bunları geliştiriciye yalnızca siz izin verirseniz iletir: Ayarlar → Gizlilik ve Güvenlik → Analizler ve İyileştirmeler → Uygulama Geliştiricileriyle Paylaş. Bu ayarı orada istediğiniz zaman kapatabilirsiniz. Apple bunları geliştiriciye yalnızca sizi tanımlamayan bir biçimde verir. Bir çökme raporunda iPhone modeli, iOS ve uygulama sürümleri ve çökmenin teknik ayrıntıları bulunur. İstatistikler yalnızca toplamları gösterir.
+- **Çökme raporları ve istatistikler:** Apple bunları geliştiriciye yalnızca siz izin verirseniz iletir: Ayarlar → Gizlilik ve Güvenlik → Analizler ve İyileştirmeler → Geliştiricilerle Paylaş. Bu ayarı orada istediğiniz zaman kapatabilirsiniz. Apple bunları geliştiriciye yalnızca sizi tanımlamayan bir biçimde verir. Bir çökme raporunda iPhone modeli, iOS ve uygulama sürümleri ve çökmenin teknik ayrıntıları bulunur. İstatistikler yalnızca toplamları gösterir.
 - **TestFlight test sürümleri** (TestFlight, Apple’ın yeni sürümleri test etmeye yarayan uygulamasıdır): Apple çökme raporlarını geliştiriciye her zaman iletir; bunlarla birlikte iPhone modelinizi, test sürümünü ne sıklıkla kullandığınızı, gönderdiğiniz geri bildirimleri ve bunlara eklediğiniz ekran görüntülerini de iletir. Geliştirici sizi e-postayla davet ettiyse bunları adınız ve e-posta adresinizle birlikte görür. Herkese açık bir bağlantıyla katıldıysanız anonim kalırsınız.
 - App Store’dan indirme işlemini Apple yürütür ([Apple’ın gizlilik politikası](https://www.apple.com/legal/privacy/)).
 
@@ -179,11 +179,11 @@ Yaver’i işiniz, bir işletme, serbest meslek faaliyetiniz, bir dernek ya da b
 
 ## Veriler ne kadar saklanır, nasıl silinir?
 
-- **iPhone’unuzda:** uygulamayı silene kadar (Yaver simgesine dokunup parmağınızı basılı tutun → Uygulamayı Kaldır → Uygulamayı Sil); iPhone’unuzun yedeklerinde (iCloud’da veya bilgisayarda) ise bu yedekler silinene kadar. iOS, uygulamayı sildikten sonra da erişim anahtarını ve cihaz kimliğini Anahtar Zinciri’nde tutabilir. Yaver’i yeniden yüklerseniz uygulama bunları yeniden kullanır; kendi sunucunuz olmadan bunlar hiçbir işe yaramaz. İndirdiğiniz çeviri dilleri iPhone’da kalır; bunları Ayarlar → Uygulamalar → Çeviri → İndirilen Diller bölümünden kaldırabilirsiniz. Uygulamayı silmeden önce **Aramalarımı yanıtla**’yı kapatın: Uygulamayı silmek, sunucunuzun veya Retell’in aramalarınızı yanıtlamasını durdurmaz.
+- **iPhone’unuzda:** uygulamayı silene kadar (Yaver simgesine dokunup parmağınızı basılı tutun → Uygulamayı Kaldır → Uygulamayı Sil); iPhone’unuzun yedeklerinde (iCloud’da veya bilgisayarda) ise bu yedekler silinene kadar. iOS, uygulamayı sildikten sonra da erişim anahtarını ve cihaz kimliğini Anahtar Zinciri’nde tutabilir. Yaver’i yeniden yüklerseniz uygulama bunları yeniden kullanır; kendi sunucunuz olmadan bunlar hiçbir işe yaramaz. İndirdiğiniz çeviri dilleri iPhone’da kalır; bunları Ayarlar → Uygulamalar → Çeviri → Diller (iOS 18’de: İndirilen Diller) bölümünden kaldırabilirsiniz. Uygulamayı silmeden önce **Aramalarımı yanıtla**’yı kapatın: Uygulamayı silmek, sunucunuzun veya Retell’in aramalarınızı yanıtlamasını durdurmaz.
 - **Sunucunuzda:** siz silene kadar.
   - **Bir arama, mektup ya da hatırlatma:** uygulamada açın, aşağı kaydırın, **Bu görevi sil**.
   - **Her şey:** uygulamada **Ayarlar → Verileriniz → Tüm verilerimi sil**. Böylece adınız ve tüm görevleriniz, görüşmeleriniz ve raporlarınız hem sunucudan hem de uygulamadan silinir. Yaver aramalarınızı yanıtlıyorsa bu da sona erer; adınız ve arayanlar için notunuz Retell’deki ayarlardan çıkarılır. Bunun için sunucunun çalışıyor olması gerekir.
-  - **Belirli bir numarayla yapılan tüm aramalar** (biri sizden bunu isterse): `FORGET_NUMBERS=` satırını ve ülke koduyla birlikte numarayı (örneğin `+493012345678`) sunucunun ayarlarına (`backend` klasöründeki `.env` dosyasına) yazın ve sunucuyu yeniden başlatın.
+  - **Belirli bir numarayla yapılan tüm aramalar** (biri sizden bunu isterse): `FORGET_NUMBERS=` ve aynı satırda hemen ardına ülke koduyla birlikte numarayı (örneğin `FORGET_NUMBERS=+493012345678`) sunucunun ayarlarına (`backend` klasöründeki `.env` dosyasına) yazın ve sunucuyu yeniden başlatın.
   - **Geriye kalanlar:** telefon hizmetinin silinen bir aramaya verdiği numara, arama yeniden alınmasın diye 31 gün; ayrıca aranmak istemeyen kişilerin numaraları.
   - **Sunucunun kendisi ve erişim anahtarı:** Sunucuyu durdurun (penceresini kapatın ya da barındırma hizmetinde durdurun). Yaver proje klasöründe (**Start Yaver.command** dosyasının bulunduğu klasör) `backend` klasörünü açın ve içindeki `data` klasörünü silin. Barındırma hizmetindeyse sunucunuza bağlı depolama alanını (volume) silin.
 - **Retell’de:** Sunucunuz her aramayı biter bitmez sildirir; standart kurulumda Retell de aramaları bir veya yedi gün sonra kendiliğinden siler ([ayrıntılar](#retell-ai-gerçek-telefon-aramaları)). Retell hesabınızda aramaları, ayrıca adınızı, karşılama cümlesini ve notunuzu (yukarıya bakın) kendiniz de silebilirsiniz.
@@ -220,7 +220,7 @@ Bunun için [caanonurr@gmail.com](mailto:caanonurr@gmail.com) adresine yazın.
 
 **İtiraz hakkınız.** Geliştiricinin e-postalarınızı veya çökme raporlarını meşru menfaatine dayanarak kullanmasına istediğiniz zaman itiraz edebilirsiniz (GDPR md. 21). [caanonurr@gmail.com](mailto:caanonurr@gmail.com) adresine yazın.
 
-**Geri kalan her şey sizin elinizde.** Geliştiricinin iPhone’unuza, sunucunuza ya da Retell, Telnyx, Twilio, Anthropic, Cloudflare veya bir barındırma hizmetindeki hesaplarınıza erişimi yoktur; bu yüzden oradaki hiçbir şeyi size gösteremez, düzeltemez ya da silemez. Bunu ya kendiniz yaparsınız ([nasıl](#veriler-ne-kadar-saklanır-nasıl-silinir)) ya da bu şirketlere başvurursunuz; gizlilik politikalarının bağlantıları yukarıdadır. Apple’ın çökme raporlarını durdurmak için: iPhone’unuzda Ayarlar → Gizlilik ve Güvenlik → Analizler ve İyileştirmeler → Uygulama Geliştiricileriyle Paylaş. Uygulamanın yapay zekâ hizmetleri için aldığı izni geri almak için: Yaver’de Ayarlar → Verileriniz → İzni geri al.
+**Geri kalan her şey sizin elinizde.** Geliştiricinin iPhone’unuza, sunucunuza ya da Retell, Telnyx, Twilio, Anthropic, Cloudflare veya bir barındırma hizmetindeki hesaplarınıza erişimi yoktur; bu yüzden oradaki hiçbir şeyi size gösteremez, düzeltemez ya da silemez. Bunu ya kendiniz yaparsınız ([nasıl](#veriler-ne-kadar-saklanır-nasıl-silinir)) ya da bu şirketlere başvurursunuz; gizlilik politikalarının bağlantıları yukarıdadır. Apple’ın çökme raporlarını durdurmak için: iPhone’unuzda Ayarlar → Gizlilik ve Güvenlik → Analizler ve İyileştirmeler → Geliştiricilerle Paylaş. Uygulamanın yapay zekâ hizmetleri için aldığı izni geri almak için: Yaver’de Ayarlar → Verileriniz → İzni geri al.
 
 **Şikâyet.** Bir veri koruma denetim makamına, özellikle yaşadığınız, çalıştığınız ya da ihlalin gerçekleştiğini düşündüğünüz AB ülkesindeki makama şikâyette bulunabilirsiniz (GDPR md. 77): [Almanya’daki denetim makamları](https://www.bfdi.bund.de/DE/Service/Anschriften/Laender/Laender-node.html) · [tüm AB ve Avrupa Ekonomik Alanı ülkelerindeki denetim makamları](https://www.edpb.europa.eu/about-edpb/our-members_en).
 

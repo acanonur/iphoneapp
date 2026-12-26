@@ -37,8 +37,11 @@ main() {
   echo
   echo "  Done. In Xcode (it is opening now): choose your iPhone at the top and press the ▶ button."
   # An app that belongs to a server on the internet needs none on this Mac.
-  grep -q '^YAVER_SERVER *= *[^ ]' ios/Config/Local.xcconfig 2>/dev/null ||
-    echo "  Then double-click \"Start Yaver.command\" to start the server."
+  grep -q '^YAVER_SERVER *= *[^ ]' ios/Config/Local.xcconfig 2>/dev/null || {
+    echo
+    echo "  Is there one server for everybody? Then go on in the guide: \"Connect App to Server.command\"."
+    echo "  Is the server to run on this Mac? Then double-click \"Start Yaver.command\" to start it."
+  }
   pause
 }
 

@@ -91,7 +91,7 @@ If a Yaver server window is open on the Mac, close it first. Then, in the Finder
 **Desktop → iphoneapp** and double-click **Update Yaver.command**. It downloads the newest
 version, prepares the server and the Xcode project, and opens Xcode. It is finished when its
 window says **Done**; press Enter to close the window. Do not press ▶ in Xcode yet — part 2
-says when.
+says when. If the window also names **Start Yaver.command**: you do not need that file here.
 
 (If macOS refuses to open the file: Apple menu → **System Settings → Privacy & Security**,
 scroll down, click **Open Anyway**, then double-click the file again.)
@@ -154,7 +154,9 @@ line.
 
 1. At the top of the Xcode window, in the middle, click the device name and choose **your
    iPhone**.
-2. Press **▶** (or **Product → Run**). The first build takes a few minutes.
+2. Press **▶** (or **Product → Run**). The first build takes a few minutes. Yaver then opens
+   with its introduction. Leave it for now: it comes only once, and you go through it when the
+   app belongs to your server.
 3. The iPhone needs the internet the first time the app starts (Apple checks the new
    signature once).
 4. If the iPhone says **"Untrusted Developer"**: on the iPhone, **Settings → General →
@@ -178,6 +180,10 @@ An app installed this way keeps working for up to a year, no longer only 7 days.
    data. If it asks for a **server** instead, the app does not belong to one yet: repeat steps
    2 and 3.
 5. Tap **Start**.
+
+   *Yaver opens with its home screen instead?* Then you have been through the introduction
+   before. Open **Settings** and type your name under **You**. If Settings begin with **This
+   month**, the app belongs to your server. If they begin with **Server**, repeat steps 2 and 3.
 
 The names in this guide are the ones Yaver shows in English. If your iPhone is set to German
 or Turkish, Yaver uses that language — the ones you need:
@@ -266,7 +272,8 @@ Apple will review, through Apple. It takes 30 minutes and finds problems before 
 **First make sure that the app belongs to your server** (2.4): what you upload now looks for
 that one address, on every iPhone, for as long as it is installed. If you want an [address of
 your own](server-for-everybody.md#13-connect-the-app-to-it), set it up before you upload the
-version for the App Store.
+first version, also if that is only for friends: with another address, every iPhone starts as a
+new user with an empty list.
 
 1. In Xcode, at the top where you chose your iPhone, choose **Any iOS Device (arm64)**.
 2. **Product → Archive**. This takes a few minutes; then the **Organizer** window opens with
@@ -455,10 +462,11 @@ Click **1.0 Prepare for Submission** (under "iOS App").
    finished — try again in an hour, or tell me.
    - On the version page, under **Product Page Information**, click the tab **App Previews
      and Screenshots**, then the **iPhone** tab. Drag the six pictures from
-     `appstore/6.9-inch/en` (`1-call` … `6-brief`) onto the 6.9" box, in order 1–6, and
-     the six from `appstore/6.3-inch/en` onto the 6.3" box. If one of the two boxes is not
-     on the page, click **View All Sizes in Media Manager** and find it there. (Apple's pages
-     disagree on which size is required; with both, nothing is missing.)
+     `appstore/6.9-inch/en` (`1-call` … `6-brief`) onto the box for the large display, in order
+     1–6, and the six from `appstore/6.3-inch/en` onto the box for the medium display. (Apple
+     calls them *iPhone with Dynamic Island (large display)* and *(medium display)*, or 6.9"
+     and 6.3".) If one of the two boxes is not on the page, click **View All Sizes in Media
+     Manager** and find it there. With both sizes, nothing is missing.
    - Then choose **German** in the language menu at the top right. If it is listed under
      **Not Localized**, hold the pointer over it and click the **+** that appears. Use the
      `de` folders. (**Turkish**, only if you offer Yaver in Türkiye: the `tr` folders.) A new

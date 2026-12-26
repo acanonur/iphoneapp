@@ -94,24 +94,29 @@ forbid it). The first server is free for 48 hours.
 ### 1.3 Connect the app to it
 
 1. On your Mac, open the folder **iphoneapp** on the Desktop and double-click **Update
-   Yaver.command** (it gets the newest version). *No such folder, or never had Yaver on your
+   Yaver.command** (it gets the newest version). At the end its window may name **Start
+   Yaver.command**: you do not need that file, because your server runs on the internet. *No
+   such folder, or never had Yaver on your
    iPhone with your paid account?* Then first do [parts 1 and 2 of the App Store
    guide](app-store.md#1-before-you-start), up to 2.3, and come back here.
 2. Double-click **Connect App to Server.command**. Type the address of your server, for
    example `yaver.sliplane.app`, and press Enter. It checks the server and opens Xcode.
 3. In Xcode choose your iPhone at the top and press **▶**.
-4. On the iPhone, go through the introduction. The question for a server is gone: Yaver is
-   connected. **Brief Yaver → Use an example brief → Place the call** acts out a call.
+4. On the iPhone, go through the introduction. (It comes only once. If you have been through
+   it before, Yaver opens with its home screen.) Nobody is asked for a server any more: Yaver
+   is connected. **Brief Yaver → Use an example brief → Place the call** acts out a call.
 
 Every app you build from now on belongs to this server, also the one you upload to Apple.
 (To go back to a server on your Mac: run the file again and type `home`.)
 
-> **Before the App Store: think about an address of your own**, such as `yaver.your-name.de`
-> (about €10–15 a year at any domain company). Every installed app looks for its server at
-> the address it was built with. If you ever move to another company, an address of your own
-> moves with you; `yaver.sliplane.app` does not. In Sliplane: your service → **Domains** →
-> **Add Domain**, then enter the record it shows (a "CNAME") at the domain company. Then add
-> the line `PUBLIC_BASE_URL=https://yaver.your-name.de` to the variables, and repeat 1.3.
+> **Before you invite anybody: think about an address of your own**, such as
+> `yaver.your-name.de` (about €10–15 a year at any domain company). Every installed app looks
+> for its server at the address it was built with. If you ever move to another company, an
+> address of your own moves with you; `yaver.sliplane.app` does not. And whenever the address
+> changes, every iPhone that gets the new app starts as a new user, with an empty list. In
+> Sliplane: your service → **Domains** → **Add Domain**, then enter the record it shows (a
+> "CNAME") at the domain company. Then add the line
+> `PUBLIC_BASE_URL=https://yaver.your-name.de` to the variables, and repeat 1.3.
 
 ---
 
@@ -124,12 +129,16 @@ with Telnyx or Twilio, it is the one who talks on the phone.
    **Billing** (10 dollars are plenty for the start; credit is valid for one year). Do not
    switch on **auto-reload**, and under **Spend limits** click **Set limit**: then nothing can
    cost more than you decided.
-2. Open **API keys**, create a key and copy it. It starts with `sk-ant-`.
+2. Open **API keys** → **Create key**. (If it first offers other ways to connect: **Somewhere
+   else**.) Under **Expires** choose **Never**, or your server stops writing and calling on the
+   day the key runs out. Under **Scope** leave the one workspace; do not choose
+   **Organization**. Copy the key at once, because it is shown only then. It starts with
+   `sk-ant-`.
 3. In Sliplane: your service → environment variables → replace the dash after
    `ANTHROPIC_API_KEY=` by the key, mark it as **secret** (*Geheim*), then **Save and
    redeploy**. Never send this key to anybody, and never put it into GitHub.
 4. Open `/status`: *Claude* now has a ✓. (If the page says instead that Claude does not accept
-   the key, copy it again.) In the app, try **Letter or document**.
+   the key, make a new one as in 2, and enter that.) In the app, try **Letter or document**.
 
 ---
 
@@ -356,13 +365,14 @@ privacy, other texts for the store page, and other notes for the reviewer.
 | **The most it can cost in a month** with the limits below, all calls to Germany | **about €50**, and up to about $30 more if somebody misuses it on purpose (see below) |
 
 These limits are built in. You change them as variables in Sliplane; the names in brackets
-are the settings. Write whole numbers and nothing else.
+are the settings. A name that is not in your list there yet is added as a new variable. Write
+whole numbers and nothing else.
 
 | | |
 |---|---|
 | Each user, per month | 10 calls and 20 letters (`USER_CALLS_PER_MONTH`, `USER_LETTERS_PER_MONTH`) |
 | All users together, per month | 200 minutes and 300 letters (`TOTAL_MINUTES_PER_MONTH`, `TOTAL_LETTERS_PER_MONTH`) |
-| All users together, per day | 20 calls (`MAX_CALLS_PER_DAY`; `0` stops all real calls, for example while you look for a fault) |
+| All users together, per day | 20 calls (`MAX_CALLS_PER_DAY`; `0` stops all real calls, for example while you look for a fault, and `/status` then says so) |
 | Longest call | 10 minutes (`MAX_CALL_MINUTES`) |
 | Countries | Germany only (`ALLOWED_COUNTRY_PREFIXES=+49,+90` adds Türkiye; see below first) |
 | Hours | 8:00–21:00 where the phone rings (`CALLING_HOURS=8-21`) |
@@ -420,6 +430,9 @@ user would need a number of their own. This works only with a server of one's ow
 
 ## Everyday life
 
+Names such as `BLOCKED_USERS=` are settings of the server. They are not in the grey box of
+step 1: the first time you need one, add it in Sliplane as a new variable.
+
 - **Is everything all right?** Open `/status`.
 - **What is going on?** Sliplane → your service → logs. It says when a call begins and ends,
   with a short number for the user and a masked phone number: no names, no conversations.
@@ -429,8 +442,10 @@ user would need a number of their own. This works only with a server of one's ow
   then save and redeploy. Write numbers with their country code: `030 12345678` becomes
   `+493012345678`. Several: with commas between them. (Whoever says it on the phone is taken
   off by the server itself.)
-- **Somebody has changed their mind** and may be called after all: put their number into
-  `MAY_CALL_AGAIN=`, save and redeploy. Then take it out again; it helps only once.
+- **Somebody has changed their mind** and may be called after all: if you had put their number
+  into `BLOCKED_NUMBER_PREFIXES=`, take it out there. If they had said it on the phone, put it
+  into `MAY_CALL_AGAIN=`. Save and redeploy. (Then take it out of `MAY_CALL_AGAIN=` again; it
+  helps only once.)
 - **Somebody who was called wants their data deleted:** put their number into
   `FORGET_NUMBERS=`, save and redeploy: every call with that number is deleted, and the log
   says how many there were. Then take the number out again. It cannot find letters and
@@ -448,9 +463,12 @@ user would need a number of their own. This works only with a server of one's ow
   off, so do it early in the morning. All data stays.
 - **Get lost data back:** Sliplane keeps a copy of the volume for each of the last 7 days
   (server → volumes → backups → **Restore**). This makes a new volume: take the old one off
-  the service, and attach the new one at `/data`. The file `copy-for-backup.db` in it is a
-  clean copy of the data. Better ask me before you do this, because an old copy does not know
-  what has happened since it was made. So **save the log of these days first**, and then:
+  the service, and attach the new one at `/data`. In between, the app says that Yaver cannot be
+  reached, and nothing gets lost. Only never let the server run with an *empty* volume: every
+  iPhone that opens Yaver then starts as a new user, and does not find its old list again. The
+  file `copy-for-backup.db` in the new volume is a clean copy of the data. Better ask me before
+  you do this, because an old copy does not know what has happened since it was made. So **save
+  the log of these days first**, and then:
   - *Who said "never call me again" since then?* The log says "… does not want to be called
     again", with most of the number hidden. Find the whole number in the phone company's list of
     calls, and put it into `BLOCKED_NUMBER_PREFIXES=`.
@@ -472,7 +490,7 @@ user would need a number of their own. This works only with a server of one's ow
 | The app says *"Yaver cannot place calls right now"* | Something is missing: `/status` says what. If it worked before, the credit at the phone company is probably used up: the log says so. |
 | Every call ends at once | The country is not open at the phone company, or the account's level is too low. The log says which page to open. |
 | A letter ends with *"Could not be done"* | `/status` says whether Claude accepts the key, and whether the credit is used up. |
-| `/status` warns about the disk | "Not a lasting disk": the volume is not attached at `/data` (1.2). "Almost full": make the volume larger, or lower `KEEP_DAYS`. |
-| `/status` says that a setting does nothing | A number without its country code, or a user number with a typing mistake: the page names the setting. |
+| `/status` warns about the disk | "Not a lasting disk": the volume is not attached at `/data` (1.2). Until it is, the app may say that Yaver cannot be reached. "Almost full": make the volume larger, or lower `KEEP_DAYS`. |
+| `/status` says that a setting does nothing | A number without its country code, a user number with a typing mistake, or no comma between two of them: the page names the setting. |
 | `/status` warns about *Protection against misuse* | This does not happen at Sliplane. With another hosting company, tell me which one. |
 | Calls break off without a goodbye, before nine minutes are over | Tell me: this would be a time limit at the hosting company that its documentation does not mention. |

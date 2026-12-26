@@ -43,6 +43,9 @@ Open **Settings → Privacy & Security** on the iPhone and switch **Yaver** on u
 **Can Yaver join my own phone calls, or calls in WhatsApp or FaceTime?**
 No. The iPhone and these apps do not let any other app take part in a call. Yaver makes a phone call of its own, from its own number, and shows you the conversation. If you want to talk yourself: switch your call to the loudspeaker and use the **live translator** on a second iPhone or iPad beside it. Tell the other person that a translation app is listening.
 
+**A reminder does not ring.**
+Open **Settings → Notifications → Yaver** on the iPhone, switch **Allow Notifications** on, and then open Yaver once: it sets the reminders that are still to come.
+
 **How do I delete my data?**
 **Settings → Your data → Delete all my data** deletes everything. A single task: open it, scroll down, **Delete this task**. Finished tasks are also deleted by themselves after a while; the app says after how many days.
 
@@ -120,6 +123,9 @@ Das iPhone übersetzt selbst und muss jede Sprache einmal laden: Tippen Sie auf 
 **Kann Yaver sich in meine eigenen Telefonate oder in Anrufe mit WhatsApp oder FaceTime einschalten?**
 Nein. Das iPhone und diese Apps lassen keine andere App an einem Gespräch teilnehmen. Yaver führt ein eigenes Telefonat, von einer eigenen Nummer aus, und zeigt Ihnen das Gespräch. Wenn Sie selbst sprechen möchten: Stellen Sie Ihren Anruf auf Lautsprecher und nutzen Sie den **Live-Übersetzer** auf einem zweiten iPhone oder iPad daneben. Sagen Sie Ihrem Gegenüber, dass eine Übersetzungs-App mithört.
 
+**Eine Erinnerung meldet sich nicht.**
+Öffnen Sie auf dem iPhone **Einstellungen → Mitteilungen → Yaver**, schalten Sie **Mitteilungen erlauben** ein und öffnen Sie danach Yaver einmal: Dann stellt es alle Erinnerungen, die noch kommen.
+
 **Wie lösche ich meine Daten?**
 **Einstellungen → Ihre Daten → Alle meine Daten löschen** löscht alles. Eine einzelne Aufgabe: öffnen, nach unten blättern, **Diese Aufgabe löschen**. Erledigte Aufgaben werden nach einiger Zeit auch von selbst gelöscht; nach wie vielen Tagen, sagt die App.
 
@@ -186,7 +192,7 @@ Yaver’in numarasından değil: orada telefonu kimse açmaz. Size ulaşabilmesi
 Hayır, onları siz gönderirsiniz: sonucun altında **Kopyala**’ya ya da **Paylaş**’a dokunun ve örneğin Mail’i seçin.
 
 **“Yaver’e şu anda ulaşılamıyor.”**
-Wi-Fi’yi ve mobil veriyi kontrol edin, birkaç dakika bekleyip yeniden deneyin. Bağlantı bir arama sırasında koparsa arama devam eder; uygulama yeniden bağlandığında raporu listenizde görünür.
+Wi-Fi’yi ve hücresel veriyi kontrol edin, birkaç dakika bekleyip yeniden deneyin. Bağlantı bir arama sırasında koparsa arama devam eder; uygulama yeniden bağlandığında raporu listenizde görünür.
 
 **Görüşmenin altında çeviri yok ya da canlı çevirmen çevirmiyor.**
 Çeviriyi iPhone kendisi yapar ve her dili bir kez indirmesi gerekir: uygulama önerdiğinde **Dilleri indir**’e dokunun ve indirme bitene kadar Wi-Fi’de kalın.
@@ -196,6 +202,9 @@ iPhone’da **Ayarlar → Gizlilik ve Güvenlik** bölümünü açın; **Mikrofo
 
 **Yaver kendi telefon görüşmelerime ya da WhatsApp veya FaceTime aramalarıma katılabilir mi?**
 Hayır. iPhone ve bu uygulamalar, başka bir uygulamanın görüşmeye katılmasına izin vermez. Yaver kendi numarasından ayrı bir telefon görüşmesi yapar ve görüşmeyi size gösterir. Kendiniz konuşmak isterseniz: aramanızı hoparlöre alın ve yanındaki ikinci bir iPhone ya da iPad’de **canlı çevirmeni** kullanın. Karşınızdakine bir çeviri uygulamasının dinlediğini söyleyin.
+
+**Hatırlatma gelmiyor.**
+iPhone’da **Ayarlar → Bildirimler → Yaver** bölümünü açın, **Bildirimlere İzin Ver**’i etkinleştirin ve ardından Yaver’i bir kez açın: zamanı henüz gelmemiş hatırlatmaları o zaman ayarlar.
 
 **Verilerimi nasıl silerim?**
 **Ayarlar → Verileriniz → Tüm verilerimi sil** her şeyi siler. Tek bir görev için: görevi açın, aşağı kaydırın, **Bu görevi sil**. Tamamlanan görevler bir süre sonra kendiliğinden de silinir; kaç gün sonra silineceğini uygulama söyler.

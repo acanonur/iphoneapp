@@ -339,7 +339,7 @@ python3 ios/scripts/check-strings.py             # every string exists in de and
 
 Every push is built with Xcode 16 and Xcode 26 on GitHub Actions, and every screen is
 photographed in all three languages; the pictures land on the
-[`ci-screenshots`](../../tree/ci-screenshots) branch. To look at one screen over sample
+[`ci-screenshots`](https://github.com/acanonur/iphoneapp/tree/ci-screenshots) branch. To look at one screen over sample
 data yourself, add the launch argument `-yaverStage report` (or `home`, `call`,
 `answered`, `translator`, `settings`, …) in Xcode's scheme.
 

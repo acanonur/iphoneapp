@@ -89,9 +89,9 @@ describe('legalPage', () => {
 
   it('shows the day the texts were last changed', () => {
     for (const page of PAGES) {
-      expect(read(page, 'en')).toContain('As of: 25 December 2026');
-      expect(read(page, 'de')).toContain('Stand: 25. Dezember 2026');
-      expect(read(page, 'tr')).toContain('Son güncelleme: 25 Aralık 2026');
+      expect(read(page, 'en')).toContain('As of: 26 December 2026');
+      expect(read(page, 'de')).toContain('Stand: 26. Dezember 2026');
+      expect(read(page, 'tr')).toContain('Son güncelleme: 26 Aralık 2026');
     }
   });
 

@@ -36,7 +36,7 @@ export interface LegalFacts {
 export type LegalPage = 'home' | 'privacy' | 'imprint' | 'called';
 
 /** The day the texts were last changed. Every page shows it. */
-const AS_OF = '2026-12-25';
+const AS_OF = '2026-12-26';
 
 const PAGES: LegalPage[] = ['called', 'privacy', 'imprint', 'home'];
 const LANGUAGES: Language[] = ['de', 'en', 'tr'];
@@ -870,7 +870,7 @@ const EN = {
       photos:
         'Photos of letters: the app reads the text on the iPhone and never sends the photo. Only the text goes to Yaver’s server, and only when you send the task.',
       draft:
-        'What you have typed but not sent yet stays on the iPhone, so that you can go on later. It is deleted as soon as you send it, or with “Delete all my data”.',
+        'The text you have typed, pasted or scanned but not sent yet stays on the iPhone, so that you can go on later. It is deleted as soon as you have sent it and it has arrived, or with “Delete all my data”.',
       translation: 'Translations of a conversation are made on the iPhone.',
       speech:
         'The live translator: if your iPhone can recognise the language itself, the sound stays on the iPhone. If it cannot, iOS sends the sound to Apple, and the translator tells you so.',
@@ -1324,7 +1324,7 @@ const DE: Words = {
       photos:
         'Fotos von Briefen: Die App erkennt den Text auf dem iPhone und sendet das Foto nie. Nur der Text geht an den Yaver-Server, und zwar erst, wenn Sie die Aufgabe senden.',
       draft:
-        'Was Sie getippt, aber noch nicht gesendet haben, bleibt auf dem iPhone, damit Sie später weitermachen können. Es wird gelöscht, sobald Sie es senden oder „Alle meine Daten löschen“ wählen.',
+        'Was Sie getippt oder aus einem Foto eingelesen, aber noch nicht gesendet haben, bleibt auf dem iPhone, damit Sie später weitermachen können. Es wird gelöscht, sobald Sie es gesendet haben und es angekommen ist, oder mit „Alle meine Daten löschen“.',
       translation: 'Übersetzungen eines Gesprächs entstehen auf dem iPhone.',
       speech:
         'Spracherkennung im Live-Übersetzer: Kann Ihr iPhone die Sprache selbst erkennen, bleibt der Ton auf dem iPhone. Kann es das nicht, sendet iOS den Ton an Apple, und der Übersetzer weist Sie darauf hin.',
@@ -1334,7 +1334,7 @@ const DE: Words = {
       policy: 'Datenschutzrichtlinie von Apple',
       policyUrl: 'https://www.apple.com/legal/privacy/de-ww/',
       crashes:
-        'Absturzberichte und Statistiken zur App gibt Apple nur dann an den Anbieter von Yaver weiter, wenn Sie das auf Ihrem iPhone erlauben (Einstellungen → Datenschutz & Sicherheit → Analyse & Verbesserungen → Mit App-Entwicklern teilen), und nur in einer Form, in der Sie nicht persönlich erkennbar sind. Wenn Sie eine Testversion über TestFlight ausprobieren, bekommt der Anbieter Absturzberichte immer, zusammen mit Ihrem iPhone-Modell und dem Feedback, das Sie senden – und mit Ihrem Namen und Ihrer E-Mail-Adresse, falls Sie per E-Mail eingeladen wurden. Das hilft, Fehler zu finden und zu beheben (Art. 6 Abs. 1 lit. f DSGVO).',
+        'Absturzberichte und Statistiken zur App gibt Apple nur dann an den Anbieter von Yaver weiter, wenn Sie das auf Ihrem iPhone erlauben (Einstellungen → Datenschutz & Sicherheit → Analyse & Verbesserungen → Mit App-Entwicklungsteams teilen), und nur in einer Form, in der Sie nicht persönlich erkennbar sind. Wenn Sie eine Testversion über TestFlight ausprobieren, bekommt der Anbieter Absturzberichte immer, zusammen mit Ihrem iPhone-Modell und dem Feedback, das Sie senden – und mit Ihrem Namen und Ihrer E-Mail-Adresse, falls Sie per E-Mail eingeladen wurden. Das hilft, Fehler zu finden und zu beheben (Art. 6 Abs. 1 lit. f DSGVO).',
       help: (policy) =>
         html`„Hilfe und Kontakt“ und „Ein Problem mit diesem Ergebnis melden“ in der App öffnen Seiten von GitHub, Inc. (USA) in Ihrem Browser. GitHub verarbeitet dann Ihre IP-Adresse (${policy}).`,
       githubPolicy: 'Datenschutzerklärung von GitHub',
@@ -1782,7 +1782,7 @@ const TR: Words = {
       photos:
         'Mektup fotoğrafları: Uygulama, metni iPhone’da okur ve fotoğrafı hiçbir zaman göndermez. Yaver’in sunucusuna yalnızca metin gider; o da ancak siz görevi gönderdiğinizde.',
       draft:
-        'Yazıp henüz göndermediğiniz metin, sonra devam edebilmeniz için iPhone’da kalır. Gönderdiğinizde ya da “Tüm verilerimi sil”i seçtiğinizde silinir.',
+        'Yazdığınız ya da bir fotoğraftan okunan, ama henüz göndermediğiniz metin, sonra devam edebilmeniz için iPhone’da kalır. Gönderdiğiniz metin ulaştığında ya da “Tüm verilerimi sil”i seçtiğinizde silinir.',
       translation: 'Görüşmelerin çevirisi iPhone’da yapılır.',
       speech:
         'Canlı çevirmen: iPhone’unuz dili kendisi tanıyabiliyorsa ses iPhone’da kalır. Tanıyamıyorsa iOS, sesi Apple’a gönderir ve çevirmen bunu size bildirir.',
@@ -1792,7 +1792,7 @@ const TR: Words = {
       policy: 'Apple’ın gizlilik politikası',
       policyUrl: 'https://www.apple.com/legal/privacy/tr/',
       crashes:
-        'Apple, uygulamayla ilgili çökme raporlarını ve istatistikleri yayıncıya yalnızca iPhone’unuzda buna izin verirseniz (Ayarlar → Gizlilik ve Güvenlik → Analizler ve İyileştirmeler → Uygulama Geliştiricileriyle Paylaş) ve yalnızca sizi tanımlamayan bir biçimde iletir. Bir test sürümünü TestFlight üzerinden denerseniz yayıncı çökme raporlarını her zaman alır; iPhone modelinizi ve gönderdiğiniz geri bildirimleri de – e-postayla davet edildiyseniz adınız ve e-posta adresinizle birlikte. Bu, hataların bulunup düzeltilmesine yarar (GDPR md. 6/1-f).',
+        'Apple, uygulamayla ilgili çökme raporlarını ve istatistikleri yayıncıya yalnızca iPhone’unuzda buna izin verirseniz (Ayarlar → Gizlilik ve Güvenlik → Analizler ve İyileştirmeler → Geliştiricilerle Paylaş) ve yalnızca sizi tanımlamayan bir biçimde iletir. Bir test sürümünü TestFlight üzerinden denerseniz yayıncı çökme raporlarını her zaman alır; iPhone modelinizi ve gönderdiğiniz geri bildirimleri de – e-postayla davet edildiyseniz adınız ve e-posta adresinizle birlikte. Bu, hataların bulunup düzeltilmesine yarar (GDPR md. 6/1-f).',
       help: (policy) =>
         html`Uygulamadaki “Yardım ve iletişim” ve “Bu sonuçla ilgili bir sorun bildir”, tarayıcınızda GitHub, Inc. (ABD) sayfalarını açar. GitHub bu sırada IP adresinizi işler (${policy}).`,
       githubPolicy: 'GitHub’ın gizlilik bildirimi',

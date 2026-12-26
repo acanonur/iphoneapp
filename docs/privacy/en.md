@@ -1,6 +1,6 @@
 # Yaver — Privacy Policy
 
-**Effective date:** 25 December 2026<br>
+**Effective date:** 26 December 2026<br>
 Also in: [Deutsch](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/de.md) · [Türkçe](https://github.com/acanonur/iphoneapp/blob/claude/ai-secretary-design-uyvh5i/docs/privacy/tr.md)
 
 **Is this the right policy?** It is for Yaver with a server of your own: you started the server yourself and connected the app to it. If your app was ready at once and never asked for a server, it works with the server that is there for everybody. That one has a policy of its own: in the app, **Settings → About → Privacy policy**.
@@ -36,7 +36,7 @@ Everything else is under your control: your iPhone, your Yaver server and the ac
   - your name (if you enter it) and your languages;
   - the translator's settings;
   - your server's address, and up to eight other addresses where your server can be reached, so the app can find it again when its address changes;
-  - what you have typed but not sent yet, so that you can go on later: it is deleted as soon as you send it, or with **Delete all my data**;
+  - the text you have typed, pasted or scanned but not sent yet, so that you can go on later: it is deleted as soon as you have sent it and it has arrived, or with **Delete all my data**;
   - which reports you have opened;
   - which AI services you allowed.
 - **In the iOS Keychain** (the iPhone's protected storage for passwords): your server's access key, and a device ID. The app makes up this ID at random and keeps a copy in its settings. It only tells your server which iPhone is asking.
@@ -179,11 +179,11 @@ If you use Yaver for work, a business, freelance work, an association, or for ot
 
 ## How long data is kept, and how to delete it
 
-- **On your iPhone:** until you delete the app (touch and hold the Yaver icon → Remove App → Delete App), and in your iPhone's backups (iCloud or computer) until those are deleted. iOS may keep the access key and the device ID in the Keychain even after you delete the app. If you install Yaver again, it uses them again; without your own server, they are of no use. Translation languages you downloaded stay on the iPhone; you can remove them in Settings → Apps → Translate → Downloaded Languages. Before you delete the app, switch **Answer my calls** off: deleting the app does not stop your server or Retell from answering your calls.
+- **On your iPhone:** until you delete the app (touch and hold the Yaver icon → Remove App → Delete App), and in your iPhone's backups (iCloud or computer) until those are deleted. iOS may keep the access key and the device ID in the Keychain even after you delete the app. If you install Yaver again, it uses them again; without your own server, they are of no use. Translation languages you downloaded stay on the iPhone; you can remove them in Settings → Apps → Translate → Languages (in iOS 18: Downloaded Languages). Before you delete the app, switch **Answer my calls** off: deleting the app does not stop your server or Retell from answering your calls.
 - **On your server:** until you delete it.
   - **One call, letter or reminder:** open it in the app, scroll down, **Delete this task**.
   - **Everything:** in the app, **Settings → Your data → Delete all my data**. This deletes your name and all your tasks, conversations and reports, on the server and in the app. If Yaver answers your calls, that ends too, and your name and your note are taken out of the settings for it at Retell. The server must be running for this.
-  - **Every call with one number**, because somebody asks you to: write `FORGET_NUMBERS=` and the number with its country code (for example `+493012345678`) into the server's settings (the file `.env` in the folder `backend`) and start the server again.
+  - **Every call with one number**, because somebody asks you to: write `FORGET_NUMBERS=` and, on the same line, the number with its country code (for example `FORGET_NUMBERS=+493012345678`) into the server's settings (the file `.env` in the folder `backend`) and start the server again.
   - **What remains:** for 31 days, the number that the phone service gave a deleted call, so that it is not fetched again; and the numbers of people who do not want to be called.
   - **The server itself, with its access key:** stop it (close its window, or stop it at the hosting service). In the Yaver project folder (the one with **Start Yaver.command**), open the folder `backend` and delete the folder `data` inside it. At a hosting service, delete the storage (volume) attached to your server.
 - **At Retell:** your server has each call deleted right after it ends, and with the standard set-up Retell deletes calls by itself after one or seven days ([details](#retell-ai-real-phone-calls)). In your Retell account you can also delete calls yourself, and your name, greeting and note (see above).
