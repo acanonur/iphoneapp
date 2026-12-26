@@ -339,7 +339,7 @@ struct BriefView: View {
                 if let pendingCreated { onCreated(pendingCreated) }
             }
         } message: {
-            Text(L("Notifications are switched off for Yaver. The follow-up is on your list; to be reminded, allow notifications in the iPhone’s Settings."))
+            Text(L("Notifications are switched off for Yaver. The follow-up is on your list; to be reminded, allow notifications in the iPhone’s Settings and then open Yaver again."))
         }
     }
 

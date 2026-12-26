@@ -187,6 +187,9 @@ struct Notice: View {
                         .foregroundStyle(Modernist.Neutral.s800)
                 }
             }
+            // As tall as its words. Left to share out the height, the stack
+            // can give the title a hair too little — and cut it.
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(12)

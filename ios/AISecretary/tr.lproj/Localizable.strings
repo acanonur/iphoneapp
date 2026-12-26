@@ -155,7 +155,7 @@
 "Send to Yaver" = "Yaver’e gönder";
 "Remind me on" = "Hatırlatma zamanı";
 "Saved, but it will not ring" = "Kaydedildi ama hatırlatma çalmayacak";
-"Notifications are switched off for Yaver. The follow-up is on your list; to be reminded, allow notifications in the iPhone’s Settings." = "Yaver için bildirimler kapalı. Takip listenizde duruyor; hatırlatılması için iPhone’un Ayarlar bölümünden bildirimlere izin verin.";
+"Notifications are switched off for Yaver. The follow-up is on your list; to be reminded, allow notifications in the iPhone’s Settings and then open Yaver again." = "Yaver için bildirimler kapalı. Takip listenizde duruyor; hatırlatılması için iPhone’un Ayarlar bölümünden bildirimlere izin verin ve ardından Yaver’i yeniden açın.";
 "Connect to this server?" = "Bu sunucuya bağlanılsın mı?";
 "Yaver now uses this server. Settings shows what it still needs." = "Yaver artık bu sunucuyu kullanıyor. Neyin eksik olduğunu Ayarlar’da görebilirsiniz.";
 "Could not connect" = "Bağlanılamadı";

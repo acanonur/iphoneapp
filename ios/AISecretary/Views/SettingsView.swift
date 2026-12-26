@@ -269,6 +269,7 @@ struct SettingsView: View {
                         .foregroundStyle(Modernist.Neutral.s800)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

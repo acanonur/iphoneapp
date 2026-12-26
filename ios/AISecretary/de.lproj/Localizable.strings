@@ -37,7 +37,7 @@
 "Letter or document" = "Brief oder Dokument";
 "Email or message" = "E-Mail oder Nachricht";
 "Fill in a form" = "Formular ausfüllen";
-"Follow-up or reminder" = "Wiedervorlage oder Erinnerung";
+"Follow-up or reminder" = "Wieder\U00ADvorlage oder Erinnerung";
 "Call" = "Anruf";
 "Queued" = "Wartet";
 "Dialing…" = "Wählt …";
@@ -89,7 +89,7 @@
 "Voice output off" = "Sprachausgabe aus";
 "You speak" = "Sie sprechen";
 "Swap languages" = "Sprachen tauschen";
-"They speak" = "Gegenüber spricht";
+"They speak" = "Gegen\U00ADüber spricht";
 "Hold a conversation across languages." = "Ein Gespräch über Sprachgrenzen hinweg.";
 "Tap “I speak” and talk. The translation is written on the other side while you are still speaking, and read aloud when you finish. Tap “They speak” for their turn." = "Tippen Sie auf „Ich spreche“ und reden Sie. Die Übersetzung erscheint auf der anderen Seite, noch während Sie sprechen, und wird vorgelesen, sobald Sie fertig sind. Tippen Sie auf „Gegenüber spricht“, wenn die andere Person an der Reihe ist.";
 "Translation needs a language download" = "Für die Übersetzung müssen Sprachen geladen werden";
@@ -140,7 +140,7 @@
 "Callers are greeted in %@, the language your calls are usually in. After that, Yaver answers in whatever language the caller speaks." = "Anrufer werden auf %@ begrüßt – in der Sprache, in der Ihre Anrufe meist geführt werden. Danach antwortet Yaver in der Sprache, die der Anrufer spricht.";
 "Use %@" = "%@ verwenden";
 "“%@”" = "„%@“";
-"Call language" = "Gesprächssprache";
+"Call language" = "Gesprächs\U00ADsprache";
 "Language to write in" = "Sprache des Textes";
 "Only the text is sent — the photograph stays on your phone." = "Es wird nur der Text gesendet – das Foto bleibt auf Ihrem iPhone.";
 "Add a photo of the document" = "Foto des Dokuments hinzufügen";
@@ -155,7 +155,7 @@
 "Send to Yaver" = "An Yaver senden";
 "Remind me on" = "Erinnern am";
 "Saved, but it will not ring" = "Gespeichert, aber Sie werden nicht erinnert";
-"Notifications are switched off for Yaver. The follow-up is on your list; to be reminded, allow notifications in the iPhone’s Settings." = "Mitteilungen sind für Yaver ausgeschaltet. Die Wiedervorlage steht auf Ihrer Liste; um erinnert zu werden, erlauben Sie Mitteilungen in den iPhone-Einstellungen.";
+"Notifications are switched off for Yaver. The follow-up is on your list; to be reminded, allow notifications in the iPhone’s Settings and then open Yaver again." = "Mitteilungen sind für Yaver ausgeschaltet. Die Wiedervorlage steht auf Ihrer Liste; um erinnert zu werden, erlauben Sie Mitteilungen in den iPhone-Einstellungen und öffnen Sie danach Yaver noch einmal.";
 "Connect to this server?" = "Mit diesem Server verbinden?";
 "Yaver now uses this server. Settings shows what it still needs." = "Yaver verwendet jetzt diesen Server. In den Einstellungen steht, was noch fehlt.";
 "Could not connect" = "Verbindung nicht möglich";
@@ -243,7 +243,7 @@
 "Caller" = "Anrufer";
 "Number" = "Nummer";
 "Duration" = "Dauer";
-"Report in" = "Berichtssprache";
+"Report in" = "Berichts\U00ADsprache";
 "Call back %@" = "%@ zurückrufen";
 "Call again" = "Erneut anrufen";
 "German" = "Deutsch";

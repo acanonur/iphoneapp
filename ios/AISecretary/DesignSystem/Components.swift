@@ -357,39 +357,58 @@ struct SegmentedControl<Value: Hashable, Content: View>: View {
     @ViewBuilder var content: (Value, Bool) -> Content
 
     @Environment(\.fieldLabel) private var label
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// All side by side — or, with very large text, two in a row where there
+    /// are many: five words of that size do not fit next to each other.
+    private var rows: [[Value]] {
+        guard typeSize.isAccessibilitySize, values.count > 3 else { return [values] }
+        return stride(from: 0, to: values.count, by: 2).map {
+            Array(values[$0 ..< min($0 + 2, values.count)])
+        }
+    }
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(values.enumerated()), id: \.element) { index, value in
-                if index > 0 { VHairline() }
-                let isSelected = value == selection
-                Button {
-                    selection = value
-                } label: {
-                    content(value, isSelected)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .padding(padding)
-                        // As tall as the tallest of them, so that the colour of
-                        // the chosen one fills the whole control.
-                        .frame(
-                            maxWidth: .infinity, minHeight: height, maxHeight: .infinity,
-                            alignment: .leading
-                        )
-                        .foregroundStyle(isSelected ? Modernist.bg : Modernist.text)
-                        .background(isSelected ? Modernist.accent : .clear)
-                        .contentShape(Rectangle())
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { number, row in
+                if number > 0 { Hairline() }
+                HStack(spacing: 0) {
+                    ForEach(Array(row.enumerated()), id: \.element) { index, value in
+                        if index > 0 { VHairline() }
+                        segment(value)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
         .overlay {
             Rectangle().strokeBorder(Modernist.divider, lineWidth: Modernist.hairlineWidth)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
+    }
+
+    private func segment(_ value: Value) -> some View {
+        let isSelected = value == selection
+        return Button {
+            selection = value
+        } label: {
+            content(value, isSelected)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(padding)
+                // As tall as the tallest in its row, so that the colour of
+                // the chosen one fills the whole field.
+                .frame(
+                    maxWidth: .infinity, minHeight: height, maxHeight: .infinity,
+                    alignment: .leading
+                )
+                .foregroundStyle(isSelected ? Modernist.bg : Modernist.text)
+                .background(isSelected ? Modernist.accent : .clear)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
 

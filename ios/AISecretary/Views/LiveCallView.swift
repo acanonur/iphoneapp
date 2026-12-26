@@ -7,6 +7,7 @@ import SwiftUI
 struct LiveCallView: View {
     @Environment(SecretaryViewModel.self) private var model
     @Environment(LiveTranslator.self) private var translator
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let taskID: String
     let readerLanguage: Language
@@ -99,7 +100,12 @@ struct LiveCallView: View {
             if let task {
                 FooterBar {
                     if task.status.isActive {
-                        HStack(spacing: Modernist.Space.s2) {
+                        // One below the other where the text is very large.
+                        let isStacked = typeSize.isAccessibilitySize
+                        let layout = isStacked
+                            ? AnyLayout(VStackLayout(spacing: Modernist.Space.s2))
+                            : AnyLayout(HStackLayout(spacing: Modernist.Space.s2))
+                        layout {
                             Button {
                                 confirmingHangUp = true
                             } label: {
@@ -107,7 +113,7 @@ struct LiveCallView: View {
                             }
                             .buttonStyle(
                                 ModernistButtonStyle(
-                                    variant: .secondary, height: 56, fontSize: 15,
+                                    variant: .secondary, block: isStacked, height: 56, fontSize: 15,
                                     foreground: Modernist.Accent.s700
                                 )
                             )
@@ -214,7 +220,8 @@ struct LiveCallView: View {
         return task.statusLabel
     }
 
-    /// Four cells, filled up to where the call has got to.
+    /// Four cells, filled up to where the call has got to. With very large
+    /// text their names do not fit side by side; the word above says it.
     private func rail(_ task: SecretaryTask) -> some View {
         let reached = task.status.railIndex
         return HStack(spacing: 4) {
@@ -223,13 +230,15 @@ struct LiveCallView: View {
                     Rectangle()
                         .fill(index <= reached ? Modernist.accent : Modernist.Neutral.s300)
                         .frame(height: 4)
-                    Text(label.displayUppercased)
-                        .typeStyle(.kickerRailLabel)
-                        .foregroundStyle(
-                            index <= reached ? Modernist.text : Modernist.Neutral.s700
-                        )
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.4)
+                    if !typeSize.isAccessibilitySize {
+                        Text(label.displayUppercased)
+                            .typeStyle(.kickerRailLabel)
+                            .foregroundStyle(
+                                index <= reached ? Modernist.text : Modernist.Neutral.s700
+                            )
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.4)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

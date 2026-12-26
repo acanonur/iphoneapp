@@ -45,6 +45,8 @@ struct TranslatorView: View {
     var stage: TranslatorStage?
 
     @Environment(LiveTranslator.self) private var translator
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var isLarge: Bool { typeSize.isAccessibilitySize }
 
     @AppStorage("translator.myLanguage") private var myLanguageRaw = ""
     @AppStorage("translator.theirLanguage") private var theirLanguageRaw = ""
@@ -197,7 +199,7 @@ struct TranslatorView: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
                 Kicker(text: title)
-                    .lineLimit(1)
+                    .lineLimit(isLarge ? 2 : 1)
                     .minimumScaleFactor(0.7)
                 Text(language.displayName)
                     .typeStyle(.subhead)
@@ -264,6 +266,7 @@ struct TranslatorView: View {
                     } else if case let .finishing(side) = phase {
                         listeningRow(side).id("live")
                     }
+                    if isLarge { smallPrint.padding(.top, 24) }
                     Color.clear.frame(height: 20).id("end")
                 }
                 .padding(.horizontal, Modernist.gutter)
@@ -510,19 +513,28 @@ struct TranslatorView: View {
                 micButton(side: .theirs, language: theirLanguage, idleKicker: L("They speak"))
             }
             .fixedSize(horizontal: false, vertical: true)
-            Hairline()
-            Text(
-                recognizer.isRecording && !recognizer.isOnDevice
-                    ? L("For this language, the iPhone sends the audio to Apple to recognise it.")
-                    : L("Works face-to-face and over speakerphone. iOS does not let apps listen to your own phone call.")
-            )
-            .typeStyle(.captionSmall)
-            .foregroundStyle(Modernist.Neutral.s700)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Modernist.gutter)
-            .padding(.top, 8)
-            .padding(.bottom, 6)
+            if !isLarge {
+                Hairline()
+                smallPrint
+                    .padding(.horizontal, Modernist.gutter)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
+            }
         }
+    }
+
+    /// At the foot of the screen — or, where the text is very large, at the end
+    /// of the conversation: it would leave no room for that.
+    private var smallPrint: some View {
+        Text(
+            recognizer.isRecording && !recognizer.isOnDevice
+                ? L("For this language, the iPhone sends the audio to Apple to recognise it.")
+                : L("Works face-to-face and over speakerphone. iOS does not let apps listen to your own phone call.")
+        )
+        .typeStyle(.captionSmall)
+        .foregroundStyle(Modernist.Neutral.s700)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func micButton(
@@ -559,9 +571,11 @@ struct TranslatorView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text((highlighted ? L("Listening") : idleKicker).displayUppercased)
                         .typeStyle(.kickerRow)
+                        .lineLimit(isLarge ? 2 : 1)
+                        .minimumScaleFactor(0.7)
                     Text(highlighted ? L("Tap when done") : language.displayName)
                         .typeStyle(TypeStyle(size: 16, weight: .extrabold, lineHeight: 1.2))
-                        .lineLimit(1)
+                        .lineLimit(isLarge ? 3 : 1)
                         .minimumScaleFactor(0.8)
                 }
             }
