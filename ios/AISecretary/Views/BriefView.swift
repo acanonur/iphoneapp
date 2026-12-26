@@ -52,10 +52,6 @@ struct BriefView: View {
         var offersEmergencyCall = false
     }
 
-    /// What the server accepts.
-    private static let goalLimit = 2_000
-    private static let documentLimit = 20_000
-
     /// The name as the server takes it: trimmed, of a sensible length, or none.
     private static func cleanName(_ name: String) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -275,7 +271,7 @@ struct BriefView: View {
             FooterBar { footer }
         }
         .onAppear {
-            form.open()
+            form.open(sending: model)
         }
         // Once the typing rests, and whenever the form is left: iOS may end
         // the app without another word.
@@ -461,8 +457,8 @@ struct BriefView: View {
                     minHeight: 128,
                     fontSize: 16
                 )
-                if form.words.goal.count > Self.goalLimit {
-                    hint(Lf("Only the first %d characters are sent.", Self.goalLimit), ink: Modernist.Accent.s700)
+                if form.words.goal.count > Draft.goalLimit {
+                    hint(Lf("Only the first %d characters are sent.", Draft.goalLimit), ink: Modernist.Accent.s700)
                 }
                 if isCall {
                     hint(L("Write only what the other side needs to know."))
@@ -579,9 +575,9 @@ struct BriefView: View {
                     ink: Modernist.Accent.s700
                 )
             } else if !form.words.documentText.isEmpty {
-                if form.words.documentText.count > Self.documentLimit {
+                if form.words.documentText.count > Draft.documentLimit {
                     hint(
-                        Lf("Only the first %d characters are sent.", Self.documentLimit),
+                        Lf("Only the first %d characters are sent.", Draft.documentLimit),
                         ink: Modernist.Accent.s700
                     )
                 }
@@ -738,20 +734,14 @@ struct BriefView: View {
         let kind = form.kind
         return NewTaskRequest(
             kind: kind,
-            goal: String(
-                form.words.goal.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.goalLimit)
-            ),
-            phoneNumber: isCall ? number : nil,
+            goal: form.words.sentGoal,
+            phoneNumber: form.words.sentNumber(as: kind),
             // For a call this is the language spoken; for a letter or a
             // message it is the language the other side reads.
             language: language,
             summaryLanguage: reportLanguage,
             userName: Self.cleanName(userName),
-            // Only the kinds that work from a document take one along; a scan
-            // made before the type was changed stays behind.
-            documentText: kind.takesDocument && !form.words.documentText.isEmpty
-                ? String(form.words.documentText.prefix(Self.documentLimit))
-                : nil,
+            documentText: form.words.sentDocument(as: kind),
             todoWhen: kind == .followup ? DateFormatting.due(dueDate) : nil,
             dueAt: kind == .followup ? dueDate.ISO8601Format() : nil
         )

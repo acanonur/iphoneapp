@@ -30,6 +30,8 @@ final class BriefForm {
     private var kept: [Draft] = []
     private var isOpen = false
     private var isSent = false
+    /// Who sends the requests, and hears whether they arrived.
+    @ObservationIgnored private weak var sender: SecretaryViewModel?
     /// Not where the form was opened with something in it: that comes from a
     /// report and can be had again there.
     private let keepsWords: Bool
@@ -41,10 +43,18 @@ final class BriefForm {
     }
 
     /// The form is on screen: what was left in it earlier comes back.
-    func open() {
+    func open(sending model: SecretaryViewModel? = nil) {
         guard !isOpen else { return }
         isOpen = true
+        sender = model
+        model?.formOpens()
         if keepsWords { show(Drafts.load(kind)) }
+    }
+
+    /// These words were sent, the answer got lost, and then they turned up in
+    /// the list. They can still stand in the form; they are no draft any more.
+    private func hasArrived(_ draft: Draft) -> Bool {
+        sender?.hasArrived(draft, as: kind) ?? false
     }
 
     /// Puts into the form what the iPhone keeps for this kind of task.
@@ -62,7 +72,7 @@ final class BriefForm {
 
     /// What is on screen was written earlier, and not changed since.
     var isFromEarlier: Bool {
-        words.isVisible(for: kind) && earlier.contains { $0.saysTheSame(as: words) }
+        words.isVisible(for: kind) && earlier.contains { $0.saysTheSame(as: words) } && !hasArrived(words)
     }
 
     /// Writes down what has been typed so far. An example is not worth it.
@@ -74,12 +84,13 @@ final class BriefForm {
     /// A photo was still being read when the form was left: what it says is
     /// written down now, unless something else has been written there since.
     func keepLate() {
-        guard keepsWords, Drafts.load(kind) == kept else { return }
+        guard keepsWords, Drafts.load(kind) == kept.filter({ !hasArrived($0) }) else { return }
         keep()
     }
 
     private func write(_ drafts: [Draft]) {
-        let drafts = drafts.filter { !$0.isEmpty }
+        waiting.removeAll { hasArrived($0) }
+        let drafts = drafts.filter { !$0.isEmpty && !hasArrived($0) }
         guard drafts != kept else { return }
         if Drafts.keep(drafts, for: kind) { kept = drafts }
     }
@@ -153,7 +164,9 @@ final class BriefForm {
     }
 
     /// There are words of one's own that are not on the screen.
-    var hasOwnWords: Bool { origin?.words.isEmpty == false || !waiting.isEmpty }
+    var hasOwnWords: Bool {
+        origin?.words.isEmpty == false || waiting.contains { !hasArrived($0) }
+    }
 
     /// Puts an example into the form. What stood there, or was kept for a
     /// call, can be had back.
@@ -183,8 +196,11 @@ final class BriefForm {
             restore(origin)
             return
         }
+        // What stood here just before the example comes back in any case.
+        waiting.removeAll { hasArrived($0) && $0 != origin?.words }
         origin = nil
         let own = showsExample || words.isEmpty ? [] : [words]
+        guard !waiting.isEmpty || own.isEmpty else { return }
         words = waiting.isEmpty ? Draft() : waiting.removeFirst()
         waiting += own
         keep()

@@ -71,7 +71,7 @@ struct ModernistButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(font)
-                .multilineTextAlignment(style.block ? .leading : .center)
+                .multilineTextAlignment(.leading)
                 .foregroundStyle(style.foreground ?? style.variant.foreground)
                 .padding(.horizontal, style.horizontalPadding ?? style.defaultHorizontalPadding)
                 .padding(.vertical, style.verticalPadding ?? Modernist.Space.s2)

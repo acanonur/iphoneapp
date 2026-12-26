@@ -14,6 +14,10 @@ struct Draft: Codable, Equatable {
     /// When to be reminded, if a time was chosen.
     var dueAt: Date?
 
+    /// How much of it the server takes.
+    static let goalLimit = 2_000
+    static let documentLimit = 20_000
+
     /// Nothing is written there — whatever has been chosen.
     var isEmpty: Bool {
         [goal, phone, documentText].allSatisfy {
@@ -23,6 +27,23 @@ struct Draft: Codable, Equatable {
 
     func saysTheSame(as other: Draft) -> Bool {
         goal == other.goal && phone == other.phone && documentText == other.documentText
+    }
+
+    // MARK: What is sent of it
+
+    var sentGoal: String {
+        String(goal.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.goalLimit))
+    }
+
+    func sentNumber(as kind: TaskKind) -> String? {
+        kind == .call ? PhoneNumber.international(phone) : nil
+    }
+
+    /// Only the kinds that work from a document take one along; a scan made
+    /// before the type was changed stays behind.
+    func sentDocument(as kind: TaskKind) -> String? {
+        guard kind.takesDocument, !documentText.isEmpty else { return nil }
+        return String(documentText.prefix(Self.documentLimit))
     }
 
     /// Whether the form for this kind of task has a field for any of it.
@@ -42,9 +63,14 @@ struct Draft: Codable, Equatable {
 /// not ring somebody twice.
 struct OpenRequest: Codable {
     let request: NewTaskRequest
-    /// The tasks there were before it was sent for the first time.
+    /// The tasks there were before it was sent for the first time, and those
+    /// another request is known to have made.
     var known: Set<String>
     var sentAt = Date()
+    /// It turned up in the list, so it did arrive…
+    var hasArrived = false
+    /// …and the user has been told so, when they were about to call again.
+    var isTold = false
 
     /// The same words a day later are a new request.
     var isRecent: Bool { Date().timeIntervalSince(sentAt) < 24 * 3600 }
@@ -56,23 +82,29 @@ struct OpenRequest: Codable {
             || (other.kind == .call && request.kind == .call && other.phoneNumber == request.phoneNumber)
     }
 
-    /// Whether this is the task it made on the server: the same kind, wording
-    /// and number, and new since then. (The two clocks may differ.)
+    /// Whether this is the task it made on the server: the same kind, wording,
+    /// number and document, and new since then. (The two clocks may differ.)
+    /// The wording alone is not enough: for a photographed letter it is the
+    /// app that writes it.
     func made(_ task: SecretaryTask) -> Bool {
         !known.contains(task.id)
             && task.kind == request.kind
             && Self.trimmed(task.goal) == Self.trimmed(request.goal)
             && task.phoneNumber == request.phoneNumber
+            && Self.trimmed(task.documentText) == Self.trimmed(request.documentText)
             && (task.createdDate.map { $0 > sentAt.addingTimeInterval(-300) } ?? false)
     }
 
-    /// Whether it was sent from this draft.
+    /// Whether it was sent from this draft, as it is now.
     func came(from draft: Draft) -> Bool {
-        Self.trimmed(draft.goal) == Self.trimmed(request.goal)
+        draft.sentGoal == request.goal
+            && draft.sentNumber(as: request.kind) == request.phoneNumber
+            && draft.sentDocument(as: request.kind) == request.documentText
     }
 
-    private static func trimmed(_ words: String) -> String {
-        words.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The server cuts off what is empty at both ends.
+    private static func trimmed(_ words: String?) -> String {
+        (words ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -90,10 +122,12 @@ enum Drafts {
         folder.appendingPathComponent("\(kind.rawValue).json")
     }
 
-    static func load(_ kind: TaskKind) -> [Draft] {
-        guard let data = try? Data(contentsOf: file(kind)),
-              let drafts = try? JSONDecoder().decode([Draft].self, from: data)
-        else { return [] }
+    static func load(_ kind: TaskKind) -> [Draft] { stored(kind) ?? [] }
+
+    /// Nil if nobody can read them just now, which is not the same as none.
+    private static func stored(_ kind: TaskKind) -> [Draft]? {
+        guard let data = contents(of: file(kind)) else { return nil }
+        let drafts = (try? JSONDecoder().decode([Draft].self, from: data)) ?? []
         return drafts.filter { !$0.isEmpty }.map { draft in
             var draft = draft
             // A time that has passed meanwhile is chosen anew.
@@ -125,32 +159,45 @@ enum Drafts {
         try? FileManager.default.removeItem(at: folder)
     }
 
+    /// What is in a file: nothing if there is none, and nil if it cannot be
+    /// read just now, because the iPhone is locked.
+    private static func contents(of file: URL) -> Data? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return Data() }
+        return try? Data(contentsOf: file)
+    }
+
     // MARK: - Sent, but not answered
 
     private static var openFile: URL { folder.appendingPathComponent("open.json") }
 
-    /// The last request whose answer has not come, for a day at most.
-    static var openRequest: OpenRequest? {
-        get {
-            guard let data = try? Data(contentsOf: openFile) else { return nil }
-            guard let open = try? JSONDecoder().decode(OpenRequest.self, from: data), open.isRecent
-            else {
-                try? FileManager.default.removeItem(at: openFile)
-                return nil
-            }
-            return open
+    /// The requests whose answer has not come, for a day at most. Nil if
+    /// nobody can read them just now.
+    static func openRequests() -> [OpenRequest]? {
+        guard let data = contents(of: openFile) else { return nil }
+        let open = ((try? JSONDecoder().decode([OpenRequest].self, from: data)) ?? []).filter(\.isRecent)
+        if open.isEmpty { try? FileManager.default.removeItem(at: openFile) }
+        return open
+    }
+
+    static func keep(_ open: [OpenRequest]) {
+        guard !open.isEmpty else {
+            try? FileManager.default.removeItem(at: openFile)
+            return
         }
-        set {
-            guard let newValue else {
-                try? FileManager.default.removeItem(at: openFile)
-                return
-            }
-            // Without it everything works as well, as long as the app is
-            // not ended just now.
-            try? makeFolder()
-            try? JSONEncoder().encode(newValue)
-                .write(to: openFile, options: [.atomic, .completeFileProtection])
-        }
+        // Without it everything works as well, as long as the app is not
+        // ended just now.
+        try? makeFolder()
+        try? JSONEncoder().encode(open)
+            .write(to: openFile, options: [.atomic, .completeFileProtection])
+    }
+
+    /// A request did arrive: its words are no draft any more. False if that
+    /// cannot be written down just now.
+    static func remove(whatCameOf open: OpenRequest) -> Bool {
+        let kind = open.request.kind
+        guard let drafts = stored(kind) else { return false }
+        let others = drafts.filter { !open.came(from: $0) }
+        return others == drafts || keep(others, for: kind)
     }
 
     private static func makeFolder() throws {

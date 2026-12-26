@@ -46,10 +46,12 @@ final class SecretaryViewModel {
     /// can still arrive afterwards, and must not bring them back.
     private var deletedTaskIDs: Set<String> = []
 
-    /// The last request nobody has confirmed yet.
-    private var openRequest: OpenRequest?
-    /// It has turned up in the list meanwhile.
-    private var hasArrived = false
+    /// Requests that went out without an answer. Each is remembered for a day,
+    /// or until it is known what became of it — and if it did arrive, for as
+    /// long as the form it came from may be on screen.
+    private var openRequests: [OpenRequest] = []
+    /// Those from before iOS ended the app are among them.
+    private var hasRecalled = false
 
     private static let seenKey = "yaver.seenTasks"
 
@@ -122,18 +124,49 @@ final class SecretaryViewModel {
         listedAt = Date()
     }
 
-    /// The answer to the last request never came: the connection was gone, or
-    /// iOS had ended the app. If the request did arrive, its words are not kept
-    /// any more as something that is still to be sent.
+    // MARK: - Requests whose answer never came
+
+    /// The connection was gone, or iOS had ended the app. Where the request did
+    /// arrive, its words are not kept any more as something still to be sent.
     private func settle(with fresh: [SecretaryTask]) {
-        if !hasLoaded, openRequest == nil { openRequest = Drafts.openRequest }
-        guard !hasArrived, let open = openRequest, fresh.contains(where: open.made) else { return }
-        // The form may still be on screen with these words: so it is
-        // remembered for as long as the app runs.
-        hasArrived = true
-        Drafts.openRequest = nil
-        let kind = open.request.kind
-        _ = Drafts.keep(Drafts.load(kind).filter { !open.came(from: $0) }, for: kind)
+        recall()
+        for (index, open) in openRequests.enumerated()
+        where !open.hasArrived && fresh.contains(where: open.made) {
+            // While the iPhone is locked nothing can be written down: then it
+            // is for the next list.
+            guard Drafts.remove(whatCameOf: open) else { continue }
+            openRequests[index].hasArrived = true
+            writeDown()
+        }
+    }
+
+    private func recall() {
+        guard !hasRecalled, let written = Drafts.openRequests() else { return }
+        hasRecalled = true
+        openRequests += written
+    }
+
+    /// On the iPhone as well: iOS may end the app before the answer comes.
+    private func writeDown() {
+        // What is there and has not been read yet must not go.
+        guard hasRecalled else { return }
+        Drafts.keep(openRequests.filter { !$0.hasArrived && $0.isRecent })
+    }
+
+    private func forget(_ request: NewTaskRequest) {
+        openRequests.removeAll { $0.request == request }
+        writeDown()
+    }
+
+    /// Whether these words were sent, and turned up in the list later on.
+    func hasArrived(_ draft: Draft, as kind: TaskKind) -> Bool {
+        openRequests.contains { $0.hasArrived && $0.request.kind == kind && $0.came(from: draft) }
+    }
+
+    /// A new form: the one before is gone, and whatever arrived has settled.
+    /// The same words, typed once more, are a new request.
+    func formOpens() {
+        openRequests.removeAll(where: \.hasArrived)
     }
 
     // MARK: - Loading
@@ -206,54 +239,63 @@ final class SecretaryViewModel {
         _ request: NewTaskRequest, repeating earlier: SecretaryTask? = nil
     ) async throws -> SecretaryTask {
         if !server.isConnected { _ = await server.connect() }
+        recall()
         var again: OpenRequest?
-        if var first = openRequest ?? Drafts.openRequest, first.isRecent,
-           first.mayBeRepeated(by: request) {
+        let isInDoubt = { (open: OpenRequest) in
+            open.isRecent && !open.isTold && open.mayBeRepeated(by: request)
+        }
+        if openRequests.contains(where: isInDoubt) {
             // This request went out before — or one to the same number — and
             // nobody knows what became of it. Ringing somebody twice is worse
             // than a moment's wait: so look first — and where nobody can look,
             // send nothing.
-            if let earlier { first.known.insert(earlier.id) }
-            if let made = try await taskMade(by: first) {
-                if first.request == request { return added(made) }
-                remember(nil)
+            let fresh = try await api.listTasks()
+            show(fresh)
+            let made = { (open: OpenRequest) in fresh.first { $0.id != earlier?.id && open.made($0) } }
+            if let first = openRequests.first(where: { $0.request == request && isInDoubt($0) }) {
+                if let task = made(first) { return added(task, by: request) }
+                if !first.hasArrived { again = first }
+            }
+            let news = openRequests.indices.filter {
+                let open = openRequests[$0]
+                return open.request != request && isInDoubt(open) && made(open) != nil
+            }
+            if !news.isEmpty {
+                for index in news {
+                    openRequests[index].hasArrived = true
+                    openRequests[index].isTold = true
+                }
+                writeDown()
                 throw ArrivedAfterAll()
             }
-            if first.request == request { again = first }
         }
-        let open = again ?? OpenRequest(request: request, known: Set(tasks.map(\.id)))
-        remember(open)
+        var open = again ?? OpenRequest(request: request, known: Set(tasks.map(\.id)))
+        if let earlier { open.known.insert(earlier.id) }
+        openRequests.removeAll { $0.request == request }
+        openRequests.append(open)
+        writeDown()
         do {
-            return added(try await api.createTask(request))
+            return added(try await api.createTask(request), by: request)
         } catch where error is CancellationError || (error as? APIError)?.leavesOpen == true {
             // The answer got lost — which does not mean the request did. A
             // call may be ringing by now, and "could not reach the server"
             // would invite a second one. Look before saying so.
-            guard let made = try? await taskMade(by: open) else { throw error }
-            return added(made)
+            guard let fresh = try? await api.listTasks() else { throw error }
+            show(fresh)
+            guard let task = fresh.first(where: open.made) else { throw error }
+            return added(task, by: request)
         } catch {
-            remember(nil)
+            // A clear no. It says nothing about an earlier try, though: that
+            // one may still be on its way.
+            if again == nil { forget(request) }
             throw error
         }
     }
 
-    /// Written down as well: iOS may end the app before the answer comes.
-    private func remember(_ open: OpenRequest?) {
-        hasArrived = false
-        openRequest = open
-        Drafts.openRequest = open
-    }
-
-    /// The task a request made on the server, if it made one. Throws where the
-    /// server cannot be asked: then nobody knows.
-    private func taskMade(by open: OpenRequest) async throws -> SecretaryTask? {
-        let fresh = try await api.listTasks()
-        show(fresh)
-        return fresh.first(where: open.made)
-    }
-
-    private func added(_ task: SecretaryTask) -> SecretaryTask {
-        remember(nil)
+    private func added(_ task: SecretaryTask, by request: NewTaskRequest) -> SecretaryTask {
+        // It was this request that made it, and no other one in doubt.
+        for index in openRequests.indices { openRequests[index].known.insert(task.id) }
+        forget(request)
         tasks.removeAll { $0.id == task.id }
         tasks.insert(task, at: 0)
         managePolling()
@@ -380,7 +422,7 @@ final class SecretaryViewModel {
         Drafts.removeAll()
         deletedTaskIDs.formUnion(tasks.map(\.id))
         tasks = []
-        remember(nil)
+        openRequests = []
         seenTaskIDs = []
         UserDefaults.standard.removeObject(forKey: Self.seenKey)
         errorMessage = nil
