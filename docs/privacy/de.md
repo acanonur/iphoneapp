@@ -37,7 +37,7 @@ Alles andere liegt bei Ihnen: Ihr iPhone, Ihr Yaver-Server und die Konten, die S
   - die Einstellungen des Übersetzers;
   - die Adresse Ihres Servers und bis zu acht weitere Adressen, unter denen Ihr Server erreichbar ist – damit die App ihn wiederfindet, wenn sich seine Adresse ändert;
   - was Sie getippt oder aus einem Foto eingelesen, aber noch nicht gesendet haben, damit Sie später weitermachen können: Es wird gelöscht, sobald Sie es gesendet haben und es angekommen ist, oder mit **Alle meine Daten löschen**;
-  - welche Berichte Sie geöffnet haben;
+  - welche Berichte Sie geöffnet haben und welche Anrufe getätigt wurden, ohne dass die App es Ihnen gleich bestätigen konnte;
   - welche KI-Dienste Sie erlaubt haben.
 - **Im iOS-Schlüsselbund** (dem geschützten Speicher des iPhone für Passwörter): der Zugangsschlüssel Ihres Servers und eine Geräte-ID. Die App erzeugt diese ID zufällig und legt eine Kopie davon in ihren Einstellungen ab. Die ID zeigt Ihrem Server nur, welches iPhone anfragt.
 - **Erinnerungen:** Das iPhone plant sie als Mitteilungen ein, wenn Sie Mitteilungen erlauben.

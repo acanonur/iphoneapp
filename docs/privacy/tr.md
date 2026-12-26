@@ -37,7 +37,7 @@ Geri kalan her şey sizin denetiminizdedir: iPhone’unuz, Yaver sunucunuz ve su
   - çevirmenin ayarları;
   - sunucunuzun adresi ve sunucunuza ulaşılabilen en fazla sekiz başka adres; böylece sunucunun adresi değiştiğinde uygulama onu yeniden bulabilir;
   - yazdığınız ya da bir fotoğraftan okunan, ama henüz göndermediğiniz metin: sonra devam edebilmeniz için saklanır; gönderdiğiniz metin ulaştığında ya da **Tüm verilerimi sil**’i seçtiğinizde silinir;
-  - hangi raporları açtığınız;
+  - hangi raporları açtığınız ve uygulama size hemen bildiremediği hâlde hangi aramaların yapılmış olduğu;
   - hangi yapay zekâ hizmetlerine izin verdiğiniz.
 - **iOS Anahtar Zinciri’nde** (iPhone’un parolalar için korumalı saklama alanı): sunucunuzun erişim anahtarı ve bir cihaz kimliği. Uygulama bu kimliği rastgele oluşturur ve bir kopyasını ayarlarında tutar. Bu kimlik, sunucunuza yalnızca hangi iPhone’un istekte bulunduğunu bildirir.
 - **Hatırlatmalar:** İzin verirseniz iPhone’da bildirim olarak planlanır.

@@ -145,6 +145,10 @@ struct LiveCallView: View {
         }
         // A call is watched, not touched: keep the screen on while it runs.
         .keepsScreenAwake(task?.status.isActive == true)
+        // Whoever sees the call need not be told any more that it was made.
+        .onChange(of: task?.id, initial: true) {
+            if let task { model.markKnown(task) }
+        }
         .confirmationDialog(
             L("End this call now?"),
             isPresented: $confirmingHangUp,

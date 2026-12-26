@@ -758,6 +758,10 @@ struct BriefView: View {
             )
             return
         }
+        // A time nobody chose stays the same, too, should the words be sent
+        // again from a form that is opened anew. (Not from one that belongs to
+        // a report: nothing is kept of that.)
+        if form.kind == .followup { form.words.dueAt = dueDate }
         let request = request
         isSubmitting = true
         Task {
@@ -785,7 +789,7 @@ struct BriefView: View {
             } catch is CancellationError {
                 // The form is gone, and nobody is waiting for an answer.
             } catch let problem as ArrivedAfterAll {
-                refuse(Refusal(title: L("Already sent"), message: problem.localizedDescription))
+                refuse(Refusal(title: L("There is already a call to this number"), message: problem.localizedDescription))
             } catch {
                 let problem = error as? APIError
                 let isEmergency = problem?.isEmergency == true

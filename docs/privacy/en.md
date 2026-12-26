@@ -37,7 +37,7 @@ Everything else is under your control: your iPhone, your Yaver server and the ac
   - the translator's settings;
   - your server's address, and up to eight other addresses where your server can be reached, so the app can find it again when its address changes;
   - the text you have typed, pasted or scanned but not sent yet, so that you can go on later: it is deleted as soon as you have sent it and it has arrived, or with **Delete all my data**;
-  - which reports you have opened;
+  - which reports you have opened, and which calls were made although the app could not confirm it to you at first;
   - which AI services you allowed.
 - **In the iOS Keychain** (the iPhone's protected storage for passwords): your server's access key, and a device ID. The app makes up this ID at random and keeps a copy in its settings. It only tells your server which iPhone is asking.
 - **Reminders:** scheduled on the iPhone as notifications, if you allow them.

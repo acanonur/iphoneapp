@@ -37,6 +37,7 @@ struct ReportView: View {
             HeaderBar {
                 HStack {
                     BackButton(title: L("Home"), action: goHome)
+                        .disabled(isRetrying)
                     Spacer()
                     if let task, let summary = shareText(task) {
                         ShareLink(item: summary) {
@@ -103,6 +104,7 @@ struct ReportView: View {
                 .buttonStyle(
                     ModernistButtonStyle(variant: .primary, block: true, height: 56, fontSize: 16)
                 )
+                .disabled(isRetrying)
             }
         }
         // Once a draft, a question or a caller's message is on screen, it is

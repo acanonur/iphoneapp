@@ -396,8 +396,8 @@
 "Empty the form" = "Formular leeren";
 "Back to my text" = "Zurück zu meinem Text";
 "Show my other text" = "Meinen anderen Text zeigen";
-"Already sent" = "Schon gesendet";
-"Your first request did arrive: the call is on your list. Look there before you send this one." = "Ihr erster Auftrag ist doch angekommen: Der Anruf steht auf Ihrer Liste. Sehen Sie dort nach, bevor Sie diesen senden.";
+"There is already a call to this number" = "Für diese Nummer gibt es schon einen Anruf";
+"An earlier request for this number did arrive: the call is on your list. Look there before you send this one." = "Ein früherer Auftrag für diese Nummer ist doch angekommen: Der Anruf steht auf Ihrer Liste. Sehen Sie dort nach, bevor Sie diesen senden.";
 "In an emergency, call %@ yourself." = "Rufen Sie im Notfall selbst die %@ an.";
 "This is an emergency number." = "Das ist eine Notrufnummer.";
 "Yaver does not make emergency calls: call it yourself." = "Yaver setzt keine Notrufe ab: Rufen Sie dort selbst an.";

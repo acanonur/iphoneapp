@@ -14,7 +14,7 @@ struct Draft: Codable, Equatable {
     /// When to be reminded, if a time was chosen.
     var dueAt: Date?
 
-    /// How much of it the server takes.
+    /// How much of it is sent.
     static let goalLimit = 2_000
     static let documentLimit = 20_000
 
@@ -63,16 +63,29 @@ struct Draft: Codable, Equatable {
 /// not ring somebody twice.
 struct OpenRequest: Codable {
     let request: NewTaskRequest
-    /// The tasks there were before it was sent for the first time, and those
-    /// another request is known to have made.
+    /// The tasks there were before it was sent, and those another request is
+    /// known to have made.
     var known: Set<String>
+    /// When the newest of them was made, by the server's clock: the iPhone's
+    /// may be wrong.
+    private let newest: Date?
     var sentAt = Date()
-    /// It turned up in the list, so it did arrive…
+    /// The call it made is among those the user is to be told about, or was.
+    var isNoted = false
+    /// It turned up in the list, so it did arrive, and its words are not kept
+    /// any more. The form it came from may still be on screen.
     var hasArrived = false
-    /// …and the user has been told so, when they were about to call again.
-    var isTold = false
 
-    /// The same words a day later are a new request.
+    /// The rest is for as long as the app runs.
+    private enum CodingKeys: CodingKey { case request, known, newest, sentAt }
+
+    init(_ request: NewTaskRequest, after tasks: [SecretaryTask]) {
+        self.request = request
+        known = Set(tasks.map(\.id))
+        newest = tasks.compactMap(\.createdDate).max()
+    }
+
+    /// Sent within the last day: it may still be on its way.
     var isRecent: Bool { Date().timeIntervalSince(sentAt) < 24 * 3600 }
 
     /// Whether sending this one as well could ring the same person twice, or
@@ -82,17 +95,26 @@ struct OpenRequest: Codable {
             || (other.kind == .call && request.kind == .call && other.phoneNumber == request.phoneNumber)
     }
 
-    /// Whether this is the task it made on the server: the same kind, wording,
-    /// number and document, and new since then. (The two clocks may differ.)
-    /// The wording alone is not enough: for a photographed letter it is the
-    /// app that writes it.
+    /// Whether this is the task it made on the server: the same kind, language,
+    /// wording, number and document, and newer than those before. The wording
+    /// alone is not enough: for a photographed letter it is the app that
+    /// writes it.
     func made(_ task: SecretaryTask) -> Bool {
         !known.contains(task.id)
             && task.kind == request.kind
+            && (request.language == nil || task.language == request.language)
             && Self.trimmed(task.goal) == Self.trimmed(request.goal)
             && task.phoneNumber == request.phoneNumber
             && Self.trimmed(task.documentText) == Self.trimmed(request.documentText)
-            && (task.createdDate.map { $0 > sentAt.addingTimeInterval(-300) } ?? false)
+            && (task.createdDate ?? .distantPast) > (newest ?? .distantPast)
+    }
+
+    /// Whether the other one says the same — perhaps in another language, in
+    /// another name or for another time.
+    func saysTheSame(as other: NewTaskRequest) -> Bool {
+        request.kind == other.kind && request.goal == other.goal
+            && request.phoneNumber == other.phoneNumber
+            && request.documentText == other.documentText
     }
 
     /// Whether it was sent from this draft, as it is now.
@@ -102,9 +124,10 @@ struct OpenRequest: Codable {
             && draft.sentDocument(as: request.kind) == request.documentText
     }
 
-    /// The server cuts off what is empty at both ends.
+    /// The server cuts off what is empty at both ends — and an invisible mark
+    /// that pasted text can bring along.
     private static func trimmed(_ words: String?) -> String {
-        (words ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        (words ?? "").trimmingCharacters(in: .whitespacesAndNewlines.union(["\u{FEFF}"]))
     }
 }
 
@@ -170,11 +193,11 @@ enum Drafts {
 
     private static var openFile: URL { folder.appendingPathComponent("open.json") }
 
-    /// The requests whose answer has not come, for a day at most. Nil if
-    /// nobody can read them just now.
+    /// The requests whose answer has not come. Nil if nobody can read them
+    /// just now.
     static func openRequests() -> [OpenRequest]? {
         guard let data = contents(of: openFile) else { return nil }
-        let open = ((try? JSONDecoder().decode([OpenRequest].self, from: data)) ?? []).filter(\.isRecent)
+        let open = (try? JSONDecoder().decode([OpenRequest].self, from: data)) ?? []
         if open.isEmpty { try? FileManager.default.removeItem(at: openFile) }
         return open
     }

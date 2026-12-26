@@ -26,7 +26,8 @@ final class BriefForm {
     private var waiting: [Draft] = []
     /// What the iPhone had kept from an earlier time, as it was.
     private var earlier: [Draft] = []
-    /// What the iPhone keeps for this kind of task at the moment.
+    /// What the iPhone kept for this kind of task when this form last looked,
+    /// or wrote something down.
     private var kept: [Draft] = []
     private var isOpen = false
     private var isSent = false
@@ -36,10 +37,10 @@ final class BriefForm {
     /// report and can be had again there.
     private let keepsWords: Bool
 
-    init(kind: TaskKind, prefilled: Draft = Draft(), keepsWords: Bool = true) {
+    init(kind: TaskKind, prefilled: Draft = Draft()) {
         self.kind = kind
         words = prefilled
-        self.keepsWords = keepsWords && prefilled.isEmpty
+        keepsWords = prefilled.isEmpty
     }
 
     /// The form is on screen: what was left in it earlier comes back.
@@ -53,8 +54,8 @@ final class BriefForm {
 
     /// These words were sent, the answer got lost, and then they turned up in
     /// the list. They can still stand in the form; they are no draft any more.
-    private func hasArrived(_ draft: Draft) -> Bool {
-        sender?.hasArrived(draft, as: kind) ?? false
+    private func hasArrived(_ draft: Draft, as other: TaskKind? = nil) -> Bool {
+        sender?.hasArrived(draft, as: other ?? kind) ?? false
     }
 
     /// Puts into the form what the iPhone keeps for this kind of task.
@@ -70,7 +71,8 @@ final class BriefForm {
     /// The words stay on the iPhone when this form is left without sending.
     var staysUntilSent: Bool { keepsWords }
 
-    /// What is on screen was written earlier, and not changed since.
+    /// What is on screen was written earlier, has not been changed since, and
+    /// is still to be sent as far as anybody knows.
     var isFromEarlier: Bool {
         words.isVisible(for: kind) && earlier.contains { $0.saysTheSame(as: words) } && !hasArrived(words)
     }
@@ -163,9 +165,21 @@ final class BriefForm {
             && (words.phone.isEmpty || words.phone == Self.example.phone)
     }
 
-    /// There are words of one's own that are not on the screen.
-    var hasOwnWords: Bool {
-        origin?.words.isEmpty == false || waiting.contains { !hasArrived($0) }
+    /// There are words of one's own that are not on the screen, and can be had
+    /// back.
+    var hasOwnWords: Bool { comesFromElsewhere || waiting.contains { canComeBack($0) } }
+
+    /// Before the example, the form was about something else than a call — or
+    /// it belongs to a report, and nothing of it is kept.
+    private var comesFromElsewhere: Bool {
+        guard let origin, !origin.words.isEmpty, origin.kind != .call || !keepsWords else { return false }
+        return showsExample || !hasArrived(origin.words, as: origin.kind)
+    }
+
+    /// Words that arrived are not worth showing again — except where the
+    /// example has taken their place, and goes.
+    private func canComeBack(_ draft: Draft) -> Bool {
+        !hasArrived(draft) || (showsExample && draft == origin?.words)
     }
 
     /// Puts an example into the form. What stood there, or was kept for a
@@ -191,13 +205,16 @@ final class BriefForm {
     /// From the example back to one's own words — or, where it has become a
     /// request of its own by now, to the other ones; that one then waits.
     func backToOwnWords() {
-        if let origin, !origin.words.isEmpty, origin.kind != .call || !keepsWords {
+        if let origin, comesFromElsewhere {
             keep()
+            // Where nothing is kept, what has been written instead of the
+            // example can be had back in the same way.
+            let here = keepsWords || showsExample ? nil : Page(kind: kind, words: words, waiting: waiting)
             restore(origin)
+            self.origin = here
             return
         }
-        // What stood here just before the example comes back in any case.
-        waiting.removeAll { hasArrived($0) && $0 != origin?.words }
+        waiting.removeAll { !canComeBack($0) }
         origin = nil
         let own = showsExample || words.isEmpty ? [] : [words]
         guard !waiting.isEmpty || own.isEmpty else { return }
