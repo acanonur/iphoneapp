@@ -71,6 +71,13 @@ final class BriefForm {
         write([words] + waiting)
     }
 
+    /// A photo was still being read when the form was left: what it says is
+    /// written down now, unless something else has been written there since.
+    func keepLate() {
+        guard keepsWords, Drafts.load(kind) == kept else { return }
+        keep()
+    }
+
     private func write(_ drafts: [Draft]) {
         let drafts = drafts.filter { !$0.isEmpty }
         guard drafts != kept else { return }

@@ -425,7 +425,7 @@ struct BriefView: View {
                     Text(kind.briefLabel)
                         .typeStyle(TypeStyle(size: 11, weight: .regular, lineHeight: 1.15))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.6)
+                        .minimumScaleFactor(0.4)
                 }
             }
         }
@@ -626,7 +626,7 @@ struct BriefView: View {
             form.words.goal = L("Explain this letter to me.")
         }
         // The form may have been left while the photo was being read.
-        form.keep()
+        form.keepLate()
     }
 
     // MARK: - The example

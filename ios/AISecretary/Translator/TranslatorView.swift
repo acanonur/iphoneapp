@@ -199,10 +199,13 @@ struct TranslatorView: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
                 Kicker(text: title)
-                    .lineLimit(isLarge ? 2 : 1)
-                    .minimumScaleFactor(0.7)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                // One line: with two, "Deutsch" is divided rather than shrunk.
                 Text(language.displayName)
                     .typeStyle(.subhead)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -571,12 +574,12 @@ struct TranslatorView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text((highlighted ? L("Listening") : idleKicker).displayUppercased)
                         .typeStyle(.kickerRow)
-                        .lineLimit(isLarge ? 2 : 1)
-                        .minimumScaleFactor(0.7)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.6)
                     Text(highlighted ? L("Tap when done") : language.displayName)
                         .typeStyle(TypeStyle(size: 16, weight: .extrabold, lineHeight: 1.2))
-                        .lineLimit(isLarge ? 3 : 2)
-                        .minimumScaleFactor(0.8)
+                        .lineLimit(highlighted ? (isLarge ? 3 : 2) : 1)
+                        .minimumScaleFactor(0.65)
                 }
             }
             .padding(.horizontal, Modernist.gutter)

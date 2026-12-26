@@ -100,8 +100,8 @@ struct LiveCallView: View {
             if let task {
                 FooterBar {
                     if task.status.isActive {
-                        // One below the other where the text is very large.
-                        let isStacked = typeSize.isAccessibilitySize
+                        // One below the other where the text is large.
+                        let isStacked = typeSize >= .xxLarge
                         let layout = isStacked
                             ? AnyLayout(VStackLayout(spacing: Modernist.Space.s2))
                             : AnyLayout(HStackLayout(spacing: Modernist.Space.s2))
@@ -122,7 +122,7 @@ struct LiveCallView: View {
                             Button(action: goHome) {
                                 ButtonLabel(title: L("Continue in the background"), icon: .chevronRight)
                                     .lineLimit(2)
-                                    .minimumScaleFactor(0.75)
+                                    .minimumScaleFactor(0.6)
                             }
                             .buttonStyle(
                                 ModernistButtonStyle(

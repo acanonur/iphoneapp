@@ -331,6 +331,16 @@ private struct TaskRow: View {
     var isNew = false
     var action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// The state and the number, side by side — or one below the other where
+    /// very large text leaves no room for both.
+    private var stateRow: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 10))
+    }
+
     /// The tag says where the task stands in a word or two: the reason for a
     /// call that failed, "Message taken" for one that was answered.
     private var tagTitle: String {
@@ -372,7 +382,7 @@ private struct TaskRow: View {
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
-                        HStack(spacing: 10) {
+                        stateRow {
                             Tag(title: tagTitle, variant: task.status.tagVariant)
                             if !task.metaLabel.isEmpty {
                                 Text(task.metaLabel)
