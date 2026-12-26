@@ -575,7 +575,7 @@ struct TranslatorView: View {
                         .minimumScaleFactor(0.7)
                     Text(highlighted ? L("Tap when done") : language.displayName)
                         .typeStyle(TypeStyle(size: 16, weight: .extrabold, lineHeight: 1.2))
-                        .lineLimit(isLarge ? 3 : 1)
+                        .lineLimit(isLarge ? 3 : 2)
                         .minimumScaleFactor(0.8)
                 }
             }

@@ -402,7 +402,7 @@ final class SelfTest {
             "number=\(server.session?.userNumber ?? "none")"
         )
         let draft = Draft(goal: "Write to the landlord about the heating")
-        let isKept = Drafts.keep(draft, for: .message) && Drafts.load(.message) == draft
+        let isKept = Drafts.keep([draft], for: .message) && Drafts.load(.message) == [draft]
         let problem = await model.deleteEverything()
         check(
             "deletes everything about the user",
@@ -411,8 +411,8 @@ final class SelfTest {
         )
         check(
             "keeps what is typed until it is sent — or everything is deleted",
-            isKept && Drafts.load(.message) == nil,
-            "kept=\(isKept) left=\(Drafts.load(.message) != nil)"
+            isKept && Drafts.load(.message).isEmpty,
+            "kept=\(isKept) left=\(Drafts.load(.message).count)"
         )
         await model.refresh()
         check(

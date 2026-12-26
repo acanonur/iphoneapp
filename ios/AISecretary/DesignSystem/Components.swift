@@ -316,6 +316,9 @@ struct DSTextEditor: View {
     }
 
     var body: some View {
+        let scaled = style.scaled(for: typeSize)
+        // As many lines as at the usual size, also with larger letters.
+        let height = minHeight * max(1, scaled.size / style.size)
         ZStack(alignment: .topLeading) {
             if text.isEmpty {
                 Text(placeholder)
@@ -326,7 +329,6 @@ struct DSTextEditor: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            let scaled = style.scaled(for: typeSize)
             TextEditor(text: $text)
                 .focused($focused)
                 .accessibilityLabel(label)
@@ -337,9 +339,9 @@ struct DSTextEditor: View {
                 .tint(Modernist.accent)
                 .scrollContentBackground(.hidden)
                 .background(Color.clear)
-                .frame(minHeight: minHeight - 12)
+                .frame(minHeight: height - 12)
         }
-        .modifier(InputSurface(minHeight: minHeight, isFocused: focused))
+        .modifier(InputSurface(minHeight: height, isFocused: focused))
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
     }

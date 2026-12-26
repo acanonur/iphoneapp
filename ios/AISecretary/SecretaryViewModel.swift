@@ -12,6 +12,15 @@ struct NotConnected: LocalizedError {
     }
 }
 
+/// The call that seemed to have got lost did arrive — and what was to be sent
+/// now is not quite the same. So this is said once, and sending it is for the
+/// user to decide.
+struct ArrivedAfterAll: LocalizedError {
+    var errorDescription: String? {
+        L("Your first request did arrive: the call is on your list. Look there before you send this one.")
+    }
+}
+
 @Observable
 @MainActor
 final class SecretaryViewModel {
@@ -39,6 +48,8 @@ final class SecretaryViewModel {
 
     /// The last request nobody has confirmed yet.
     private var openRequest: OpenRequest?
+    /// It has turned up in the list meanwhile.
+    private var hasArrived = false
 
     private static let seenKey = "yaver.seenTasks"
 
@@ -105,23 +116,24 @@ final class SecretaryViewModel {
 
     /// Every list that comes from the server goes through here.
     private func show(_ fresh: [SecretaryTask]) {
-        if !hasLoaded { settle(with: fresh) }
+        settle(with: fresh)
         tasks = fresh.filter { !deletedTaskIDs.contains($0.id) }
         hasLoaded = true
         listedAt = Date()
     }
 
-    /// iOS ended the app before the answer to its last request came. If that
-    /// request did arrive, its words are not in the form any more as something
-    /// that is still to be sent.
+    /// The answer to the last request never came: the connection was gone, or
+    /// iOS had ended the app. If the request did arrive, its words are not kept
+    /// any more as something that is still to be sent.
     private func settle(with fresh: [SecretaryTask]) {
-        guard openRequest == nil, let open = Drafts.openRequest, fresh.contains(where: open.made)
-        else { return }
-        // The form may have been opened before the list was there.
-        openRequest = open
+        if !hasLoaded, openRequest == nil { openRequest = Drafts.openRequest }
+        guard !hasArrived, let open = openRequest, fresh.contains(where: open.made) else { return }
+        // The form may still be on screen with these words: so it is
+        // remembered for as long as the app runs.
+        hasArrived = true
         Drafts.openRequest = nil
         let kind = open.request.kind
-        if let draft = Drafts.load(kind), open.came(from: draft) { Drafts.remove(kind) }
+        _ = Drafts.keep(Drafts.load(kind).filter { !open.came(from: $0) }, for: kind)
     }
 
     // MARK: - Loading
@@ -194,16 +206,22 @@ final class SecretaryViewModel {
         _ request: NewTaskRequest, repeating earlier: SecretaryTask? = nil
     ) async throws -> SecretaryTask {
         if !server.isConnected { _ = await server.connect() }
-        var open = OpenRequest(request: request, known: Set(tasks.map(\.id)))
-        if let doubtful = openRequest ?? Drafts.openRequest, doubtful.request == request,
-           doubtful.isRecent {
-            // This very request went out before, and nobody knows what became
-            // of it. Ringing somebody twice is worse than a moment's wait: so
-            // look first — and where nobody can look, send nothing.
-            open = doubtful
-            if let earlier { open.known.insert(earlier.id) }
-            if let made = try await taskMade(by: open) { return added(made) }
+        var again: OpenRequest?
+        if var first = openRequest ?? Drafts.openRequest, first.isRecent,
+           first.mayBeRepeated(by: request) {
+            // This request went out before — or one to the same number — and
+            // nobody knows what became of it. Ringing somebody twice is worse
+            // than a moment's wait: so look first — and where nobody can look,
+            // send nothing.
+            if let earlier { first.known.insert(earlier.id) }
+            if let made = try await taskMade(by: first) {
+                if first.request == request { return added(made) }
+                remember(nil)
+                throw ArrivedAfterAll()
+            }
+            if first.request == request { again = first }
         }
+        let open = again ?? OpenRequest(request: request, known: Set(tasks.map(\.id)))
         remember(open)
         do {
             return added(try await api.createTask(request))
@@ -221,6 +239,7 @@ final class SecretaryViewModel {
 
     /// Written down as well: iOS may end the app before the answer comes.
     private func remember(_ open: OpenRequest?) {
+        hasArrived = false
         openRequest = open
         Drafts.openRequest = open
     }
@@ -361,7 +380,7 @@ final class SecretaryViewModel {
         Drafts.removeAll()
         deletedTaskIDs.formUnion(tasks.map(\.id))
         tasks = []
-        openRequest = nil
+        remember(nil)
         seenTaskIDs = []
         UserDefaults.standard.removeObject(forKey: Self.seenKey)
         errorMessage = nil

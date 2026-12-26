@@ -384,6 +384,7 @@ private struct TaskRow: View {
                                     )
                                     .foregroundStyle(Modernist.Neutral.s700)
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
                             }
                         }
                     }

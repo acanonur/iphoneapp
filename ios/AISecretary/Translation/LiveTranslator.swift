@@ -251,7 +251,10 @@ final class LiveTranslator {
                         guard let identifier = response.clientIdentifier,
                               let index = Int(identifier), batch.indices.contains(index)
                         else { continue }
-                        if next.turn == nil {
+                        // Words that were still being spoken when this began may
+                        // be a finished sentence by now, waiting for exactly
+                        // this translation.
+                        if next.turn == nil || queues[pair]?.contains(batch[index]) == true {
                             store(response.targetText, for: batch[index], pair)
                         } else {
                             storePartial(response.targetText, for: batch[index], pair)
@@ -370,7 +373,11 @@ final class LiveTranslator {
     }
 
     private func settle(_ batch: Batch, _ pair: TranslationPair, translated: Bool) {
-        queues[pair]?.removeAll { batch.texts.contains($0) }
+        // What could not be translated while it was being spoken stays in the
+        // queue if it has become a finished sentence meanwhile.
+        if translated || batch.turn == nil {
+            queues[pair]?.removeAll { batch.texts.contains($0) }
+        }
         if let latest = volatile[pair], batch.texts.contains(latest) { volatile[pair] = nil }
         guard !translated else { return }
         for text in batch.texts {

@@ -124,7 +124,7 @@
 "Yaver says at the start of every real call on whose behalf it is calling. Add your name in Settings, then come back." = "Yaver her gerçek aramanın başında kimin adına aradığını söyler. Adınızı Ayarlar’a yazın, sonra geri dönün.";
 "Your data and AI services" = "Verileriniz ve yapay zekâ hizmetleri";
 "Phone calls: your server gives Retell AI (USA) the number, your request and your name. Retell’s AI holds the conversation and records it, so the voices and everything said are processed there. Yaver’s server has the call deleted there right after it ends." = "Aramalar: Sunucunuz numarayı, isteğinizi ve adınızı Retell AI’a (ABD) iletir. Görüşmeyi Retell’in yapay zekâsı yürütür ve kaydeder; sesler ve söylenen her şey orada işlenir. Yaver sunucusu, görüşme biter bitmez aramayı orada sildirir.";
-"Reports, letters and messages: your server sends your request, your name, the conversation and the document’s text to Claude, the AI of Anthropic (USA), which writes them." = "Raporlar, mektuplar ve mesajlar: Sunucunuz isteğinizi, adınızı, görüşmeyi ve belgenin metnini, bunları yazan Anthropic’in (ABD) yapay zekâsı Claude’a gönderir.";
+"Reports, letters and messages: your server sends your request, your name, the conversation and the document’s text to Claude, the AI of Anthropic (USA), which writes them." = "Raporlar, mektuplar ve mesajlar: Bunları Anthropic’in (ABD) yapay zekâsı Claude yazar. Sunucunuz bunun için isteğinizi, adınızı, görüşmeyi ve belgenin metnini Claude’a gönderir.";
 "This happens only with the services set up on your server. You can withdraw your permission in Settings." = "Bu yalnızca sunucunuzda kurulu hizmetlerle olur. İzninizi Ayarlar’dan geri alabilirsiniz.";
 "Allow" = "İzin ver";
 "Not now" = "Şimdi değil";
@@ -395,6 +395,9 @@
 "You wrote this earlier and have not sent it yet." = "Bunu daha önce yazdınız, henüz göndermediniz.";
 "Empty the form" = "Formu boşalt";
 "Back to my text" = "Kendi metnime dön";
+"Show my other text" = "Diğer metnimi göster";
+"Already sent" = "Zaten gönderildi";
+"Your first request did arrive: the call is on your list. Look there before you send this one." = "İlk isteğiniz ulaşmış: arama listenizde duruyor. Bunu göndermeden önce listenize bakın.";
 "In an emergency, call %@ yourself." = "Acil durumda %@ numarasını kendiniz arayın.";
 "This is an emergency number." = "Bu bir acil durum numarası.";
 "Yaver does not make emergency calls: call it yourself." = "Yaver acil durum araması yapmaz: Kendiniz arayın.";
@@ -419,7 +422,7 @@
 "Fill in this form for me. I moved here on 1 March." = "Bu formu benim için doldur. 1 Mart’ta taşındım.";
 "Send the form back to the health insurance." = "Formu sağlık sigortasına geri gönder.";
 "Explain this letter to me." = "Bu mektubu bana açıkla.";
-"Several pages? Photograph them one after the other, then tap Save." = "Birden fazla sayfa mı var? Art arda fotoğraflayın, sonra “Kaydet”e dokunun.";
+"Several pages? Photograph them one after the other, then tap Save or the checkmark." = "Birden fazla sayfa mı var? Art arda fotoğraflayın, sonra “Kaydet”e ya da onay işaretine dokunun.";
 "Another page?" = "Bir sayfa daha mı?";
 "Yaver has already read a document for this task. Add this page to it, or replace it?" = "Bu görev için zaten bir belge okundu. Bu sayfa ona eklensin mi, yoksa onun yerine mi geçsin?";
 "Add this page" = "Bu sayfayı ekle";

@@ -18,7 +18,8 @@ STAGES="$STAGES shared-onboarding shared-data shared-home shared-offline shared-
 STAGES="$STAGES shared-call shared-letter shared-settings shared-consent"
 # Once more with the large text somebody may have set on their iPhone, in
 # German, which has the longest words: nothing may be cut off or overlap.
-LARGE_STAGES="shared-onboarding shared-home shared-brief call report shared-letter translator settings"
+LARGE_STAGES="shared-onboarding shared-data shared-home shared-offline shared-brief shared-used-up"
+LARGE_STAGES="$LARGE_STAGES call report failed shared-letter translator settings shared-settings"
 
 . "$(dirname "$0")/simulator.sh"
 xcrun simctl install "$UDID" "$APP"

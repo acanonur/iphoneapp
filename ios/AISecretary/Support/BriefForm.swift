@@ -10,17 +10,24 @@ final class BriefForm {
     private(set) var kind: TaskKind
     var words: Draft
 
+    /// What the form held at one moment.
     private struct Page {
         let kind: TaskKind
         let words: Draft
+        let waiting: [Draft]
     }
 
-    /// What stood here before the example took its place.
-    private var ownWords: Page?
+    /// What the form held before the example came into it. Set as long as the
+    /// example is there, or what somebody has made of it.
+    private var origin: Page?
+    /// Other words for this kind of task that were not sent either, the newest
+    /// first. There are some once an example has become a request of its own
+    /// while another one was still in the form.
+    private var waiting: [Draft] = []
     /// What the iPhone had kept from an earlier time, as it was.
-    private var earlier: Draft?
+    private var earlier: [Draft] = []
     /// What the iPhone keeps for this kind of task at the moment.
-    private var kept = Draft()
+    private var kept: [Draft] = []
     private var isOpen = false
     private var isSent = false
     /// Not where the form was opened with something in it: that comes from a
@@ -37,14 +44,15 @@ final class BriefForm {
     func open() {
         guard !isOpen else { return }
         isOpen = true
-        guard keepsWords, let stored = Drafts.load(kind) else { return }
-        show(stored)
+        if keepsWords { show(Drafts.load(kind)) }
     }
 
-    private func show(_ stored: Draft) {
-        words = stored
+    /// Puts into the form what the iPhone keeps for this kind of task.
+    private func show(_ stored: [Draft]) {
         kept = stored
-        earlier = stored
+        earlier += stored
+        words = stored.first ?? Draft()
+        waiting = Array(stored.dropFirst())
     }
 
     // MARK: - Keeping
@@ -54,58 +62,72 @@ final class BriefForm {
 
     /// What is on screen was written earlier, and not changed since.
     var isFromEarlier: Bool {
-        guard let earlier, earlier == words else { return false }
-        // Something may be kept along that this kind of task has no field for.
-        let visible = Draft(
-            goal: words.goal,
-            phone: kind == .call ? words.phone : "",
-            documentText: kind.takesDocument ? words.documentText : ""
-        )
-        return !visible.isEmpty
+        words.isVisible(for: kind) && earlier.contains { $0.saysTheSame(as: words) }
     }
 
-    /// Writes down what has been typed so far. An example is not worth it —
-    /// and must not take the place of what somebody wrote themselves.
+    /// Writes down what has been typed so far. An example is not worth it.
     func keep() {
-        guard keepsWords, isOpen, !isSent, ownWords == nil, !showsExample, words != kept else { return }
-        if Drafts.keep(words, for: kind) { kept = words }
+        guard keepsWords, isOpen, !isSent, !showsExample else { return }
+        write([words] + waiting)
+    }
+
+    private func write(_ drafts: [Draft]) {
+        let drafts = drafts.filter { !$0.isEmpty }
+        guard drafts != kept else { return }
+        if Drafts.keep(drafts, for: kind) { kept = drafts }
     }
 
     func empty() {
+        earlier.removeAll { $0.saysTheSame(as: words) }
         words = Draft()
-        earlier = nil
         keep()
     }
 
     /// The task is on its way: what was typed for it is not needed any more.
     func sent() {
-        isSent = true
-        guard keepsWords, ownWords == nil, !showsExample else { return }
-        Drafts.remove(kind)
+        defer { isSent = true }
+        guard keepsWords, !showsExample else { return }
+        write(waiting)
     }
 
     // MARK: - Another kind of task
 
     func change(to newKind: TaskKind) {
-        if newKind != kind, showsExample {
-            // An example is not worth taking along.
-            backToOwnWords()
-        }
         guard newKind != kind else { return }
+        // An example is not worth taking along.
+        if showsExample { restore(origin ?? Page(kind: kind, words: Draft(), waiting: waiting)) }
+        guard newKind != kind else { return }
+        guard keepsWords else {
+            kind = newKind
+            return
+        }
         keep()
-        let left = kind
-        kind = newKind
-        guard keepsWords, ownWords == nil else { return }
-        if let stored = Drafts.load(newKind) {
-            // Each kind has something written for it: neither is lost.
-            show(stored)
-        } else {
+        origin = nil
+        let stored = Drafts.load(newKind)
+        if stored.isEmpty, words.isVisible(for: newKind) {
             // The words move along — also on the iPhone, so that they are not
             // there a second time.
-            Drafts.remove(left)
-            kept = Draft()
+            write(waiting)
+            kind = newKind
+            kept = []
+            waiting = []
             keep()
+        } else {
+            // Each kind has something written for it, or this one has no field
+            // for what is there (a scan, a number): it stays where it is.
+            let language = words.language
+            kind = newKind
+            show(stored)
+            if stored.isEmpty { words.language = language }
         }
+    }
+
+    private func restore(_ page: Page) {
+        origin = nil
+        kind = page.kind
+        words = page.words
+        waiting = page.waiting
+        kept = keepsWords ? Drafts.load(kind) : []
     }
 
     // MARK: - The example
@@ -123,34 +145,41 @@ final class BriefForm {
             && (words.phone.isEmpty || words.phone == Self.example.phone)
     }
 
-    /// There is something to go back to.
-    var hasOwnWords: Bool { ownWords != nil }
+    /// There are words of one's own that are not on the screen.
+    var hasOwnWords: Bool { origin?.words.isEmpty == false || !waiting.isEmpty }
 
     /// Puts an example into the form. What stood there, or was kept for a
     /// call, can be had back.
     func showExample(withNumber: Bool) {
-        if ownWords == nil, !showsExample {
+        if !showsExample {
             keep()
-            if !words.isEmpty {
-                ownWords = Page(kind: kind, words: words)
-            } else if keepsWords, let stored = Drafts.load(.call) {
-                ownWords = Page(kind: .call, words: stored)
-                earlier = stored
+            origin = Page(kind: kind, words: words, waiting: waiting)
+            if kind == .call {
+                if !words.isEmpty { waiting.insert(words, at: 0) }
+            } else {
+                waiting = keepsWords ? Drafts.load(.call) : []
+                earlier += waiting
+                kept = waiting
             }
         }
         kind = .call
-        words = Draft(goal: Self.example.goal, phone: withNumber ? Self.example.phone : "")
-        kept = Draft()
+        words.goal = Self.example.goal
+        words.phone = withNumber ? Self.example.phone : ""
+        words.documentText = ""
     }
 
+    /// From the example back to one's own words — or, where it has become a
+    /// request of its own by now, to the other ones; that one then waits.
     func backToOwnWords() {
-        if let ownWords {
-            kind = ownWords.kind
-            words = ownWords.words
-        } else {
-            words = Draft()
+        if let origin, !origin.words.isEmpty, origin.kind != .call || !keepsWords {
+            keep()
+            restore(origin)
+            return
         }
-        ownWords = nil
-        kept = keepsWords ? Drafts.load(kind) ?? Draft() : Draft()
+        origin = nil
+        let own = showsExample || words.isEmpty ? [] : [words]
+        words = waiting.isEmpty ? Draft() : waiting.removeFirst()
+        waiting += own
+        keep()
     }
 }

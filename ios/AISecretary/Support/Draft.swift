@@ -8,11 +8,30 @@ struct Draft: Codable, Equatable {
     var goal = ""
     var phone = ""
     var documentText = ""
+    /// The language of this one task, if it was chosen in the form. Otherwise
+    /// it is the one from Settings.
+    var language: Language?
+    /// When to be reminded, if a time was chosen.
+    var dueAt: Date?
 
+    /// Nothing is written there — whatever has been chosen.
     var isEmpty: Bool {
         [goal, phone, documentText].allSatisfy {
             $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
+    }
+
+    func saysTheSame(as other: Draft) -> Bool {
+        goal == other.goal && phone == other.phone && documentText == other.documentText
+    }
+
+    /// Whether the form for this kind of task has a field for any of it.
+    func isVisible(for kind: TaskKind) -> Bool {
+        !Draft(
+            goal: goal,
+            phone: kind == .call ? phone : "",
+            documentText: kind.takesDocument ? documentText : ""
+        ).isEmpty
     }
 }
 
@@ -29,6 +48,13 @@ struct OpenRequest: Codable {
 
     /// The same words a day later are a new request.
     var isRecent: Bool { Date().timeIntervalSince(sentAt) < 24 * 3600 }
+
+    /// Whether sending this one as well could ring the same person twice, or
+    /// ask for the same thing twice.
+    func mayBeRepeated(by other: NewTaskRequest) -> Bool {
+        other == request
+            || (other.kind == .call && request.kind == .call && other.phoneNumber == request.phoneNumber)
+    }
 
     /// Whether this is the task it made on the server: the same kind, wording
     /// and number, and new since then. (The two clocks may differ.)
@@ -51,9 +77,10 @@ struct OpenRequest: Codable {
 }
 
 /// Where drafts are kept: on the iPhone and nowhere else, one file for each
-/// kind of task. They can say as much about somebody as a letter does — so
-/// they can be read only while the iPhone is unlocked, go into no backup, and
-/// are deleted as soon as the task is sent, or with "Delete all my data".
+/// kind of task, with the newest first. They can say as much about somebody as
+/// a letter does — so they can be read only while the iPhone is unlocked, go
+/// into no backup, and are deleted as soon as the task is sent, or with
+/// "Delete all my data".
 enum Drafts {
     private static let folder = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -63,33 +90,35 @@ enum Drafts {
         folder.appendingPathComponent("\(kind.rawValue).json")
     }
 
-    static func load(_ kind: TaskKind) -> Draft? {
+    static func load(_ kind: TaskKind) -> [Draft] {
         guard let data = try? Data(contentsOf: file(kind)),
-              let draft = try? JSONDecoder().decode(Draft.self, from: data), !draft.isEmpty
-        else { return nil }
-        return draft
+              let drafts = try? JSONDecoder().decode([Draft].self, from: data)
+        else { return [] }
+        return drafts.filter { !$0.isEmpty }.map { draft in
+            var draft = draft
+            // A time that has passed meanwhile is chosen anew.
+            if let dueAt = draft.dueAt, dueAt <= Date() { draft.dueAt = nil }
+            return draft
+        }
     }
 
     /// Keeps what has been typed; an empty form leaves nothing behind. False
     /// if it could not be written down: then it is in the form and nowhere
     /// else, and worth another try.
-    static func keep(_ draft: Draft, for kind: TaskKind) -> Bool {
-        guard !draft.isEmpty else {
-            remove(kind)
+    static func keep(_ drafts: [Draft], for kind: TaskKind) -> Bool {
+        let drafts = drafts.filter { !$0.isEmpty }
+        guard !drafts.isEmpty else {
+            try? FileManager.default.removeItem(at: file(kind))
             return true
         }
         do {
             try makeFolder()
-            try JSONEncoder().encode(draft)
+            try JSONEncoder().encode(drafts)
                 .write(to: file(kind), options: [.atomic, .completeFileProtection])
             return true
         } catch {
             return false
         }
-    }
-
-    static func remove(_ kind: TaskKind) {
-        try? FileManager.default.removeItem(at: file(kind))
     }
 
     static func removeAll() {

@@ -121,7 +121,7 @@ struct LiveCallView: View {
 
                             Button(action: goHome) {
                                 ButtonLabel(title: L("Continue in the background"), icon: .chevronRight)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
                                     .minimumScaleFactor(0.75)
                             }
                             .buttonStyle(

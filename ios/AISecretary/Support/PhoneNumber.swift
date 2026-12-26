@@ -7,7 +7,12 @@ enum PhoneNumber {
     static func international(_ typed: String) -> String {
         // The "(0)" some people write after the country code is not dialled.
         let cleaned = typed.replacingOccurrences(of: "(0)", with: "")
-        var digits = cleaned.filter { ($0.isASCII && $0.isNumber) || $0 == "+" }
+        var digits = cleaned.compactMap { character -> String? in
+            if character == "+" { return "+" }
+            // Those of other scripts as well: an Arabic keyboard types "٤٩".
+            guard character.unicodeScalars.first?.properties.numericType == .decimal else { return nil }
+            return character.wholeNumberValue.map(String.init)
+        }.joined()
         if digits.hasPrefix("00") { digits = "+" + digits.dropFirst(2) }
         // "+49 0151 …": the 0 a number starts with inside the country is
         // dropped once the country code stands in front. (Not everywhere —
@@ -37,7 +42,14 @@ enum PhoneNumber {
     /// a number belongs to is not ours to assume — so this is offered for one
     /// tap, not applied.
     static func suggestion(for digits: String, region: String?, allowed: [String]) -> String? {
-        guard !digits.contains("+"), let code = region.flatMap({ callingCodes[$0] }) else { return nil }
+        guard !digits.contains("+") else { return nil }
+        // Only the "+" is missing: "49 171 2345678". (Not for countries with a
+        // code of one digit: too many numbers begin like that.)
+        if digits.count >= 11,
+           allowed.contains(where: { $0.count > 2 && digits.hasPrefix($0.dropFirst()) }) {
+            return international("+" + digits)
+        }
+        guard let code = region.flatMap({ callingCodes[$0] }) else { return nil }
         let national: Substring
         if code == "1" {
             guard digits.count == 10 else { return nil }

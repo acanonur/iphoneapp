@@ -14,14 +14,13 @@ struct BriefView: View {
 
     @Binding private var userName: String
     private let reportLanguage: Language
+    private let callLanguage: Language
     private let onCancel: () -> Void
     private let onCreated: (SecretaryTask) -> Void
     /// Screenshots only: open with the permission question on screen.
     private let asksConsentAtOnce: Bool
 
     @State private var form: BriefForm
-    /// The language of this one task. What Settings says stays as it is.
-    @State private var language: Language
     @State private var isSubmitting = false
     @State private var refusal: Refusal?
     @State private var showsRefusal = false
@@ -33,8 +32,8 @@ struct BriefView: View {
     @State private var showingCamera = false
     @State private var photoItem: PhotosPickerItem?
     @State private var showingPhotoPicker = false
-    /// When a follow-up is due. Tomorrow, same time, to start with.
-    @State private var dueDate = Date().addingTimeInterval(24 * 3600)
+    /// Same time as now: when a follow-up is due, unless a time is chosen.
+    @State private var tomorrow = Date().addingTimeInterval(24 * 3600)
     /// True while a photograph is being read into text.
     @State private var isReadingDocument = false
     /// Set when a photo was taken but no text could be read from it.
@@ -77,16 +76,21 @@ struct BriefView: View {
     ) {
         _userName = userName
         self.reportLanguage = reportLanguage
+        self.callLanguage = callLanguage
         self.onCancel = onCancel
         self.onCreated = onCreated
         self.asksConsentAtOnce = asksConsentAtOnce
         _form = State(initialValue: BriefForm(kind: kind, prefilled: prefilled))
-        _language = State(initialValue: callLanguage)
     }
 
     // MARK: - What the form says about itself
 
     private var isCall: Bool { form.kind == .call }
+
+    /// The language of this one task. What Settings says stays as it is.
+    private var language: Language { form.words.language ?? callLanguage }
+
+    private var dueDate: Date { form.words.dueAt ?? tomorrow }
 
     /// The number as the server wants it: international, digits only.
     private var number: String { PhoneNumber.international(form.words.phone) }
@@ -280,7 +284,12 @@ struct BriefView: View {
             if !Task.isCancelled { form.keep() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { form.keep() }
+            guard phase == .active else {
+                form.keep()
+                return
+            }
+            // What stood in the way may be over: a new month, or a fault.
+            Task { await model.server.refreshSession() }
         }
         .onDisappear { form.keep() }
         .onChange(of: nameMissing, initial: true) { _, isMissing in
@@ -523,7 +532,7 @@ struct BriefView: View {
         Field(label: isCall ? L("Call language") : L("Language to write in")) {
             SegmentedControl(
                 values: Language.allCases,
-                selection: $language,
+                selection: Binding(get: { language }, set: { form.words.language = $0 }),
                 padding: EdgeInsets(top: 11, leading: 12, bottom: 11, trailing: 12)
             ) { language, _ in
                 Text(language.displayName)
@@ -537,7 +546,7 @@ struct BriefView: View {
         Field(label: L("Remind me on")) {
             DatePicker(
                 L("Remind me on"),
-                selection: $dueDate,
+                selection: Binding(get: { dueDate }, set: { form.words.dueAt = $0 }),
                 in: Date()...,
                 displayedComponents: [.date, .hourAndMinute]
             )
@@ -578,7 +587,7 @@ struct BriefView: View {
                 }
                 hint(L("Only the text is sent — the photograph stays on your phone."))
             } else if DocumentCamera.isSupported {
-                hint(L("Several pages? Photograph them one after the other, then tap Save."))
+                hint(L("Several pages? Photograph them one after the other, then tap Save or the checkmark."))
             }
         }
     }
@@ -616,6 +625,8 @@ struct BriefView: View {
            form.words.goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             form.words.goal = L("Explain this letter to me.")
         }
+        // The form may have been left while the photo was being read.
+        form.keep()
     }
 
     // MARK: - The example
@@ -633,7 +644,7 @@ struct BriefView: View {
             } label: {
                 Text(
                     form.hasOwnWords
-                        ? L("Back to my text")
+                        ? (form.showsExample ? L("Back to my text") : L("Show my other text"))
                         : offersPractice ? L("Try a practice call") : L("Use an example brief")
                 )
             }
@@ -783,6 +794,8 @@ struct BriefView: View {
                 onCreated(created)
             } catch is CancellationError {
                 // The form is gone, and nobody is waiting for an answer.
+            } catch let problem as ArrivedAfterAll {
+                refuse(Refusal(title: L("Already sent"), message: problem.localizedDescription))
             } catch {
                 let problem = error as? APIError
                 let isEmergency = problem?.isEmergency == true

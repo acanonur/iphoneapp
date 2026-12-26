@@ -6,6 +6,7 @@ import UIKit
 struct ReportView: View {
     @Environment(SecretaryViewModel.self) private var model
     @Environment(LiveTranslator.self) private var translator
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let taskID: String
     let reportLanguage: Language
@@ -201,27 +202,38 @@ struct ReportView: View {
 
     private func metaGrid(_ task: SecretaryTask) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
+            metaPair(
                 metaCell(
                     task.isInbound ? L("Caller") : L("Number"),
                     task.phoneNumber ?? "—", tabular: true
-                )
-                .padding(.trailing, 12)
-                VHairline()
+                ),
                 metaCell(L("Call language"), spokenLanguage(task))
-                    .padding(.leading, 12)
-            }
+            )
             Hairline()
-            HStack(spacing: 0) {
-                metaCell(L("Duration"), durationLabel(task), tabular: true)
-                    .padding(.trailing, 12)
-                VHairline()
+            metaPair(
+                metaCell(L("Duration"), durationLabel(task), tabular: true),
                 metaCell(L("Report in"), task.summaryLanguage.localizedName)
-                    .padding(.leading, 12)
-            }
+            )
             Rule()
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Two facts side by side — or one below the other where the letters are
+    /// so large that half the screen is too narrow for a word.
+    @ViewBuilder
+    private func metaPair(_ first: some View, _ second: some View) -> some View {
+        if typeSize.isAccessibilitySize {
+            first
+            Hairline()
+            second
+        } else {
+            HStack(spacing: 0) {
+                first.padding(.trailing, 12)
+                VHairline()
+                second.padding(.leading, 12)
+            }
+        }
     }
 
     /// The language the other side spoke. For a call that was answered it is
