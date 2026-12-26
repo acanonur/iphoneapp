@@ -16,6 +16,40 @@ struct Draft: Codable, Equatable {
     }
 }
 
+/// A request that went out without anybody knowing whether it arrived.
+///
+/// It is written down before it is sent: should iOS end the app before the
+/// answer comes, the words are still in the form — and sending them again must
+/// not ring somebody twice.
+struct OpenRequest: Codable {
+    let request: NewTaskRequest
+    /// The tasks there were before it was sent for the first time.
+    var known: Set<String>
+    var sentAt = Date()
+
+    /// The same words a day later are a new request.
+    var isRecent: Bool { Date().timeIntervalSince(sentAt) < 24 * 3600 }
+
+    /// Whether this is the task it made on the server: the same kind, wording
+    /// and number, and new since then. (The two clocks may differ.)
+    func made(_ task: SecretaryTask) -> Bool {
+        !known.contains(task.id)
+            && task.kind == request.kind
+            && Self.trimmed(task.goal) == Self.trimmed(request.goal)
+            && task.phoneNumber == request.phoneNumber
+            && (task.createdDate.map { $0 > sentAt.addingTimeInterval(-300) } ?? false)
+    }
+
+    /// Whether it was sent from this draft.
+    func came(from draft: Draft) -> Bool {
+        Self.trimmed(draft.goal) == Self.trimmed(request.goal)
+    }
+
+    private static func trimmed(_ words: String) -> String {
+        words.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 /// Where drafts are kept: on the iPhone and nowhere else, one file for each
 /// kind of task. They can say as much about somebody as a letter does — so
 /// they can be read only while the iPhone is unlocked, go into no backup, and
@@ -60,6 +94,34 @@ enum Drafts {
 
     static func removeAll() {
         try? FileManager.default.removeItem(at: folder)
+    }
+
+    // MARK: - Sent, but not answered
+
+    private static var openFile: URL { folder.appendingPathComponent("open.json") }
+
+    /// The last request whose answer has not come, for a day at most.
+    static var openRequest: OpenRequest? {
+        get {
+            guard let data = try? Data(contentsOf: openFile) else { return nil }
+            guard let open = try? JSONDecoder().decode(OpenRequest.self, from: data), open.isRecent
+            else {
+                try? FileManager.default.removeItem(at: openFile)
+                return nil
+            }
+            return open
+        }
+        set {
+            guard let newValue else {
+                try? FileManager.default.removeItem(at: openFile)
+                return
+            }
+            // Without it everything works as well, as long as the app is
+            // not ended just now.
+            try? makeFolder()
+            try? JSONEncoder().encode(newValue)
+                .write(to: openFile, options: [.atomic, .completeFileProtection])
+        }
     }
 
     private static func makeFolder() throws {

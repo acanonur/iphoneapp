@@ -29,10 +29,39 @@ enum Reminders {
     /// Schedules the notification. Returns false when the user has not allowed
     /// Yaver to send notifications — the follow-up is then only a list entry.
     static func schedule(id: String, text: String, at date: Date) async -> Bool {
-        let center = UNUserNotificationCenter.current()
-        guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else {
-            return false
+        guard await isAllowed() else { return false }
+        return await add(id: id, text: text, at: date)
+    }
+
+    /// Sets the notifications that are missing. A follow-up is kept on the
+    /// server, its notification only on this iPhone: so it is gone once Yaver
+    /// was installed anew, or on a new iPhone, and it was never set if
+    /// notifications were not allowed at that time.
+    static func setMissing(for tasks: [SecretaryTask]) async {
+        // One rings at the beginning of its minute. Whoever taps it then opens
+        // Yaver within that minute, and must not hear it a second time.
+        let coming = tasks.filter { task in
+            task.kind == .followup && task.dueDate.map { $0.timeIntervalSinceNow > 60 } == true
         }
+        guard !coming.isEmpty else { return }
+        let waiting = Set(
+            await UNUserNotificationCenter.current().pendingNotificationRequests().map(\.identifier)
+        )
+        let missing = coming.filter { !waiting.contains(name($0.id)) }
+        guard !missing.isEmpty, await isAllowed() else { return }
+        for task in missing {
+            guard let due = task.dueDate else { continue }
+            _ = await add(id: task.id, text: task.goal, at: due)
+        }
+    }
+
+    /// Asks the user the first time; after that iOS answers by itself.
+    private static func isAllowed() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        return (try? await center.requestAuthorization(options: [.alert, .sound])) == true
+    }
+
+    private static func add(id: String, text: String, at date: Date) async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = Brand.name
         content.body = text
@@ -52,7 +81,7 @@ enum Reminders {
             trigger = UNCalendarNotificationTrigger(dateMatching: moment, repeats: false)
         }
         do {
-            try await center.add(
+            try await UNUserNotificationCenter.current().add(
                 UNNotificationRequest(identifier: name(id), content: content, trigger: trigger)
             )
             return true

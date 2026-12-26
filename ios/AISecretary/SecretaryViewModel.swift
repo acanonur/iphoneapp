@@ -37,27 +37,7 @@ final class SecretaryViewModel {
     /// can still arrive afterwards, and must not bring them back.
     private var deletedTaskIDs: Set<String> = []
 
-    /// A request that went out without anybody knowing whether it arrived.
-    private struct OpenRequest {
-        let request: NewTaskRequest
-        /// The tasks there were before it was sent for the first time.
-        var known: Set<String>
-        let sentAt = Date()
-        /// The same words a day later are a new request.
-        var isRecent: Bool { Date().timeIntervalSince(sentAt) < 24 * 3600 }
-
-        /// Whether this is the task it made on the server: the same kind,
-        /// wording and number, and new since then. (The two clocks may differ.)
-        func made(_ task: SecretaryTask) -> Bool {
-            !known.contains(task.id)
-                && task.kind == request.kind
-                && task.goal.trimmingCharacters(in: .whitespacesAndNewlines)
-                    == request.goal.trimmingCharacters(in: .whitespacesAndNewlines)
-                && task.phoneNumber == request.phoneNumber
-                && (task.createdDate.map { $0 > sentAt.addingTimeInterval(-300) } ?? false)
-        }
-    }
-
+    /// The last request nobody has confirmed yet.
     private var openRequest: OpenRequest?
 
     private static let seenKey = "yaver.seenTasks"
@@ -125,9 +105,23 @@ final class SecretaryViewModel {
 
     /// Every list that comes from the server goes through here.
     private func show(_ fresh: [SecretaryTask]) {
+        if !hasLoaded { settle(with: fresh) }
         tasks = fresh.filter { !deletedTaskIDs.contains($0.id) }
         hasLoaded = true
         listedAt = Date()
+    }
+
+    /// iOS ended the app before the answer to its last request came. If that
+    /// request did arrive, its words are not in the form any more as something
+    /// that is still to be sent.
+    private func settle(with fresh: [SecretaryTask]) {
+        guard openRequest == nil, let open = Drafts.openRequest, fresh.contains(where: open.made)
+        else { return }
+        // The form may have been opened before the list was there.
+        openRequest = open
+        Drafts.openRequest = nil
+        let kind = open.request.kind
+        if let draft = Drafts.load(kind), open.came(from: draft) { Drafts.remove(kind) }
     }
 
     // MARK: - Loading
@@ -145,6 +139,8 @@ final class SecretaryViewModel {
             show(try await api.listTasks())
             errorMessage = nil
             managePolling()
+            let tasks = tasks
+            Task { await Reminders.setMissing(for: tasks) }
         } catch {
             await handle(error)
         }
@@ -199,7 +195,8 @@ final class SecretaryViewModel {
     ) async throws -> SecretaryTask {
         if !server.isConnected { _ = await server.connect() }
         var open = OpenRequest(request: request, known: Set(tasks.map(\.id)))
-        if let doubtful = openRequest, doubtful.request == request, doubtful.isRecent {
+        if let doubtful = openRequest ?? Drafts.openRequest, doubtful.request == request,
+           doubtful.isRecent {
             // This very request went out before, and nobody knows what became
             // of it. Ringing somebody twice is worse than a moment's wait: so
             // look first — and where nobody can look, send nothing.
@@ -207,7 +204,7 @@ final class SecretaryViewModel {
             if let earlier { open.known.insert(earlier.id) }
             if let made = try await taskMade(by: open) { return added(made) }
         }
-        openRequest = open
+        remember(open)
         do {
             return added(try await api.createTask(request))
         } catch where error is CancellationError || (error as? APIError)?.leavesOpen == true {
@@ -217,9 +214,15 @@ final class SecretaryViewModel {
             guard let made = try? await taskMade(by: open) else { throw error }
             return added(made)
         } catch {
-            openRequest = nil
+            remember(nil)
             throw error
         }
+    }
+
+    /// Written down as well: iOS may end the app before the answer comes.
+    private func remember(_ open: OpenRequest?) {
+        openRequest = open
+        Drafts.openRequest = open
     }
 
     /// The task a request made on the server, if it made one. Throws where the
@@ -231,7 +234,7 @@ final class SecretaryViewModel {
     }
 
     private func added(_ task: SecretaryTask) -> SecretaryTask {
-        openRequest = nil
+        remember(nil)
         tasks.removeAll { $0.id == task.id }
         tasks.insert(task, at: 0)
         managePolling()

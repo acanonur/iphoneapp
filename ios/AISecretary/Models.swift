@@ -334,6 +334,8 @@ struct SecretaryTask: Decodable, Identifiable, Equatable {
     let result: String?
     let todo: String?
     let todoWhen: String?
+    /// The moment a follow-up is due.
+    var dueAt: String?
     let outcome: CallOutcome?
     let durationSeconds: Int?
     let error: String?
@@ -344,6 +346,8 @@ struct SecretaryTask: Decodable, Identifiable, Equatable {
     var createdDate: Date? { ISO8601DateFormatter.date(fromServer: createdAt) }
 
     var updatedDate: Date? { ISO8601DateFormatter.date(fromServer: updatedAt) }
+
+    var dueDate: Date? { dueAt.flatMap(ISO8601DateFormatter.date(fromServer:)) }
 
     /// A call that has just ended, whose report is still being written. The
     /// call is over before the report exists, so the app must keep asking.
@@ -430,7 +434,7 @@ extension SecretaryTask {
     private enum CodingKeys: String, CodingKey {
         case id, kind, goal, phoneNumber, language, summaryLanguage, userName, status
         case direction, simulated, documentText, lines, transcript, summary, summarySource, result
-        case todo, todoWhen, outcome, durationSeconds, error, errorCode, createdAt, updatedAt
+        case todo, todoWhen, dueAt, outcome, durationSeconds, error, errorCode, createdAt, updatedAt
     }
 
     /// Decoded field by field, so a server that is older (fewer fields) or
@@ -455,6 +459,7 @@ extension SecretaryTask {
         result = try values.decodeIfPresent(String.self, forKey: .result)
         todo = try values.decodeIfPresent(String.self, forKey: .todo)
         todoWhen = try values.decodeIfPresent(String.self, forKey: .todoWhen)
+        dueAt = try values.decodeIfPresent(String.self, forKey: .dueAt)
         outcome = try values.decodeIfPresent(CallOutcome.self, forKey: .outcome)
         durationSeconds = try values.decodeIfPresent(Int.self, forKey: .durationSeconds)
         error = try values.decodeIfPresent(String.self, forKey: .error)
