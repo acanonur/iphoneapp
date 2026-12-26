@@ -321,10 +321,11 @@ const LETTERS_ADVICE =
 
 /** The same where it is known what is wrong with the account. */
 const CLAUDE_TROUBLE: Record<ClaudeTrouble, string> = {
-  key: 'Claude does not accept the key in ANTHROPIC_API_KEY. Copy it again, or create a new one: platform.claude.com → API keys.',
+  key: 'Claude does not accept the key in ANTHROPIC_API_KEY. Create a new one and enter it there: platform.claude.com → API keys (Expires: Never; Scope: a workspace, not Organization).',
   credit:
     'Claude does not answer any more: the credit is used up, or a limit for the month is reached. See platform.claude.com → Billing, and → Spend limits. This goes away with the next letter or call that works.',
-  model: 'Claude does not know the model named in ANTHROPIC_MODEL or ANTHROPIC_LIVE_MODEL. Take that line out of the settings.',
+  model:
+    'Claude does not know the model this server asks for. Is there a line ANTHROPIC_MODEL or ANTHROPIC_LIVE_MODEL in the settings? Take it out. If there is none, that model has been retired, and this server needs its new version.',
 };
 
 export interface App {
@@ -445,17 +446,33 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     ? (config.apiKey ?? store.settingOrCreate('access_key', () => randomBytes(18).toString('base64url')))
     : null;
 
-  /** What is wrong with the account at Claude, as far as anybody has noticed. */
-  let claudeTrouble: ClaudeTrouble | null = null;
-  function noteClaudeAccount(trouble: ClaudeTrouble | null): void {
-    if (trouble && trouble !== claudeTrouble) announce(`! ${CLAUDE_TROUBLE[trouble]}`);
-    claudeTrouble = trouble;
-  }
+  /** What is wrong with the account at Claude; undefined until Claude has answered once. */
+  let accountTrouble: ClaudeTrouble | null | undefined;
+  /**
+   * Models Claude does not know. Two are at work, one for letters and one for
+   * calls: that the one answers says nothing about the other.
+   */
+  const unknownModels = new Set<string>();
+  /** A letter that was begun before the trouble, and still came, says nothing about now. */
+  let troubleSince = 0;
+  const claudeTrouble = () => accountTrouble || (unknownModels.size > 0 ? 'model' : accountTrouble);
+  const noteClaudeAccount =
+    (model: string) =>
+    (trouble: ClaudeTrouble | null, asked: number): void => {
+      if (trouble) troubleSince = Date.now();
+      else if (asked < troubleSince) return;
+      const before = claudeTrouble();
+      if (trouble === 'model') unknownModels.add(model);
+      else accountTrouble = trouble;
+      if (trouble === null) unknownModels.delete(model);
+      const now = claudeTrouble();
+      if (now && now !== before) announce(`! ${CLAUDE_TROUBLE[now]}`);
+    };
   const claude: ClaudeSettings | null = config.anthropicApiKey
     ? {
         apiKey: config.anthropicApiKey,
         model: config.anthropicModel,
-        onAccount: noteClaudeAccount,
+        onAccount: noteClaudeAccount(config.anthropicModel),
         ...(options.claudeFetch ? { fetch: options.claudeFetch } : {}),
       }
     : null;
@@ -553,7 +570,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         // Without a key no call is placed at all (`phone`, below).
         apiKey: config.anthropicApiKey ?? '',
         model: config.anthropicLiveModel,
-        onAccount: noteClaudeAccount,
+        onAccount: noteClaudeAccount(config.anthropicLiveModel),
         ...(options.claudeFetch ? { fetch: options.claudeFetch } : {}),
       },
       baseUrl: () => engine.publicBaseUrl,
@@ -816,6 +833,12 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
   const DEVICES_ROUTE = '/api/devices';
   fastify.decorateRequest('owner', '');
 
+  // A server taken off its disk knows nobody any more. A phone that is told so
+  // throws its key away and starts as somebody new, for good: also after the
+  // disk is back. So it hears "not now" until there is one.
+  const dataLasts = diskAdvice(config) === null;
+  const NO_DATA: Refusal = { status: 503, code: 'internal', error: 'This server is without its data right now' };
+
   // Every /api route needs the access key (when one is required) and a device.
   //
   // Which routes those are is decided by the route that matched, never by the
@@ -834,7 +857,9 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       // Also somebody who has been shut out has the right to have it all deleted.
       const deletes = request.method === 'DELETE' && route === '/api/me';
       const account = allowance.recognise(key, { evenIfBlocked: deletes });
-      if (isRefusal(account)) return refuse(reply, account);
+      if (isRefusal(account)) {
+        return refuse(reply, account.code === 'key_invalid' && !dataLasts ? NO_DATA : account);
+      }
       request.owner = account.id;
       return;
     }
@@ -973,11 +998,18 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     const { publisher, hostingCompany, platform } = config.hosted!;
     const hours = config.callingHours;
     const disk = diskAdvice(config);
+    const trouble = claudeTrouble();
     const calls = ((): Omit<StatusItem, 'what'> => {
       if (!service || !phone) {
         return {
           ok: null,
           say: 'Simulated: no real call is made. For real ones, this server needs the key of a phone service.',
+        };
+      }
+      if (phone.ready && config.maxCallsPerDay === 0) {
+        return {
+          ok: false,
+          say: 'No real call is placed: MAX_CALLS_PER_DAY is 0. Take that line out of the settings, or write 20.',
         };
       }
       if (phone.ready) {
@@ -1003,10 +1035,13 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       claude
         ? {
             what: 'Claude',
-            ok: claudeTrouble === null,
-            say: claudeTrouble
-              ? CLAUDE_TROUBLE[claudeTrouble]
-              : 'Writes letters and reports, and reads each request before a real call.',
+            ok: trouble === undefined ? null : trouble === null,
+            say:
+              trouble === undefined
+                ? 'Has not answered yet. Have a letter written in the app: if this stays here even then, the log says why.'
+                : trouble
+                  ? CLAUDE_TROUBLE[trouble]
+                  : 'Writes letters and reports, and reads each request before a real call.',
           }
         : {
             what: 'Claude',
@@ -1449,6 +1484,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         providerCallId,
         ...(fresh?.status === 'queued' && !task.simulated && !hungUp ? { status: 'dialing' } : {}),
       });
+      if (updated && fresh?.status === 'queued' && updated.status === 'dialing') tellProgress(updated);
       // Hung up while the call was still being placed: there was nothing to
       // end then. There is now — and it must not ring on unwatched.
       if (hungUp && updated && CallEngine.isActive(updated)) {
@@ -1490,7 +1526,8 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
           engine.finishCancelled(task.id);
         } else if (now.status === 'queued') {
           // It is the call that was asked for: follow it.
-          store.update(task.id, { status: 'dialing' });
+          const dialling = store.update(task.id, { status: 'dialing' });
+          if (dialling) tellProgress(dialling);
         }
         return reply.code(201).send(store.get(task.id) ?? now);
       }
@@ -1857,7 +1894,9 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     phoneState: () => phone,
     async checkClaude() {
       if (!claude) return;
-      await lookAtAccount(claude, [claude.model, ...(relay ? [config.anthropicLiveModel] : [])]);
+      await lookAtAccount(claude);
+      const model = config.anthropicLiveModel;
+      if (relay) await lookAtAccount({ ...claude, model, onAccount: noteClaudeAccount(model) });
     },
     async setUpPhone() {
       if (!phone || (!phone.ready && waitsForSetting(phone.problem))) return phone;

@@ -27,7 +27,8 @@ async function main(): Promise<void> {
   say('With an Anthropic API key, Claude writes the report on each call and works on');
   say('letters, messages and forms. Using the key costs a little per report.');
   say('  1. Open https://platform.claude.com and sign in (or create an account).');
-  say('  2. Open "API keys", create a key and copy it. It starts with "sk-ant-".');
+  say('  2. Open "API keys", create a key (Expires: Never; Scope: a workspace, not');
+  say('     Organization) and copy it. It starts with "sk-ant-".');
   say();
   const key = await ask('Paste the key here and press Enter (or just press Enter to stop): ');
   if (!key) {

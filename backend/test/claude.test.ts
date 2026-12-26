@@ -91,6 +91,22 @@ describe('a question to Claude', () => {
     ],
     ['a model nobody knows', { status: 404, body: { error: { type: 'not_found_error', message: 'model: claude-x' } } }, 'model'],
     ['a request it does not take', { status: 400, body: { error: { type: 'invalid_request_error', message: 'bad' } } }, undefined],
+    ['no permission', { status: 403, body: { error: { type: 'permission_error', message: 'Your API key does not have permission to use the specified resource.' } } }, 'key'],
+    [
+      'a key for the whole organization',
+      { status: 400, body: { error: { type: 'invalid_request_error', message: 'This API key is not scoped to a workspace.' } } },
+      'key',
+    ],
+    [
+      'the cap of the month',
+      { status: 429, body: { error: { type: 'rate_limit_error', message: 'You have reached your API usage limits: your organization has crossed its monthly API usage threshold.' } } },
+      'credit',
+    ],
+    [
+      'too many requests a minute',
+      { status: 429, body: { error: { type: 'rate_limit_error', message: 'This request would exceed your organization’s rate limit of 50 requests per minute.' } } },
+      undefined,
+    ],
     ['a busy moment', { status: 529, body: { error: { type: 'overloaded_error', message: 'Overloaded' } } }, undefined],
     ['an answer', said('{"a":1}'), null],
   ])('tells the owner’s trouble from anybody else’s: %s', async (_name, answer, trouble) => {
@@ -108,12 +124,13 @@ describe('a question to Claude', () => {
       known || !url.endsWith('/second') ? { body: { id: 'm', type: 'model' } } : { status: 404, body: { error: { type: 'not_found_error', message: 'model: second' } } },
     );
     const settings = { apiKey: 'key', model: 'first', fetch: net.fetch, onAccount: (what: ClaudeTrouble | null) => void told.push(what) };
-    await lookAtAccount(settings, ['first', 'second']);
+    await lookAtAccount(settings);
+    await lookAtAccount({ ...settings, model: 'second' });
     known = false;
-    await lookAtAccount(settings, ['first', 'second']);
-    expect(told).toEqual([null, 'model']);
+    await lookAtAccount({ ...settings, model: 'second' });
+    expect(told).toEqual([null, null, 'model']);
     expect(net.requests.map(({ method, url }) => `${method} ${new URL(url).pathname}`)).toEqual([
-      'GET /v1/models/first', 'GET /v1/models/second', 'GET /v1/models/first', 'GET /v1/models/second',
+      'GET /v1/models/first', 'GET /v1/models/second', 'GET /v1/models/second',
     ]);
   });
 

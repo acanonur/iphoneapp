@@ -211,8 +211,20 @@ function secret(value: string | undefined): string | null {
   return !trimmed || /^(-+|none|leer|yok)$/i.test(trimmed) ? null : trimmed;
 }
 
+/**
+ * The key of a service. What came along when it was copied — a line break,
+ * one half of a pair of quotation marks, a character nobody sees — is not part
+ * of it: with it, not even a question could be sent.
+ */
+function serviceKey(value: string | undefined): string | null {
+  return secret(secret(value)?.replace(/[^\w.~+/=-]/g, ''));
+}
+
+/** What stands between the entries of a list. */
+const LIST = /[,;\n]/;
+
 /** "a | b" → ["a", "b"]. */
-function parts(value: string | undefined, separator: string): string[] {
+function parts(value: string | undefined, separator: string | RegExp): string[] {
   return (value ?? '')
     .split(separator)
     .map((part) => part.trim())
@@ -233,15 +245,16 @@ function unquoted(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 /**
  * A number, or the beginning of one, however somebody writes it. Null for
  * "030 …": without its country code a number belongs nowhere, and no country
- * code begins with 0.
+ * code begins with 0. Null as well for more than 15 digits, which no number
+ * has: those are two, with nothing between them.
  */
 function numberIn(written: string): string | null {
   const number = asPrefix(written);
-  return number?.startsWith('+0') ? null : number;
+  return !number || number.startsWith('+0') || number.length > 16 ? null : number;
 }
 
 function numbers(value: string | undefined): string[] {
-  return parts(value, ',')
+  return parts(value, LIST)
     .map(numberIn)
     .filter((number): number is string => number !== null);
 }
@@ -255,26 +268,26 @@ const USER_NUMBER = /^[0-9a-f]{8}$/i;
  */
 function idleEntries(env: NodeJS.ProcessEnv): string[] {
   const idle = (name: string, understood: (entry: string) => boolean) =>
-    parts(env[name], ',').some((entry) => secret(entry) !== null && !understood(entry));
+    parts(env[name], LIST).some((entry) => secret(entry) !== null && !understood(entry));
   return [
     ...['BLOCKED_NUMBER_PREFIXES', 'MAY_CALL_AGAIN', 'FORGET_NUMBERS', 'TEST_NUMBERS', 'TELNYX_FROM_NUMBER', 'TWILIO_FROM_NUMBER']
       .filter((name) => idle(name, (entry) => numberIn(entry) !== null))
       .map(
         (name) =>
-          `${name}: a number there has no country code, so it does nothing. Write +49 for Germany in place of the first 0, for example +493012345678.`,
+          `${name}: a number there cannot be read, so it does nothing. Write +49 for Germany in place of the first 0, and a comma between two numbers, for example +493012345678, +4915112345678.`,
       ),
     ...['BLOCKED_USERS', 'FORGET_USERS']
       .filter((name) => idle(name, (entry) => USER_NUMBER.test(entry)))
       .map(
         (name) =>
-          `${name}: an entry there is no user number, so it does nothing. A user number has eight letters and digits, for example 2e6421c4.`,
+          `${name}: an entry there is no user number, so it does nothing. A user number has eight letters and digits, for example 2e6421c4. Put a comma between two of them.`,
       ),
   ];
 }
 
 /** The countries that may be called. A list that says nothing would refuse every call. */
 function loadCountries(value: string | undefined, otherwise: string): string[] {
-  const written = parts(secret(value) ?? otherwise, ',');
+  const written = parts(secret(value) ?? otherwise, LIST);
   const read = written.map(numberIn);
   if (read.length === 0 || read.includes(null)) {
     throw new Error(
@@ -294,7 +307,7 @@ function loadPublisher(env: NodeJS.ProcessEnv): Publisher | null {
     name,
     address,
     email,
-    more: parts(env.PUBLISHER_MORE, '|'),
+    more: parts(secret(env.PUBLISHER_MORE) ?? '', '|'),
     privacyOfficer: secret(env.PRIVACY_OFFICER),
   };
 }
@@ -359,7 +372,7 @@ function loadHosted(env: NodeJS.ProcessEnv): HostedConfig {
     // Sliplane: https://docs.sliplane.io/services/logging (December 2026).
     logDays: wholeNumber(env, 'LOG_DAYS', 0) || (env.SLIPLANE_DOMAIN ? 14 : null),
     platform: env.SLIPLANE_DOMAIN ? 'Sliplane' : env.RENDER ? 'Render' : null,
-    addressHeader: env.CLIENT_ADDRESS_HEADER?.trim().toLowerCase() || knownAddressHeader(env),
+    addressHeader: secret(env.CLIENT_ADDRESS_HEADER)?.toLowerCase() ?? knownAddressHeader(env),
   };
 }
 
@@ -446,9 +459,9 @@ function chooseProvider(env: NodeJS.ProcessEnv, hosted: boolean): Config['provid
   }
   if (!hosted) return 'mock';
   const withKey: PhoneService[] = [];
-  if (secret(env.RETELL_API_KEY)) withKey.push('retell');
-  if (secret(env.TELNYX_API_KEY)) withKey.push('telnyx');
-  if (secret(env.TWILIO_ACCOUNT_SID) && secret(env.TWILIO_AUTH_TOKEN)) withKey.push('twilio');
+  if (serviceKey(env.RETELL_API_KEY)) withKey.push('retell');
+  if (serviceKey(env.TELNYX_API_KEY)) withKey.push('telnyx');
+  if (serviceKey(env.TWILIO_ACCOUNT_SID) && serviceKey(env.TWILIO_AUTH_TOKEN)) withKey.push('twilio');
   if (withKey.length > 1) {
     throw new Error(
       `There are keys for several phone services (${withKey.join(', ')}). Say which one is to place the calls, for example CALL_PROVIDER=${withKey[0]}`,
@@ -467,7 +480,7 @@ function loadVoices(env: NodeJS.ProcessEnv): Voices {
 
 /** What the services need whose calls are held by Claude, on this server. */
 function checkRelay(env: NodeJS.ProcessEnv, provider: PhoneService, publicBaseUrl: string | null): void {
-  if (!secret(env.ANTHROPIC_API_KEY)) {
+  if (!serviceKey(env.ANTHROPIC_API_KEY)) {
     throw new Error(
       `CALL_PROVIDER=${provider} needs ANTHROPIC_API_KEY: with this phone service, it is Claude who talks on the phone.`,
     );
@@ -482,7 +495,7 @@ function checkRelay(env: NodeJS.ProcessEnv, provider: PhoneService, publicBaseUr
 export function loadConfig(given: NodeJS.ProcessEnv = process.env): Config {
   const env = unquoted(given);
   const hosted = flag(env.HOSTED, false) ? loadHosted(env) : null;
-  const publicBaseUrl = cleanUrl(env.PUBLIC_BASE_URL) ?? (hosted ? hostedAddress(env) : null);
+  const publicBaseUrl = cleanUrl(secret(env.PUBLIC_BASE_URL) ?? undefined) ?? (hosted ? hostedAddress(env) : null);
   if (hosted) checkHosted(env, publicBaseUrl);
 
   const provider = chooseProvider(env, hosted !== null);
@@ -494,12 +507,12 @@ export function loadConfig(given: NodeJS.ProcessEnv = process.env): Config {
 
   let telnyx: TelnyxConfig | null = null;
   if (provider === 'telnyx') {
-    const apiKey = secret(env.TELNYX_API_KEY);
+    const apiKey = serviceKey(env.TELNYX_API_KEY);
     if (!apiKey) throw new Error('CALL_PROVIDER=telnyx needs the key of your Telnyx account in TELNYX_API_KEY');
     telnyx = {
       apiKey,
-      publicKey: secret(env.TELNYX_PUBLIC_KEY) ?? '',
-      connectionId: secret(env.TELNYX_CONNECTION_ID) ?? '',
+      publicKey: serviceKey(env.TELNYX_PUBLIC_KEY) ?? '',
+      connectionId: serviceKey(env.TELNYX_CONNECTION_ID) ?? '',
       fromNumber: numberIn(env.TELNYX_FROM_NUMBER ?? '') ?? '',
       voices: loadVoices(env),
     };
@@ -507,8 +520,8 @@ export function loadConfig(given: NodeJS.ProcessEnv = process.env): Config {
 
   let twilio: TwilioConfig | null = null;
   if (provider === 'twilio') {
-    const accountSid = secret(env.TWILIO_ACCOUNT_SID);
-    const authToken = secret(env.TWILIO_AUTH_TOKEN);
+    const accountSid = serviceKey(env.TWILIO_ACCOUNT_SID);
+    const authToken = serviceKey(env.TWILIO_AUTH_TOKEN);
     if (!accountSid || !authToken) {
       throw new Error('CALL_PROVIDER=twilio needs TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN of your Twilio account');
     }
@@ -522,9 +535,9 @@ export function loadConfig(given: NodeJS.ProcessEnv = process.env): Config {
 
   let retell: RetellConfig | null = null;
   if (provider === 'retell') {
-    const apiKey = secret(env.RETELL_API_KEY);
+    const apiKey = serviceKey(env.RETELL_API_KEY);
     const fromNumber = secret(env.RETELL_FROM_NUMBER) ?? '';
-    const agentId = secret(env.RETELL_AGENT_ID) ?? '';
+    const agentId = serviceKey(env.RETELL_AGENT_ID) ?? '';
     if (hosted && !apiKey) {
       throw new Error(
         'CALL_PROVIDER=retell needs the key of your Retell account in RETELL_API_KEY. Without a key, remove CALL_PROVIDER: calls are then simulated.',
@@ -589,7 +602,7 @@ export function loadConfig(given: NodeJS.ProcessEnv = process.env): Config {
     retell,
     telnyx,
     twilio,
-    anthropicApiKey: secret(env.ANTHROPIC_API_KEY),
+    anthropicApiKey: serviceKey(env.ANTHROPIC_API_KEY),
     anthropicModel: env.ANTHROPIC_MODEL?.trim() || 'claude-opus-5-5',
     anthropicLiveModel: env.ANTHROPIC_LIVE_MODEL?.trim() || 'claude-sonnet-5-5',
     mockPace: positiveNumber(env.MOCK_PACE, 1),

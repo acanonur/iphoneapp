@@ -10,8 +10,8 @@ export type ClaudeTrouble = 'key' | 'credit' | 'model';
 export interface ClaudeSettings {
   apiKey: string;
   model: string;
-  /** Told how the account is, whenever a question has shown it: null when all is well. */
-  onAccount?: (trouble: ClaudeTrouble | null) => void;
+  /** Told how the account is, whenever a question has shown it: null when all is well. And when it was asked. */
+  onAccount?: (trouble: ClaudeTrouble | null, asked: number) => void;
   /** Replaces the network layer in tests. */
   fetch?: typeof fetch;
 }
@@ -73,30 +73,33 @@ interface Response {
 /**
  * Whether it is the account that keeps Claude from answering. Out of credit is
  * told in more than one way: https://platform.claude.com/docs/en/api/errors and
- * https://platform.claude.com/docs/en/api/rate-limits#spend-limits
+ * https://platform.claude.com/docs/en/api/rate-limits#spend-limits. And a key
+ * for a whole organization is of no use here, although it is a real one:
+ * https://platform.claude.com/docs/en/manage-claude/api-keys#select-a-workspace
  */
 function troubleIn(error: unknown): ClaudeTrouble | null {
   if (!(error instanceof Anthropic.APIError)) return null;
-  if (error.status === 401 || error.status === 403) return 'key';
+  if (error.status === 401 || error.status === 403 || /not scoped to a workspace/i.test(error.message)) return 'key';
   if (error.status === 404) return 'model';
   if (error.status === 402 || /credit balance|API usage limits/i.test(error.message)) return 'credit';
   return null;
 }
 
 /**
- * Asks for the names of the models, which costs nothing: a key with a typing
+ * Asks for the name of the model, which costs nothing: a key with a typing
  * mistake shows at the start, and not only when somebody waits for a letter.
  */
-export async function lookAtAccount(settings: ClaudeSettings, models: string[]): Promise<void> {
+export async function lookAtAccount(settings: ClaudeSettings): Promise<void> {
   const client = new Anthropic({
     apiKey: settings.apiKey,
     timeout: 20_000,
     maxRetries: 2,
     ...(settings.fetch ? { fetch: settings.fetch } : {}),
   });
+  const asked = Date.now();
   try {
-    for (const model of models) await client.models.retrieve(model);
-    settings.onAccount?.(null);
+    await client.models.retrieve(settings.model);
+    settings.onAccount?.(null, asked);
   } catch (error) {
     noteTrouble(settings, error);
   }
@@ -105,7 +108,7 @@ export async function lookAtAccount(settings: ClaudeSettings, models: string[]):
 /** Passes on what an error says about the account, if it says anything. */
 export function noteTrouble(settings: ClaudeSettings, error: unknown): void {
   const trouble = troubleIn(error);
-  if (trouble) settings.onAccount?.(trouble);
+  if (trouble) settings.onAccount?.(trouble, Date.now());
 }
 
 /** The JSON the model wrote: the last text block of the answer. */
@@ -140,6 +143,7 @@ export async function questionForJson(
     maxRetries: request.maxRetries ?? 2,
     ...(settings.fetch ? { fetch: settings.fetch } : {}),
   });
+  const asked = Date.now();
   const enough = new AbortController();
   const timer = request.atMostMs ? setTimeout(() => enough.abort(), request.atMostMs) : undefined;
   const { signal } = enough;
@@ -188,7 +192,7 @@ export async function questionForJson(
       response = await plain();
     }
 
-    settings.onAccount?.(null);
+    settings.onAccount?.(null, asked);
     const { input_tokens: read = 0, output_tokens: written = 0 } = response.usage ?? {};
     const tokens = written + Math.ceil(read / 5);
     if (response.stop_reason === 'refusal') {

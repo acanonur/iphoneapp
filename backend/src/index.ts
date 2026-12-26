@@ -119,7 +119,9 @@ function startForEverybody(app: App, config: Config, cleanups: Array<() => void>
         : '  Letters and reports:  off (no ANTHROPIC_API_KEY)',
       `  Each user, a month:   ${hosted.callsPerUser} calls and ${hosted.lettersPerUser} letters`,
       `  Everybody, a month:   ${hosted.minutesPerMonth} minutes of calls and ${hosted.lettersPerMonth} letters` +
-        (config.maxCallsPerDay > 0 ? `, at most ${config.maxCallsPerDay} calls a day` : ''),
+        (config.maxCallsPerDay > 0
+          ? `, at most ${config.maxCallsPerDay} calls a day`
+          : ', no real call at all (MAX_CALLS_PER_DAY is 0)'),
       `  Used this month:      ${used.minutes} minutes and ${used.letters} letters`,
       `  Users so far:         ${used.users}`,
       `  Kept for:             ${hosted.keepDays} days, then tasks are deleted`,

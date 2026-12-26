@@ -134,13 +134,15 @@ describe.each([
 ])('a call through %s', (_name, company) => {
   it('is placed, held and written down, and then there is a report', async () => {
     const phone = company();
-    const { app: built, claude, order, task, report, pickUp, over } = await ready(phone, [
+    const { app: built, claude, order, task, report, pickUp, over, said } = await ready(phone, [
       'Ich möchte einen Termin zur Kontrolle vereinbaren, gern nächste Woche am Vormittag.',
       'Dienstag um halb elf passt sehr gut.',
       '[end] Dienstag um halb elf also. Vielen Dank. Auf Wiederhören!',
     ]);
     const { id, status } = await order();
     expect(status).toBe('dialing');
+    // The window says that a phone is ringing, and not only that it is over.
+    expect(said.filter((line) => line.includes(NUMBER))).toEqual([`Calling ${NUMBER}`]);
     const dialled = phone.dialled();
     expect(dialled).toMatchObject({ to: NUMBER, taskId: id });
     expect(dialled.relayUrl).toMatch(/^wss:\/\/yaver\.example\.com\/relay\/[\w-]{43}$/);
@@ -175,6 +177,7 @@ describe.each([
     await until(() => line.heard.at(-1)?.type === 'end');
     await until(() => phone.hangUps().includes(phone.callId()));
     expect((await report('completed')).statusCode).toBe(204);
+    expect(said.filter((line) => line.startsWith('Calling'))).toHaveLength(1);
     // The report, in the language the user reads.
     const written = await until(() => (task(id).summarySource === 'claude' ? task(id) : null));
     expect(written).toMatchObject({ outcome: 'achieved', todoWhen: 'Tuesday, 10:30', status: 'completed' });

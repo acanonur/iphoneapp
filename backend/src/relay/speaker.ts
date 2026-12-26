@@ -60,11 +60,12 @@ export class ClaudeSpeaker implements Speaker {
   }
 
   async *answer(turns: readonly Turn[], signal: AbortSignal): AsyncGenerator<string> {
+    const asked = Date.now();
     const stream = await this.open(messagesFrom(turns), signal).catch((error: unknown) => {
       noteTrouble(this.settings, error);
       throw error;
     });
-    this.settings.onAccount?.(null);
+    this.settings.onAccount?.(null, asked);
     for await (const event of stream) {
       if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
         yield event.delta.text;

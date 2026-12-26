@@ -100,8 +100,14 @@ export function refusalFor(
 }
 
 /**
+ * Behind these country codes, the 0 a number begins with at home is not
+ * dialled. (Not everywhere: Italy keeps it.) The app has the same list.
+ */
+const ZERO_AT_HOME = /^(49|90|44|43|41|31|33|32)0(?=\d)/;
+
+/**
  * "+49180" from what an owner may type: "49180", "0049180", " +49 180 ",
- * "+49 (0) 180". Null for something that is no prefix at all.
+ * "+49 (0) 180", "+49 0180". Null for something that is no prefix at all.
  */
 export function asPrefix(entry: string): string | null {
   const digits = entry
@@ -110,6 +116,7 @@ export function asPrefix(entry: string): string | null {
     .replace(/[^\d+]/g, '')
     // "00" is how "+" is dialled; "+00" is both at once.
     .replace(/^\+?00/, '+')
-    .replace(/^\++/, '');
+    .replace(/^\++/, '')
+    .replace(ZERO_AT_HOME, '$1');
   return /^\d+$/.test(digits) ? `+${digits}` : null;
 }

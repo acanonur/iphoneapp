@@ -97,6 +97,18 @@ const finished = (built: App, id: string) =>
   });
 
 describe('the settings of a shared server', () => {
+  it('take a dash for nothing, also where nobody has to write anything', () => {
+    const nothing = loadConfig({
+      ...HOSTED_ENV,
+      PUBLIC_BASE_URL: '-',
+      SLIPLANE_DOMAIN: 'yaver-ab12.sliplane.app',
+      PUBLISHER_MORE: '-',
+      CLIENT_ADDRESS_HEADER: ' - ',
+    });
+    expect(nothing.publicBaseUrl).toBe('https://yaver-ab12.sliplane.app');
+    expect(nothing.hosted).toMatchObject({ addressHeader: 'x-forwarded-for', publisher: { more: [] } });
+  });
+
   it('insists on an encrypted address the app can rely on', () => {
     expect(() => loadConfig({ HOSTED: 'true' })).toThrow(/https:\/\//);
     expect(() => loadConfig({ HOSTED: 'true', PUBLIC_BASE_URL: 'http://yaver.example.com' })).toThrow(/https:\/\//);
@@ -1295,9 +1307,14 @@ describe('the page that tells the owner what is missing', () => {
     const claudeFetch: typeof fetch = (...request) => claude.fetch(...request);
     const { app: built, said } = hosted({ ANTHROPIC_API_KEY: 'sk-ant-wrong' }, { claudeFetch });
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Nobody has asked yet, so nobody knows.
+    expect(await look(built)).toContain('Has not answered yet.');
+    expect(await look(built)).not.toContain('Writes letters and reports');
     await built.checkClaude();
     expect(await look(built)).toContain('Claude does not accept the key in ANTHROPIC_API_KEY.');
     expect(await look(built)).not.toContain('sk-ant-wrong');
+    // Said once, however often it is noticed.
+    await built.checkClaude();
     expect(said.filter((line) => line.startsWith('! Claude does not accept'))).toHaveLength(1);
 
     // Some day later, with the right key: a letter that could not be paid for …
@@ -1316,11 +1333,72 @@ describe('the page that tells the owner what is missing', () => {
     expect(await look(built)).toContain('Writes letters and reports');
   });
 
+  it('does not take an answer to an older question for news', async () => {
+    // The credit runs out while Claude is still busy with a letter that was paid for.
+    let release = (): void => {};
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    let asked = 0;
+    const claude = fakeClaude(() => LETTER);
+    const claudeFetch: typeof fetch = async (...request) => {
+      asked += 1;
+      if (asked === 2) return Response.json({ type: 'error', error: { type: 'billing_error', message: 'no' } }, { status: 402 });
+      if (asked === 1) await waiting;
+      return claude.fetch(...request);
+    };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app: built } = hosted({ ANTHROPIC_API_KEY: 'sk-ant-test' }, { claudeFetch });
+    const phone = await newPhone(built);
+    const write = async () => (await phone.letter()).json().id as string;
+    const over = (id: string, how: string) => until(() => built.store.get(id)?.status === how);
+    const long = await write();
+    await until(() => asked === 1);
+    await pause(5);
+    await over(await write(), 'failed');
+    release();
+    await over(long, 'completed');
+    expect(await look(built)).toContain('the credit is used up');
+    // The next one that comes is news.
+    await pause(5);
+    await over(await write(), 'completed');
+    expect(await look(built)).toContain('Writes letters and reports');
+  });
+
+  it('does not forget that one model is missing because the other one answers', async () => {
+    const claude = fakeClaude(() => LETTER);
+    let isKnown = false;
+    const claudeFetch: typeof fetch = async (...request) =>
+      !isKnown && String(request[0]).endsWith('/v1/models/claude-made-up')
+        ? Response.json({ type: 'error', error: { type: 'not_found_error', message: 'model' } }, { status: 404 })
+        : claude.fetch(...request);
+    const { app: built } = hosted(
+      { TELNYX_API_KEY: 'KEY_test', ANTHROPIC_API_KEY: 'sk-ant-test', ANTHROPIC_LIVE_MODEL: 'claude-made-up' },
+      { claudeFetch },
+    );
+    await built.checkClaude();
+    expect(await look(built)).toContain('Claude does not know the model this server asks for.');
+    const phone = await newPhone(built);
+    const { id } = (await phone.letter()).json();
+    await until(() => built.store.get(id)?.status === 'completed');
+    expect(await look(built)).toContain('Claude does not know the model this server asks for.');
+    // Until that model itself has answered.
+    isKnown = true;
+    await built.checkClaude();
+    expect(await look(built)).toContain('Writes letters and reports');
+  });
+
+  it('says so when it is the owner who has stopped all real calls', async () => {
+    const { app: built } = await realServer({ env: { MAX_CALLS_PER_DAY: '0' } });
+    await built.setUpPhone();
+    expect(await look(built)).toContain('No real call is placed: MAX_CALLS_PER_DAY is 0.');
+    expect(await look(built)).not.toContain('Real calls through');
+    expect((await (await newPhone(built)).call()).json().code).toBe('service_limit');
+  });
+
   it('names a setting that does nothing', async () => {
     const { app: built, said } = hosted({ BLOCKED_NUMBER_PREFIXES: '0171 7654321' });
     await built.fastify.ready();
     const body = await look(built);
-    expect(body).toContain('BLOCKED_NUMBER_PREFIXES: a number there has no country code');
+    expect(body).toContain('BLOCKED_NUMBER_PREFIXES: a number there cannot be read');
     expect(body).not.toContain('7654321');
     expect(said.join('\n')).toContain('! BLOCKED_NUMBER_PREFIXES');
   });
@@ -1349,6 +1427,36 @@ describe('the page that tells the owner what is missing', () => {
     const body = await look(built);
     expect(body).toContain('One thing is missing');
     expect(body).toContain('No real calls yet');
+  });
+
+  it('does not send its users away while it is without its disk', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'yaver-disk-'));
+    // Only where /tmp is on the same disk as everything else can this be seen.
+    const lasting = statSync(folder).dev !== statSync('/').dev;
+    const start = (disk: string, env: NodeJS.ProcessEnv = {}) =>
+      hosted({ SLIPLANE_DOMAIN: 'yaver.sliplane.app', DB_PATH: join(folder, `${disk}.db`), ...env }).app;
+    const stop = async () => {
+      await app!.fastify.close();
+      app = null;
+    };
+    try {
+      const phone = await newPhone(start('old'));
+      const enter = async (built: App) => (await built.fastify.inject({ url: '/api/session', headers: phone.headers })).statusCode;
+      expect(await enter(app!)).toBe(200);
+      await stop();
+      // Taken off its disk: "unknown key" would make a new user of the iPhone, for good.
+      expect(await enter(start('empty'))).toBe(lasting ? 401 : 503);
+      // Whoever is new is let in all the same.
+      expect((await (await newPhone(app!)).send('GET', '/api/session')).statusCode).toBe(200);
+      await stop();
+      expect(await enter(start('old'))).toBe(200);
+      await stop();
+      // Where nobody can tell, a key is what it is: known or unknown.
+      expect(await enter(start('other', { SLIPLANE_DOMAIN: '' }))).toBe(401);
+      await stop();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('warns while the data is not on a lasting disk', async () => {

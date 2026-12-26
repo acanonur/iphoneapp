@@ -85,6 +85,22 @@ describe('where and when calls go', () => {
     expect(config.idleEntries).toEqual([]);
   });
 
+  it('reads them however they were written down', () => {
+    const forget = (written: string) => {
+      const { forgetNumbers, idleEntries } = loadConfig({ FORGET_NUMBERS: written });
+      return idleEntries.length > 0 ? idleEntries : forgetNumbers;
+    };
+    // The 0 that is dialled at home only; Italy keeps it.
+    expect(forget('+49 030 7654321, 0090 0212 7654321, +39 06 7654321')).toEqual(['+49307654321', '+902127654321', '+39067654321']);
+    expect(forget('+49 30 7654321; +49 30 7654322\n+49 30 7654323')).toEqual(['+49307654321', '+49307654322', '+49307654323']);
+    // Two with nothing between them are not one.
+    for (const two of ['+49 30 7654321 +49 30 7654322', '49 30 7654321 49 30 7654322']) {
+      expect(forget(two), two).toEqual([expect.stringMatching(/^FORGET_NUMBERS: a number there cannot be read.*a comma between/)]);
+    }
+    // A prefix does not grow to a whole country.
+    expect(loadConfig({ BLOCKED_NUMBER_PREFIXES: '+490' }).alwaysBlockedPrefixes).toEqual(['+490']);
+  });
+
   it('says of which entries nothing comes, instead of letting the owner believe in them', () => {
     const config = loadConfig({
       ...HOSTED,
@@ -129,6 +145,21 @@ describe('where and when calls go', () => {
     expect(config.publicBaseUrl).toBe('https://yaver.example.com');
     // These belong to the name.
     expect(config.hosted?.hostingCompany).toBe('"Beispiel" GmbH');
+  });
+
+  it('does without what else came along when a key was copied', () => {
+    const config = loadConfig({
+      ...HOSTED,
+      ANTHROPIC_API_KEY: '"sk-ant-api03-a_b-C\n',
+      TELNYX_API_KEY: '\u200bKEY01_ab\u00a0',
+      TELNYX_PUBLIC_KEY: 'aB+/9=\ufeff',
+      TELNYX_CONNECTION_ID: '\u201c1234567890',
+    });
+    expect(config.anthropicApiKey).toBe('sk-ant-api03-a_b-C');
+    expect(config.telnyx).toMatchObject({ apiKey: 'KEY01_ab', publicKey: 'aB+/9=', connectionId: '1234567890' });
+    // And a dash is still none.
+    expect(loadConfig({ ...HOSTED, ANTHROPIC_API_KEY: ' \u2013 ' }).anthropicApiKey).toBeNull();
+    expect(loadConfig({ ...HOSTED, ANTHROPIC_API_KEY: '-\n' }).anthropicApiKey).toBeNull();
   });
 });
 

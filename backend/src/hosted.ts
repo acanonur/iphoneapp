@@ -86,7 +86,7 @@ export function diskAdvice(config: Config): string | null {
     Sliplane: `In Sliplane, open this service → Volumes → Attach a volume, mount path ${folder}.`,
     Render: `In Render, open this service → Disks → Add disk, mount path ${folder}.`,
   }[platform];
-  return `${folder} is not a lasting disk: everything is lost at the next restart. ${how}`;
+  return `${folder} is not a lasting disk: everything is lost at the next restart, and an iPhone that was here before then cannot get in. ${how}`;
 }
 
 // MARK: - Keys

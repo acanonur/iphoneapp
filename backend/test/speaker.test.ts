@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ClaudeTrouble } from '../src/claude.js';
 import { Declined, type Turn } from '../src/relay/conversation.js';
 import { ClaudeSpeaker } from '../src/relay/speaker.js';
 import { streamed } from './phone.js';
@@ -15,6 +16,7 @@ const TURNS: Turn[] = [
 function speaker(model: string, answers: Array<Response | Error>) {
   const asked: any[] = [];
   const signals: AbortSignal[] = [];
+  const told: Array<ClaudeTrouble | null> = [];
   const fetchImpl = async (...args: Parameters<typeof fetch>): Promise<Response> => {
     asked.push(JSON.parse(String(args[1]?.body)));
     if (args[1]?.signal) signals.push(args[1].signal);
@@ -23,13 +25,14 @@ function speaker(model: string, answers: Array<Response | Error>) {
     return next;
   };
   const claude = new ClaudeSpeaker(
-    { apiKey: 'key', model, fetch: fetchImpl as typeof fetch },
+    { apiKey: 'key', model, fetch: fetchImpl as typeof fetch, onAccount: (what) => void told.push(what) },
     'the rules',
     'the task',
   );
   return {
     asked,
     signals,
+    told,
     async answer(signal = new AbortController().signal): Promise<string> {
       let text = '';
       for await (const piece of claude.answer(TURNS, signal)) text += piece;
@@ -45,6 +48,14 @@ const failure = (status: number, type: string, message = 'no') =>
   });
 
 describe('how Claude is asked while somebody is waiting', () => {
+  it('passes on how the account is, as with a letter', async () => {
+    const { answer, told } = speaker('claude-sonnet-5-5', [failure(401, 'authentication_error'), streamed('Guten Tag.')]);
+    await expect(answer()).rejects.toThrow();
+    expect(told).toEqual(['key']);
+    await answer();
+    expect(told).toEqual(['key', null]);
+  });
+
   it('streams, reads the rules once, and hears both sides in turn', async () => {
     const { asked, answer } = speaker('claude-sonnet-5-5', [streamed('Ich rufe wegen eines Termins an.')]);
     expect(await answer()).toBe('Ich rufe wegen eines Termins an.');
