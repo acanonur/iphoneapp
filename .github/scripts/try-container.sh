@@ -18,14 +18,14 @@ echo 'SLIPLANE_DOMAIN=yaver.sliplane.app' >> "$settings"
 # shellcheck disable=SC2086 — several options in one variable
 docker build --quiet ${BUILD_OPTIONS:--f backend/Dockerfile} -t yaver-try backend
 
-start() {
+start() { # the options of its volume, if it is to have one
   docker run -d --name yaver-try --memory 512m -p 127.0.0.1:18787:8787 \
-    -v yaver-try:/data --env-file "$settings" yaver-try >/dev/null
+    --env-file "$settings" "$@" yaver-try >/dev/null
   for _ in $(seq 60); do curl -sf "$at/health" >/dev/null && return; sleep 0.5; done
   fail "the server does not answer"
 }
 
-start
+start -v yaver-try:/data
 page=$(curl -sf "$at/status")
 grep -q 'Yaver is running' <<<"$page" || fail "the status page does not say that Yaver is running"
 grep -q 'survives a restart' <<<"$page" || fail "the volume is not recognised"
@@ -44,7 +44,18 @@ code=$(docker inspect yaver-try --format '{{.State.ExitCode}}')
 [ "$code" = 0 ] || fail "the server does not end by itself when it is stopped (exit code $code)"
 
 docker rm yaver-try >/dev/null
-start
+start -v yaver-try:/data
 curl -sf -H "authorization: Bearer $key" "$at/api/tasks" | grep -q 'Ask again about the heating' ||
   fail "the task is gone after a new version was put in place"
-echo "The server starts, works, stops and starts again as the guide says."
+
+# While a backup is restored, the server has no volume for a moment. An iPhone
+# that heard "unknown key" would start as a new user, and not find its list again.
+docker rm -f yaver-try >/dev/null
+start
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $key" "$at/api/tasks")
+[ "$code" = 503 ] || fail "without its volume, the server sends its users away (it says $code)"
+docker rm -f yaver-try >/dev/null
+start -v yaver-try:/data
+curl -sf -H "authorization: Bearer $key" "$at/api/tasks" | grep -q 'Ask again about the heating' ||
+  fail "the task is gone after the volume was put back"
+echo "The server starts, works, stops, starts again and gets its data back as the guide says."

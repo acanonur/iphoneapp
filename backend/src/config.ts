@@ -274,13 +274,16 @@ function idleEntries(env: NodeJS.ProcessEnv): string[] {
       .filter((name) => idle(name, (entry) => numberIn(entry) !== null))
       .map(
         (name) =>
-          `${name}: a number there cannot be read, so it does nothing. Write +49 for Germany in place of the first 0, and a comma between two numbers, for example +493012345678, +4915112345678.`,
+          `${name}: a number there cannot be read, so it does nothing. Write +49 for Germany in place of the first 0, for example +493012345678.${
+            // The server calls from one number only.
+            name.endsWith('_FROM_NUMBER') ? '' : ' Several numbers: with commas between them.'
+          }`,
       ),
     ...['BLOCKED_USERS', 'FORGET_USERS']
       .filter((name) => idle(name, (entry) => USER_NUMBER.test(entry)))
       .map(
         (name) =>
-          `${name}: an entry there is no user number, so it does nothing. A user number has eight letters and digits, for example 2e6421c4. Put a comma between two of them.`,
+          `${name}: an entry there is no user number, so it does nothing. A user number has eight letters and digits, for example 2e6421c4. Several: with commas between them.`,
       ),
   ];
 }
@@ -351,7 +354,7 @@ function wholeNumber(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
 
 /** The short numbers users go by in the log, as an owner may type them. */
 function userNumbers(value: string | undefined): string[] {
-  return parts(value, ',')
+  return parts(value, LIST)
     .filter((entry) => USER_NUMBER.test(entry))
     .map((entry) => entry.toLowerCase());
 }

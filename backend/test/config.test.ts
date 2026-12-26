@@ -95,10 +95,19 @@ describe('where and when calls go', () => {
     expect(forget('+49 30 7654321; +49 30 7654322\n+49 30 7654323')).toEqual(['+49307654321', '+49307654322', '+49307654323']);
     // Two with nothing between them are not one.
     for (const two of ['+49 30 7654321 +49 30 7654322', '49 30 7654321 49 30 7654322']) {
-      expect(forget(two), two).toEqual([expect.stringMatching(/^FORGET_NUMBERS: a number there cannot be read.*a comma between/)]);
+      expect(forget(two), two).toEqual([expect.stringMatching(/^FORGET_NUMBERS: a number there cannot be read.*with commas between/)]);
     }
     // A prefix does not grow to a whole country.
     expect(loadConfig({ BLOCKED_NUMBER_PREFIXES: '+490' }).alwaysBlockedPrefixes).toEqual(['+490']);
+  });
+
+  it('takes users and countries apart in the same way', () => {
+    const users = '2e6421c4; 0F0F0F0F\n1a2b3c4d';
+    const config = loadConfig({ ...HOSTED, BLOCKED_USERS: users, FORGET_USERS: users, ALLOWED_COUNTRY_PREFIXES: '+49;+90' });
+    const read = ['2e6421c4', '0f0f0f0f', '1a2b3c4d'];
+    expect(config.hosted).toMatchObject({ blockedUsers: read, forgetUsers: read });
+    expect(config.allowedCountryPrefixes).toEqual(['+49', '+90']);
+    expect(config.idleEntries).toEqual([]);
   });
 
   it('says of which entries nothing comes, instead of letting the owner believe in them', () => {
@@ -121,6 +130,25 @@ describe('where and when calls go', () => {
     ]);
     // They are read on a page that everybody can open.
     expect(config.idleEntries.join()).not.toMatch(/7654321|7654322|2e6421c\b/);
+  });
+
+  it.each([
+    'BLOCKED_NUMBER_PREFIXES',
+    'MAY_CALL_AGAIN',
+    'FORGET_NUMBERS',
+    'TEST_NUMBERS',
+    'TELNYX_FROM_NUMBER',
+    'TWILIO_FROM_NUMBER',
+    'BLOCKED_USERS',
+    'FORGET_USERS',
+  ])('looks at what stands in %s', (name) => {
+    expect(loadConfig({ [name]: '0171 1234567' }).idleEntries).toEqual([expect.stringMatching(new RegExp(`^${name}: `))]);
+  });
+
+  it('speaks of several numbers only where there can be several', () => {
+    const advice = (name: string) => loadConfig({ [name]: '0171 1234567' }).idleEntries.join();
+    expect(advice('FORGET_NUMBERS')).toContain('Several numbers');
+    expect(advice('TELNYX_FROM_NUMBER')).not.toContain('Several');
   });
 
   it('takes countries with and without "+", and refuses a list that says nothing', () => {

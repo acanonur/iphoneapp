@@ -739,6 +739,22 @@ describe('Claude on the phone', () => {
     ]);
   });
 
+  it('is where a missing model is noticed, too, and the owner hears of it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const gone = () =>
+      new Response(JSON.stringify({ type: 'error', error: { type: 'not_found_error', message: 'model: claude-gone' } }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      });
+    const { order, pickUp, said } = await ready(telnyx(), [gone(), gone(), gone()], {
+      env: { ANTHROPIC_LIVE_MODEL: 'claude-gone' },
+    });
+    await order();
+    const line = await pickUp();
+    line.says('Hallo?');
+    await until(() => said.some((entry) => entry.startsWith('! Claude does not know the model')));
+  });
+
   it('ends the call politely when Claude does not want to go on', async () => {
     const phone = telnyx();
     const { order, pickUp, over } = await ready(phone, [streamed('', 'refusal')]);

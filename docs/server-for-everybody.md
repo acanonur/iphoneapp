@@ -131,14 +131,15 @@ with Telnyx or Twilio, it is the one who talks on the phone.
    cost more than you decided.
 2. Open **API keys** → **Create key**. (If it first offers other ways to connect: **Somewhere
    else**.) Under **Expires** choose **Never**, or your server stops writing and calling on the
-   day the key runs out. Under **Scope** leave the one workspace; do not choose
-   **Organization**. Copy the key at once, because it is shown only then. It starts with
-   `sk-ant-`.
+   day the key runs out. Under **Scope** choose the workspace (a new account has one, called
+   **Default**), not **Organization**. Copy the key at once, because it is shown only then. It
+   starts with `sk-ant-`.
 3. In Sliplane: your service → environment variables → replace the dash after
    `ANTHROPIC_API_KEY=` by the key, mark it as **secret** (*Geheim*), then **Save and
    redeploy**. Never send this key to anybody, and never put it into GitHub.
 4. Open `/status`: *Claude* now has a ✓. (If the page says instead that Claude does not accept
-   the key, make a new one as in 2, and enter that.) In the app, try **Letter or document**.
+   the key, make a new one as in point 2: the old one cannot be looked at again.) In the app,
+   try **Letter or document**.
 
 ---
 
