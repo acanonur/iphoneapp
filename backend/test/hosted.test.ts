@@ -1289,6 +1289,42 @@ describe('the page that tells the owner what is missing', () => {
     expect(body).not.toContain('Erika');
   });
 
+  it('looks whether Claude accepts the key, and says when the credit is used up', async () => {
+    const no = (status: number, type: string) => fakeFetch(() => ({ status, body: { error: { type, message: type } } }));
+    let claude = no(401, 'authentication_error');
+    const claudeFetch: typeof fetch = (...request) => claude.fetch(...request);
+    const { app: built, said } = hosted({ ANTHROPIC_API_KEY: 'sk-ant-wrong' }, { claudeFetch });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await built.checkClaude();
+    expect(await look(built)).toContain('Claude does not accept the key in ANTHROPIC_API_KEY.');
+    expect(await look(built)).not.toContain('sk-ant-wrong');
+    expect(said.filter((line) => line.startsWith('! Claude does not accept'))).toHaveLength(1);
+
+    // Some day later, with the right key: a letter that could not be paid for …
+    const phone = await newPhone(built);
+    const written = async () => {
+      const { id } = (await phone.letter()).json();
+      await until(() => ['completed', 'failed'].includes(built.store.get(id)?.status ?? ''));
+      return built.store.get(id)?.status;
+    };
+    claude = no(402, 'billing_error');
+    expect(await written()).toBe('failed');
+    expect(await look(built)).toContain('the credit is used up');
+    // … and one that could.
+    claude = fakeClaude(() => LETTER);
+    expect(await written()).toBe('completed');
+    expect(await look(built)).toContain('Writes letters and reports');
+  });
+
+  it('names a setting that does nothing', async () => {
+    const { app: built, said } = hosted({ BLOCKED_NUMBER_PREFIXES: '0171 7654321' });
+    await built.fastify.ready();
+    const body = await look(built);
+    expect(body).toContain('BLOCKED_NUMBER_PREFIXES: a number there has no country code');
+    expect(body).not.toContain('7654321');
+    expect(said.join('\n')).toContain('! BLOCKED_NUMBER_PREFIXES');
+  });
+
   it('counts what is missing, and says what to do', async () => {
     const { app: built } = hosted({ PUBLISHER_NAME: '', HOSTING_COMPANY: '' });
     const body = await look(built);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { questionForJson, type JsonRequest } from '../src/claude.js';
+import { lookAtAccount, questionForJson, type ClaudeTrouble, type JsonRequest } from '../src/claude.js';
 import { processDocumentTask } from '../src/documents.js';
 import { summarizeCall } from '../src/summarizer.js';
 import { newTask } from '../src/tasks.js';
@@ -74,6 +74,47 @@ describe('a question to Claude', () => {
     // Without that limit each try has its own time.
     expect(await slow({ timeoutMs: 30, maxRetries: 1 })).toEqual(late);
     expect(asked).toBe(3);
+  });
+
+  it.each<[string, FakeAnswer, ClaudeTrouble | null | undefined]>([
+    ['a wrong key', { status: 401, body: { error: { type: 'authentication_error', message: 'invalid x-api-key' } } }, 'key'],
+    ['no payment', { status: 402, body: { error: { type: 'billing_error', message: 'Payment required' } } }, 'credit'],
+    [
+      'used-up credit',
+      { status: 400, body: { error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } } },
+      'credit',
+    ],
+    [
+      'the limit its owner has set',
+      { status: 400, body: { error: { type: 'invalid_request_error', message: 'You have reached your specified API usage limits.' } } },
+      'credit',
+    ],
+    ['a model nobody knows', { status: 404, body: { error: { type: 'not_found_error', message: 'model: claude-x' } } }, 'model'],
+    ['a request it does not take', { status: 400, body: { error: { type: 'invalid_request_error', message: 'bad' } } }, undefined],
+    ['a busy moment', { status: 529, body: { error: { type: 'overloaded_error', message: 'Overloaded' } } }, undefined],
+    ['an answer', said('{"a":1}'), null],
+  ])('tells the owner’s trouble from anybody else’s: %s', async (_name, answer, trouble) => {
+    const told: Array<ClaudeTrouble | null> = [];
+    const net = fakeFetch(() => answer);
+    const settings = { apiKey: 'key', model: 'claude-opus-5-5', fetch: net.fetch, onAccount: (what: ClaudeTrouble | null) => void told.push(what) };
+    await questionForJson(settings, { ...request, maxRetries: 0 });
+    expect(told).toEqual(trouble === undefined ? [] : [trouble]);
+  });
+
+  it('can be preceded by a look at the account, which costs nothing', async () => {
+    const told: Array<ClaudeTrouble | null> = [];
+    let known = true;
+    const net = fakeFetch(({ url }) =>
+      known || !url.endsWith('/second') ? { body: { id: 'm', type: 'model' } } : { status: 404, body: { error: { type: 'not_found_error', message: 'model: second' } } },
+    );
+    const settings = { apiKey: 'key', model: 'first', fetch: net.fetch, onAccount: (what: ClaudeTrouble | null) => void told.push(what) };
+    await lookAtAccount(settings, ['first', 'second']);
+    known = false;
+    await lookAtAccount(settings, ['first', 'second']);
+    expect(told).toEqual([null, 'model']);
+    expect(net.requests.map(({ method, url }) => `${method} ${new URL(url).pathname}`)).toEqual([
+      'GET /v1/models/first', 'GET /v1/models/second', 'GET /v1/models/first', 'GET /v1/models/second',
+    ]);
   });
 
   it('is asked again when nobody was there, and costs nothing then', async () => {

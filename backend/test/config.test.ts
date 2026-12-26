@@ -82,6 +82,53 @@ describe('where and when calls go', () => {
     expect(config.alwaysBlockedPrefixes[0]).toBe('+49301234567');
     expect(config.mayCallAgain).toEqual(['+49307654321']);
     expect(config.forgetNumbers).toEqual(['+49307654322', '+49307654323']);
+    expect(config.idleEntries).toEqual([]);
+  });
+
+  it('says of which entries nothing comes, instead of letting the owner believe in them', () => {
+    const config = loadConfig({
+      ...HOSTED,
+      BLOCKED_NUMBER_PREFIXES: '+49 30 1234567, 0171 7654321',
+      FORGET_NUMBERS: '030 7654322',
+      TEST_NUMBERS: '-',
+      BLOCKED_USERS: '2E6421C4, 2e6421c',
+      FORGET_USERS: '0f0f0f0f',
+    });
+    // "0171" would match nothing, whatever stands in front of it.
+    expect(config.alwaysBlockedPrefixes).toEqual(['+49301234567']);
+    expect(config.forgetNumbers).toEqual([]);
+    expect(config.hosted).toMatchObject({ blockedUsers: ['2e6421c4'], forgetUsers: ['0f0f0f0f'] });
+    expect(config.idleEntries.map((entry) => entry.split(':')[0])).toEqual([
+      'BLOCKED_NUMBER_PREFIXES',
+      'FORGET_NUMBERS',
+      'BLOCKED_USERS',
+    ]);
+    // They are read on a page that everybody can open.
+    expect(config.idleEntries.join()).not.toMatch(/7654321|7654322|2e6421c\b/);
+  });
+
+  it('takes countries with and without "+", and refuses a list that says nothing', () => {
+    const countries = (written: string) => loadConfig({ ALLOWED_COUNTRY_PREFIXES: written }).allowedCountryPrefixes;
+    expect(countries('49, 0090')).toEqual(['+49', '+90']);
+    expect(countries('-')).toEqual(['+49', '+90', '+44', '+1']);
+    for (const wrong of ['Germany', '+49, Türkiye', '030', ',']) {
+      expect(() => countries(wrong), wrong).toThrow(/ALLOWED_COUNTRY_PREFIXES=\+49,\+90/);
+    }
+  });
+
+  it('does without quotation marks around a value', () => {
+    const config = loadConfig({
+      ...HOSTED,
+      ANTHROPIC_API_KEY: ' "sk-ant-x" ',
+      TELNYX_API_KEY: '“KEY-1”',
+      PUBLIC_BASE_URL: "'https://yaver.example.com'",
+      HOSTING_COMPANY: '"Beispiel" GmbH',
+    });
+    expect(config.anthropicApiKey).toBe('sk-ant-x');
+    expect(config.telnyx?.apiKey).toBe('KEY-1');
+    expect(config.publicBaseUrl).toBe('https://yaver.example.com');
+    // These belong to the name.
+    expect(config.hosted?.hostingCompany).toBe('"Beispiel" GmbH');
   });
 });
 

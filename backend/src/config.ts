@@ -138,6 +138,8 @@ export interface Config {
    * rung at any hour and as often as it takes.
    */
   testNumbers: string[];
+  /** What is written into those lists and does nothing, in words for the owner. */
+  idleEntries: string[];
   /** Real outbound calls allowed per rolling 24 hours. 0 switches the cap off. */
   maxCallsPerDay: number;
   /** Hard time limit for one call. */
@@ -217,11 +219,69 @@ function parts(value: string | undefined, separator: string): string[] {
     .filter(Boolean);
 }
 
-/** Numbers, or beginnings of numbers, however somebody writes them. */
+/**
+ * The settings without the quotation marks somebody has put around a value. A
+ * file loses them when it is read; the form of a hosting service keeps them,
+ * and a key in quotation marks opens nothing.
+ */
+function unquoted(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(env).map(([name, value]) => [name, value?.replace(/^\s*["'“„](.*)["'”“]\s*$/s, '$1')]),
+  );
+}
+
+/**
+ * A number, or the beginning of one, however somebody writes it. Null for
+ * "030 …": without its country code a number belongs nowhere, and no country
+ * code begins with 0.
+ */
+function numberIn(written: string): string | null {
+  const number = asPrefix(written);
+  return number?.startsWith('+0') ? null : number;
+}
+
 function numbers(value: string | undefined): string[] {
   return parts(value, ',')
-    .map(asPrefix)
+    .map(numberIn)
     .filter((number): number is string => number !== null);
+}
+
+/** The short number a user goes by in the log and in the app. */
+const USER_NUMBER = /^[0-9a-f]{8}$/i;
+
+/**
+ * What stands in a list and does nothing there, in words for the owner: they
+ * have to hear of it, or they believe that somebody is not called any more.
+ */
+function idleEntries(env: NodeJS.ProcessEnv): string[] {
+  const idle = (name: string, understood: (entry: string) => boolean) =>
+    parts(env[name], ',').some((entry) => secret(entry) !== null && !understood(entry));
+  return [
+    ...['BLOCKED_NUMBER_PREFIXES', 'MAY_CALL_AGAIN', 'FORGET_NUMBERS', 'TEST_NUMBERS', 'TELNYX_FROM_NUMBER', 'TWILIO_FROM_NUMBER']
+      .filter((name) => idle(name, (entry) => numberIn(entry) !== null))
+      .map(
+        (name) =>
+          `${name}: a number there has no country code, so it does nothing. Write +49 for Germany in place of the first 0, for example +493012345678.`,
+      ),
+    ...['BLOCKED_USERS', 'FORGET_USERS']
+      .filter((name) => idle(name, (entry) => USER_NUMBER.test(entry)))
+      .map(
+        (name) =>
+          `${name}: an entry there is no user number, so it does nothing. A user number has eight letters and digits, for example 2e6421c4.`,
+      ),
+  ];
+}
+
+/** The countries that may be called. A list that says nothing would refuse every call. */
+function loadCountries(value: string | undefined, otherwise: string): string[] {
+  const written = parts(secret(value) ?? otherwise, ',');
+  const read = written.map(numberIn);
+  if (read.length === 0 || read.includes(null)) {
+    throw new Error(
+      `ALLOWED_COUNTRY_PREFIXES=${value} cannot be read. Write country codes with commas between them, for example ALLOWED_COUNTRY_PREFIXES=+49,+90`,
+    );
+  }
+  return read as string[];
 }
 
 function loadPublisher(env: NodeJS.ProcessEnv): Publisher | null {
@@ -279,8 +339,8 @@ function wholeNumber(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
 /** The short numbers users go by in the log, as an owner may type them. */
 function userNumbers(value: string | undefined): string[] {
   return parts(value, ',')
-    .map((entry) => entry.toLowerCase())
-    .filter((entry) => /^[0-9a-f]{8}$/.test(entry));
+    .filter((entry) => USER_NUMBER.test(entry))
+    .map((entry) => entry.toLowerCase());
 }
 
 /** The numbers of a shared server, all of them ceilings. */
@@ -419,7 +479,8 @@ function checkRelay(env: NodeJS.ProcessEnv, provider: PhoneService, publicBaseUr
   }
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+export function loadConfig(given: NodeJS.ProcessEnv = process.env): Config {
+  const env = unquoted(given);
   const hosted = flag(env.HOSTED, false) ? loadHosted(env) : null;
   const publicBaseUrl = cleanUrl(env.PUBLIC_BASE_URL) ?? (hosted ? hostedAddress(env) : null);
   if (hosted) checkHosted(env, publicBaseUrl);
@@ -439,7 +500,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       apiKey,
       publicKey: secret(env.TELNYX_PUBLIC_KEY) ?? '',
       connectionId: secret(env.TELNYX_CONNECTION_ID) ?? '',
-      fromNumber: asPrefix(env.TELNYX_FROM_NUMBER ?? '') ?? '',
+      fromNumber: numberIn(env.TELNYX_FROM_NUMBER ?? '') ?? '',
       voices: loadVoices(env),
     };
   }
@@ -454,7 +515,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     twilio = {
       accountSid,
       authToken,
-      fromNumber: asPrefix(env.TWILIO_FROM_NUMBER ?? '') ?? '',
+      fromNumber: numberIn(env.TWILIO_FROM_NUMBER ?? '') ?? '',
       voices: loadVoices(env),
     };
   }
@@ -508,11 +569,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webhookSecret: env.WEBHOOK_SECRET?.trim() || null,
     publicBaseUrl,
     hosted,
-    allowedCountryPrefixes: parts(
+    allowedCountryPrefixes: loadCountries(
+      env.ALLOWED_COUNTRY_PREFIXES,
       // Real calls of strangers go to Germany only, until whoever pays for
       // them says otherwise: a minute to a Turkish mobile costs many times as much.
-      env.ALLOWED_COUNTRY_PREFIXES || (hosted && provider !== 'mock' ? '+49' : '+49,+90,+44,+1'),
-      ',',
+      hosted && provider !== 'mock' ? '+49' : '+49,+90,+44,+1',
     ),
     // The built-in list stays whatever is set: a list copied half would
     // otherwise unblock the emergency numbers without anyone noticing.
@@ -522,6 +583,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mayCallAgain: numbers(env.MAY_CALL_AGAIN),
     forgetNumbers: numbers(env.FORGET_NUMBERS),
     testNumbers: numbers(env.TEST_NUMBERS),
+    idleEntries: idleEntries(env),
     ...loadCallLimits(env, hosted),
     callingHours: loadCallingHours(env.CALLING_HOURS, hosted !== null),
     retell,

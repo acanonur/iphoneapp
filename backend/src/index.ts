@@ -137,6 +137,7 @@ function startForEverybody(app: App, config: Config, cleanups: Array<() => void>
   if (!hosted.hostingCompany) announceWithoutClock(`! ${NO_HOSTING_COMPANY}`);
   if (config.provider === 'retell') announceWithoutClock(`! ${RETELL_RECORDS}`);
   setUpPhone(app, announceWithoutClock, cleanups);
+  void app.checkClaude();
 }
 
 async function main(config: Config): Promise<void> {
@@ -230,6 +231,7 @@ async function main(config: Config): Promise<void> {
 
   // Telnyx and Twilio: the number is found, and what is missing there is made.
   if (app.phoneState()) setUpPhone(app, announce, cleanups);
+  void app.checkClaude();
 
   const local = lanUrls(config.port);
   const best = publicUrl ?? local[0] ?? `http://localhost:${config.port}`;

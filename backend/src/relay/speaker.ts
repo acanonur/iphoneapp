@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { ClaudeSettings } from '../claude.js';
+import { noteTrouble, type ClaudeSettings } from '../claude.js';
 import { Declined, type Speaker, type Turn } from './conversation.js';
 
 /**
@@ -60,7 +60,11 @@ export class ClaudeSpeaker implements Speaker {
   }
 
   async *answer(turns: readonly Turn[], signal: AbortSignal): AsyncGenerator<string> {
-    const stream = await this.open(messagesFrom(turns), signal);
+    const stream = await this.open(messagesFrom(turns), signal).catch((error: unknown) => {
+      noteTrouble(this.settings, error);
+      throw error;
+    });
+    this.settings.onAccount?.(null);
     for await (const event of stream) {
       if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
         yield event.delta.text;

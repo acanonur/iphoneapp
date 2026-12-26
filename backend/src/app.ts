@@ -8,7 +8,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CallEngine } from './calls.js';
-import type { ClaudeSettings } from './claude.js';
+import { lookAtAccount, type ClaudeSettings, type ClaudeTrouble } from './claude.js';
 import { nextWithinHours, withinHours, zonesOf } from './clock.js';
 import { keyRequired, type Config, type HostedConfig } from './config.js';
 import { TaskStore, isDiskFull, roomAt } from './db.js';
@@ -319,6 +319,14 @@ function sharedProgressLine(task: SecretaryTask, allowance: Allowance): string |
 const LETTERS_ADVICE =
   'Claude did not deliver a letter or message. If this keeps happening: check credit and limits at platform.claude.com → Billing.';
 
+/** The same where it is known what is wrong with the account. */
+const CLAUDE_TROUBLE: Record<ClaudeTrouble, string> = {
+  key: 'Claude does not accept the key in ANTHROPIC_API_KEY. Copy it again, or create a new one: platform.claude.com → API keys.',
+  credit:
+    'Claude does not answer any more: the credit is used up, or a limit for the month is reached. See platform.claude.com → Billing, and → Spend limits. This goes away with the next letter or call that works.',
+  model: 'Claude does not know the model named in ANTHROPIC_MODEL or ANTHROPIC_LIVE_MODEL. Take that line out of the settings.',
+};
+
 export interface App {
   fastify: FastifyInstance;
   store: TaskStore;
@@ -334,6 +342,8 @@ export interface App {
    * and tells the phone company where this server is now.
    */
   refreshCallAnswering(): Promise<void>;
+  /** Finds out at the start whether Claude accepts the key, and says so if it does not. */
+  checkClaude(): Promise<void>;
   /** Whether real calls can be placed, and if not, why — on a server that sets this up itself. */
   phoneState(): PhoneState | null;
   /** Finds the number and makes what a call needs at the phone service. */
@@ -435,10 +445,17 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     ? (config.apiKey ?? store.settingOrCreate('access_key', () => randomBytes(18).toString('base64url')))
     : null;
 
+  /** What is wrong with the account at Claude, as far as anybody has noticed. */
+  let claudeTrouble: ClaudeTrouble | null = null;
+  function noteClaudeAccount(trouble: ClaudeTrouble | null): void {
+    if (trouble && trouble !== claudeTrouble) announce(`! ${CLAUDE_TROUBLE[trouble]}`);
+    claudeTrouble = trouble;
+  }
   const claude: ClaudeSettings | null = config.anthropicApiKey
     ? {
         apiKey: config.anthropicApiKey,
         model: config.anthropicModel,
+        onAccount: noteClaudeAccount,
         ...(options.claudeFetch ? { fetch: options.claudeFetch } : {}),
       }
     : null;
@@ -536,6 +553,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
         // Without a key no call is placed at all (`phone`, below).
         apiKey: config.anthropicApiKey ?? '',
         model: config.anthropicLiveModel,
+        onAccount: noteClaudeAccount,
         ...(options.claudeFetch ? { fetch: options.claudeFetch } : {}),
       },
       baseUrl: () => engine.publicBaseUrl,
@@ -983,7 +1001,13 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
       { what: 'Phone calls', ...calls },
       ...(service === 'retell' ? [{ what: 'Sound recording', ok: null, say: RETELL_RECORDS }] : []),
       claude
-        ? { what: 'Claude', ok: true, say: 'Writes letters and reports, and reads each request before a real call.' }
+        ? {
+            what: 'Claude',
+            ok: claudeTrouble === null,
+            say: claudeTrouble
+              ? CLAUDE_TROUBLE[claudeTrouble]
+              : 'Writes letters and reports, and reads each request before a real call.',
+          }
         : {
             what: 'Claude',
             ok: false,
@@ -1005,6 +1029,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
           ]
         : []),
       ...(connectionsUnknown ? [{ what: 'Protection against misuse', ok: false, say: NO_ADDRESSES }] : []),
+      ...config.idleEntries.map((say) => ({ what: 'Settings', ok: false, say })),
     ];
   }
 
@@ -1800,6 +1825,7 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     for (const forget of [forgetNumbers, forgetUsers]) quietly(() => makingRoom(forget));
     tidyUp();
     warnAboutUnknownClocks();
+    for (const entry of config.idleEntries) announce(`! ${entry}`);
     for (const deviceTask of store.listQueuedDocuments()) {
       scheduleDocumentTask(deviceTask.id, 0);
     }
@@ -1829,6 +1855,10 @@ export function buildApp(config: Config, options: AppOptions = {}): App {
     webhookSecret,
     allowance,
     phoneState: () => phone,
+    async checkClaude() {
+      if (!claude) return;
+      await lookAtAccount(claude, [claude.model, ...(relay ? [config.anthropicLiveModel] : [])]);
+    },
     async setUpPhone() {
       if (!phone || (!phone.ready && waitsForSetting(phone.problem))) return phone;
       const found = await lookAtPhone();
